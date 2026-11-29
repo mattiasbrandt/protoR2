@@ -51,13 +51,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A comment event checks out main, not the PR; switch to the PR branch
-      # so the files the reviewer reads match the diff.
-      - name: Check out the PR branch (comment trigger)
+      # A comment event checks out main, not the PR; switch to the PR head so
+      # the files the reviewer reads match the diff. pull/<n>/head survives a
+      # merged PR's deleted branch, which `gh pr checkout` does not.
+      - name: Check out the PR head (comment trigger)
         if: github.event_name == 'issue_comment'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh pr checkout "${{ github.event.issue.number }}"
+        run: |
+          git fetch origin "pull/${{ github.event.issue.number }}/head"
+          git checkout --detach FETCH_HEAD
 
       - name: Run Claude review
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
