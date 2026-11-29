@@ -1,0 +1,90 @@
+name: Claude Review
+
+# Automated review task (software-factory language): one advisory review
+# comment per pull request into main. It never blocks a merge; it is not a
+# required check, and the human review is still the merge decision.
+#
+# Trigger: the PR opens or leaves draft. After that, only on demand: add the
+# `claude-review` label, or comment `@claude review` on the PR. One run per PR
+# at a time (concurrency group); a newer request cancels an older one.
+#
+# Paid by the operator's Claude Max plan through CLAUDE_CODE_OAUTH_TOKEN
+# (`claude setup-token`), not an API key. Needs the Claude GitHub App
+# installed on the repo. Dependabot and fork PRs get no secrets and are
+# skipped.
+#
+# Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, ready_for_review, labeled]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: |
+      (github.event_name == 'pull_request'
+        && github.event.pull_request.draft == false
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+        && (github.event.action != 'labeled' || github.event.label.name == 'claude-review'))
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && startsWith(github.event.comment.body, '@claude review'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # A comment event checks out main, not the PR; switch to the PR branch
+      # so the files the reviewer reads match the diff.
+      - name: Check out the PR branch (comment trigger)
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr checkout "${{ github.event.issue.number }}"
+
+      - name: Run Claude review
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+
+            Review this pull request into main. The PR branch is checked out.
+            Use the repo's own reviewer: delegate the diff review to the
+            `code-reviewer` subagent (.claude/agents/code-reviewer.md) and hold
+            it to AGENTS.md, including the safety-critical invariants.
+
+            Review against two things:
+            1. Standards: AGENTS.md and the rules it points to.
+            2. Spec: the issue(s) the PR links or closes (`gh pr view`, then
+               `gh issue view`). Check the diff does what their acceptance
+               criteria ask. If no issue is linked, say so and review
+               standards only.
+
+            Read the diff with `gh pr diff`. Rank findings most severe first,
+            each with file:line, the defect, and the fix. Say plainly when
+            you found nothing. This is advisory: you do not approve, request
+            changes, push, or edit files.
+
+            Post exactly one top-level comment with `gh pr comment`. Do not
+            reply in messages instead.
+          claude_args: |
+            --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
