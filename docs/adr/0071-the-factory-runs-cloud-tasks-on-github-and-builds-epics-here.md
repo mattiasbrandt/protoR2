@@ -26,12 +26,12 @@ operator's machine, with `coordinate-epic` as their orchestrator.**
   locally under the coordinator, and pushing it is the operator's call
   (AGENTS.md "Push and remote policy").
 - The operator approves a sliced epic once. The coordinator then labels each
-  sub-issue `ready` as its blockers close, and dispatches at most two at once.
+  sub-issue `ready-for-agent` as its blockers close, and dispatches at most two at once.
   Slices keep the coordinator's critic review and merge straight into the epic
   branch: no PR per slice.
 - Retro changes only repo instructions, and only through a PR. It never edits
   the operator's local memory or MemPalace.
-- Triage sorts. It never labels `ready`: what gets built is the operator's
+- Triage sorts. It never labels `ready-for-agent`: what gets built is the operator's
   decision.
 - A failed factory run files an issue and attempts no fix, because a fix
   changes the factory, and the operator reviews those.
