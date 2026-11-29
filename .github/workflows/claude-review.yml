@@ -23,10 +23,6 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     if: |
@@ -37,6 +33,12 @@ jobs:
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
         && startsWith(github.event.comment.body, '@claude review'))
+    # Job-level, not workflow-level: a run whose `if` skips it (the bot's own
+    # review comment, any other comment) never joins the group, so it cannot
+    # cancel the review that posted it.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -69,9 +71,11 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
             Review this pull request into main. The PR branch is checked out.
-            Use the repo's own reviewer: delegate the diff review to the
-            `code-reviewer` subagent (.claude/agents/code-reviewer.md) and hold
-            it to AGENTS.md, including the safety-critical invariants.
+            Use the repo's own reviewer: by default, delegate the diff review
+            to the `code-reviewer` subagent (.claude/agents/code-reviewer.md)
+            and hold it to AGENTS.md, including the safety-critical
+            invariants. For a tiny diff you may read it directly instead; say
+            which you did in the comment.
 
             Review against two things:
             1. Standards: AGENTS.md and the rules it points to.
