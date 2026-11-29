@@ -62,6 +62,10 @@ jobs:
           git fetch origin "pull/${{ github.event.issue.number }}/head"
           git checkout --detach FETCH_HEAD
 
+      - name: Note the start time
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude review
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
@@ -89,7 +93,26 @@ jobs:
             you found nothing. This is advisory: you do not approve, request
             changes, push, or edit files.
 
-            Post exactly one top-level comment with `gh pr comment`. Do not
-            reply in messages instead.
+            If the subagent fails or returns nothing usable, review the diff
+            directly and say so in the comment. Every run ends with exactly one
+            top-level comment posted with `gh pr comment`, even when you found
+            nothing or could not finish; never reply in messages instead.
           claude_args: |
             --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
+
+      # The action reports success even when the review posted nothing (#519's
+      # run: 5 turns, no comment). Fail the run instead, so a silent review is
+      # visible as a red run.
+      - name: Check the review comment was posted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          SINCE: ${{ steps.start.outputs.at }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/issues/$PR/comments?since=$SINCE&per_page=100" \
+            --jq "[.[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$SINCE\")] | length")
+          echo "claude[bot] comments on #$PR since $SINCE: $n"
+          if [ "$n" -lt 1 ]; then
+            echo "::error::The review ran but posted no comment on #$PR."
+            exit 1
+          fi
