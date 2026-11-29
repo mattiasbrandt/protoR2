@@ -33,6 +33,8 @@ class GithubPathClasses(unittest.TestCase):
 
     def test_an_unnamed_path_still_fails_closed(self):
         self.assertEqual(classes("somewhere/new.txt"), ALL)
+        self.assertEqual(classes(".github/scripts/decide.sh"), ALL)
+        self.assertEqual(classes(".github/CODEOWNERS"), ALL)
 
 
 if __name__ == "__main__":

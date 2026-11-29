@@ -98,12 +98,15 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
         return ALL, "every job is set up or defined by it"
     # Other workflows define no Verification job. test_release_workflows.py
     # reads some of them, so the tooling tests run; actionlint lints every
-    # workflow on every event already.
+    # workflow on every event already. This holds only while every job is
+    # inline in verification.yml: a workflow it calls with `uses:` belongs in
+    # the every-class set above.
     if _under(path, ".github/workflows/"):
         return ("tools",), "another workflow, read by the tooling tests"
-    # dependabot.yml, labels.yml, issue templates, actionlint.yaml (actionlint
-    # runs on every event), agent instructions: no job builds or tests them.
-    if _under(path, ".github/"):
+    # Named, not a `.github/` catch-all, so a new file there still fails
+    # closed. actionlint.yaml: actionlint runs on every event anyway.
+    if path in {".github/dependabot.yml", ".github/labels.yml",
+                ".github/actionlint.yaml"} or _under(path, ".github/ISSUE_TEMPLATE/"):
         return NONE, "repository configuration no job reads"
 
     # Inert: nothing a job builds or runs reads them.
