@@ -23,10 +23,6 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     if: |
@@ -37,6 +33,12 @@ jobs:
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
         && startsWith(github.event.comment.body, '@claude review'))
+    # Job-level, not workflow-level: a run whose `if` skips it (the bot's own
+    # review comment, any other comment) never joins the group, so it cannot
+    # cancel the review that posted it.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
