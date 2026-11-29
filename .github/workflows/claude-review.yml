@@ -71,9 +71,11 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
             Review this pull request into main. The PR branch is checked out.
-            Use the repo's own reviewer: delegate the diff review to the
-            `code-reviewer` subagent (.claude/agents/code-reviewer.md) and hold
-            it to AGENTS.md, including the safety-critical invariants.
+            Use the repo's own reviewer: by default, delegate the diff review
+            to the `code-reviewer` subagent (.claude/agents/code-reviewer.md)
+            and hold it to AGENTS.md, including the safety-critical
+            invariants. For a tiny diff you may read it directly instead; say
+            which you did in the comment.
 
             Review against two things:
             1. Standards: AGENTS.md and the rules it points to.
