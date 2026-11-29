@@ -49,8 +49,9 @@ rather than guessed from the directory name:
   else outside `data/`.
 - The tooling tests read far more than `tools/`: they scan `src/` and
   `include/`, read `data/`, `docs/*.yaml`, `bench/`, `test/playwright/` and
-  `tests/fixtures/`, and `.github/workflows/` (which turns everything on
-  anyway).
+  `tests/fixtures/`, and `.github/workflows/`. Only `verification.yml` and
+  `.github/actions/` turn everything on: they define the jobs. Any other
+  workflow turns on `tools` alone, and the rest of `.github/` nothing.
 - A spec sheet is read only by the wiring-card and product drift checks,
   which run on every event, so it needs no class of its own.
 
@@ -89,11 +90,21 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
 
     # What every job's set-up or definition reads, and these rules: a change
     # to which jobs run is checked by all of them.
-    if _under(path, ".github/") or path in {
+    if _under(path, ".github/actions/") or path in {
+        ".github/workflows/verification.yml",
         "Makefile", "package.json", "package-lock.json", "tools/requirements.txt",
         "tools/ci_changes.py",
     }:
         return ALL, "every job is set up or defined by it"
+    # Other workflows define no Verification job. test_release_workflows.py
+    # reads some of them, so the tooling tests run; actionlint lints every
+    # workflow on every event already.
+    if _under(path, ".github/workflows/"):
+        return ("tools",), "another workflow, read by the tooling tests"
+    # dependabot.yml, labels.yml, issue templates, actionlint.yaml (actionlint
+    # runs on every event), agent instructions: no job builds or tests them.
+    if _under(path, ".github/"):
+        return NONE, "repository configuration no job reads"
 
     # Inert: nothing a job builds or runs reads them.
     if _under(path, ".claude/", ".agents/") or path == "LICENSE":

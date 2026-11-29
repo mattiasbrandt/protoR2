@@ -143,8 +143,8 @@ test-web: ## Run web behavioral tests (node:test)
 # ones, so each test/test_tools/*.js runs on its own; the first failure fails
 # the target. CI runs this target, so the two cannot drift.
 test-tools: ## Run tooling tests: Python unittest (incl. slice gate self-tests), then the JS files
-	python3 -m unittest discover -s test/test_tools -q
-	python3 -m unittest discover -s tests/hooks -q
+	python3 -m unittest discover -s test/test_tools -q -b
+	python3 -m unittest discover -s tests/hooks -q -b
 	@for f in test/test_tools/*.js; do \
 		[ -e "$$f" ] || continue; \
 		echo "node $$f"; \
