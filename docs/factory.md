@@ -42,7 +42,7 @@ runs on them.
 
 - **Automated checks:** Verification CI on every push, and the slice gate for implementer runs.
 - **Automated review:** the review task on PRs into main, and the coordinator's critic review on every slice. Both use the repo's `code-reviewer` definition.
-- **Human review:** the operator merges every PR. Nothing in the factory merges, labels work `ready-for-agent`, or edits the operator's local memory.
+- **Human review:** the operator merges every PR. No cloud task merges, labels work `ready-for-agent`, or edits the operator's local memory. Only the coordinator labels `ready-for-agent`, and only on an epic the operator approved.
 
 Each new trigger starts throttled: rework only on the operator's label, two
 implementer runs at once, retro once a week.
