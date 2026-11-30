@@ -102,6 +102,45 @@ class VerificationEditedJobByJob(unittest.TestCase):
         self.assertEqual("".join(parts.values()), text)
 
 
+class NodePackages(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def head(self):
+        return {n: (self.ROOT / n).read_text() for n in ci_changes.PACKAGE_FILES}
+
+    def bumped(self, fn):
+        import json
+        files = self.head()
+        pkg, lock = json.loads(files["package.json"]), json.loads(files["package-lock.json"])
+        fn(pkg, lock)
+        return {"package.json": json.dumps(pkg), "package-lock.json": json.dumps(lock)}
+
+    def test_a_bump_that_leaves_esbuild_alone_builds_no_board(self):
+        def playwright(pkg, lock):
+            pkg["devDependencies"]["playwright"] = "^0.0.1"
+            lock["packages"]["node_modules/playwright"]["version"] = "0.0.1"
+        classes_, why = ci_changes.packages_edit(self.bumped(playwright), self.ROOT)
+        self.assertEqual(classes_, ("web", "tools"))
+        self.assertIn("esbuild did not", why)
+
+    def test_an_esbuild_bump_builds_the_boards(self):
+        def esbuild(pkg, lock):
+            pkg["devDependencies"]["esbuild"] = "0.0.1"
+            lock["packages"]["node_modules/esbuild"]["version"] = "0.0.1"
+        self.assertIn("boards", ci_changes.packages_edit(self.bumped(esbuild), self.ROOT)[0])
+
+    def test_a_platform_package_alone_builds_the_boards(self):
+        def platform(pkg, lock):
+            lock["packages"]["node_modules/@esbuild/linux-x64"]["integrity"] = "sha512-other"
+        self.assertIn("boards", ci_changes.packages_edit(self.bumped(platform), self.ROOT)[0])
+
+    def test_no_or_broken_base_builds_the_boards(self):
+        self.assertIn("boards", ci_changes.packages_edit(None, self.ROOT)[0])
+        broken = {"package.json": "{", "package-lock.json": "{}"}
+        self.assertIn("boards", ci_changes.packages_edit(broken, self.ROOT)[0])
+        self.assertIn("boards", classes("package-lock.json"))
+
+
 class Switches(unittest.TestCase):
     def run_main(self, paths, *argv):
         import io, contextlib, tempfile
