@@ -64,6 +64,25 @@ not in a prompt, so it holds whatever the model does. Its tests are
 (`<!-- factory:review -->`, `<!-- factory:rework -->`) because review and
 rework both post as `claude[bot]`.
 
+## What the action does that we rely on
+
+The workflows depend on these behaviours of `anthropics/claude-code-action`
+at the pinned SHA (`4411a9e9`, v1.0.290). Each was read in its source, and
+three of them caused the worst defects found in review on #521. **When
+Dependabot moves the pin, re-read each file below at the new SHA before
+merging,** and update this list.
+
+| Behaviour | What it means here | Source |
+|---|---|---|
+| A session runs in **auto mode** unless `allowed_bots` or `allowed_non_write_users` is set; in auto mode `--allowedTools` only steers a classifier | Rework and retro pass `--permission-mode default`, so their tool list is a hard list | `src/modes/permission-mode.ts`, `src/modes/agent/index.ts` |
+| On any PR event, `.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.husky` and other paths are replaced with the base branch's copies before Claude runs, and left unstaged | Rework must never stage them; its post-step fails if a push touches them | `src/github/operations/restore-config.ts` (`SENSITIVE_PATHS`) |
+| Project settings and every project MCP server load (`enableAllProjectMcpServers`) | Every Claude step passes `--strict-mcp-config` and denies the desk tools `.claude/settings.json` allows | `base-action/src/setup-claude-code-settings.ts`, `base-action/src/parse-sdk-options.ts` |
+| The app token refuses a workflow whose file differs from the default branch's, and the action then returns success with no session | A PR that edits a Claude workflow cannot run it; guards pass only when `conclusion` is empty and the file differs | `src/github/token.ts`, `src/entrypoints/run.ts` |
+| The `conclusion` output is written only after a session ran, or on cancel | An empty `conclusion` is the skip signal the guards read | `src/entrypoints/run.ts` |
+| Pushes and comments use the Claude app token, which starts other workflows; `github_token` input skips the app token entirely | Rework's push starts Verification and its `@claude review` starts a review; triage's writes (workflow token) start nothing | `src/github/operations/git-config.ts`, `src/github/token.ts` |
+| The app token gets `contents`, `pull_requests` and `issues` write only | Retro adds `additional_permissions: actions: read` for `gh run` | `src/github/token.ts` (`DEFAULT_PERMISSIONS`) |
+| Bots are refused unless named in `allowed_bots`; users need write access unless `allowed_non_write_users` (with `github_token`) | Review names `claude` so rework and retro can ask for reviews; triage uses `'*'` with read-only tools | `src/github/validation/actor.ts`, `src/github/validation/permissions.ts` |
+
 Two limits worth knowing. GitHub starts no `pull_request` run on a PR with
 merge conflicts, so `claude-rework` does nothing there and the label stays
 until the conflict is resolved and the label added again. A retro that adds to

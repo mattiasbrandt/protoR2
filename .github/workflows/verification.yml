@@ -508,6 +508,25 @@ jobs:
           tar -xzf "$tarball" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
+      # Security lint over all of .github/: workflows, the setup action and
+      # dependabot.yml, with .github/zizmor.yml and the inline ignores, each of
+      # which carries its reason. --offline: no audit that calls the GitHub
+      # API. Same pinned-binary pattern as actionlint; the digest is the one
+      # GitHub's release API lists for the asset. Locally: make lint-workflows.
+      - name: 🛡️ zizmor
+        id: zizmor
+        continue-on-error: true
+        env:
+          ZIZMOR_VERSION: 1.31.1
+          ZIZMOR_SHA256: d185f726bdaf92df78273217dfdd24ebcd6b0ef48cf3ce776ff5762b6e138c99
+        run: |
+          tarball="$RUNNER_TEMP/zizmor.tar.gz"
+          curl -fsSL --retry 3 -o "$tarball" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" zizmor
+          "$RUNNER_TEMP/zizmor" --offline --format github .github/
+
       - name: 🧾 Record results
         id: record
         if: always()
@@ -527,6 +546,7 @@ jobs:
           WEB_OUTCOME: ${{ steps.web-tests.outcome }}
           TOOLING_OUTCOME: ${{ steps.tooling-tests.outcome }}
           ACTIONLINT_OUTCOME: ${{ steps.actionlint.outcome }}
+          ZIZMOR_OUTCOME: ${{ steps.zizmor.outcome }}
           BOARD_JOBS_OUTCOME: ${{ steps.board-jobs.outcome }}
         run: |
           # The last field is the row's class: `always` for a check that runs
@@ -549,6 +569,7 @@ jobs:
             row "$TOOLING_OUTCOME"         "Tooling tests"            "make test-tools" tools
             row "$BOARD_JOBS_OUTCOME"      "Board jobs cover the budgets" "tools/build_budgets.json envs" always
             row "$ACTIONLINT_OUTCOME"      "Workflow lint"            "actionlint" always
+            row "$ZIZMOR_OUTCOME"          "Workflow security lint"   "zizmor --offline .github/" always
           } > "$RUNNER_TEMP/rows.tsv"
           { echo 'rows<<ROWS_EOF'; cat "$RUNNER_TEMP/rows.tsv"; echo 'ROWS_EOF'; } >> "$GITHUB_OUTPUT"
 
