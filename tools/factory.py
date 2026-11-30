@@ -14,6 +14,7 @@ Subcommands, each called by one workflow step:
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
     file-failure    factory-failure.yml: file a failed run on one open issue
+    tool-versions   claude-retro.yml: one issue for pinned CI tools that are behind
 
 Every GitHub call goes through `gh`, with GH_TOKEN from the workflow.
 """
@@ -49,6 +50,12 @@ RETRO_PATHS = ("AGENTS.md", ".claude/skills/", ".claude/agents/")
 RETRO_BRANCH = "chore/factory-retro"
 
 FAILURE_LABEL = "factory-failure"
+
+# Release binaries Verification downloads by version rather than through a
+# `uses:`, so Dependabot cannot see them. The retro checks them weekly.
+PINNED_TOOLS = {"ACTIONLINT_VERSION": "rhysd/actionlint", "ZIZMOR_VERSION": "zizmorcore/zizmor"}
+TOOLS_MARK = "<!-- factory:pinned-tools -->"
+TOOLS_COOLDOWN_DAYS = 7  # as Dependabot's cooldown in .github/dependabot.yml
 
 
 # --- pure decisions (unit-tested) -------------------------------------------
@@ -209,6 +216,39 @@ def marked_since(comments: list[dict], user: str, mark: str, since: str) -> int:
     return sum(1 for c in comments
                if c["user"]["login"] == user and c["created_at"] >= since
                and (not mark or marked(c, mark)))
+
+
+def pinned_tools(workflow: str) -> dict[str, str]:
+    """{env name: version} for each PINNED_TOOLS entry in a workflow's text."""
+    pins = {}
+    for name in PINNED_TOOLS:
+        m = re.search(rf"^\s*{name}:\s*['\"]?v?([0-9][0-9.]*)", workflow, re.MULTILINE)
+        if m:
+            pins[name] = m.group(1)
+    return pins
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in v.lstrip("v").split(".") if p.isdigit())
+
+
+def tools_behind(pins: dict[str, str], latest: dict[str, tuple[str, str]], now: str,
+                 cooldown_days: int = TOOLS_COOLDOWN_DAYS) -> list[str]:
+    """Lines naming each pinned tool with a newer release out past the cooldown.
+
+    `latest` maps env name to (tag, published_at), as GitHub's API gives them."""
+    from datetime import datetime, timedelta
+    t_now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    lines = []
+    for name, pinned in sorted(pins.items()):
+        if name not in latest:
+            continue
+        tag, published = latest[name]
+        aged = datetime.fromisoformat(published.replace("Z", "+00:00")) <= t_now - timedelta(days=cooldown_days)
+        if _ver(tag) > _ver(pinned) and aged:
+            lines.append(f"- `{name}` ({PINNED_TOOLS[name]}): pinned {pinned}, latest {tag.lstrip('v')} "
+                         f"released {published[:10]}")
+    return lines
 
 
 def failure_body(run: dict, log_tail: str) -> str:
@@ -372,6 +412,42 @@ def cmd_file_failure(a) -> int:
     return 0
 
 
+def cmd_tool_versions(a) -> int:
+    """Keep one open issue listing pinned CI tools that are behind; close it when none are."""
+    from datetime import datetime, timezone
+    pins = pinned_tools(open(a.workflow, encoding="utf-8").read())
+    if set(pins) != set(PINNED_TOOLS):
+        print(f"::error::{a.workflow} pins {sorted(pins)}, expected {sorted(PINNED_TOOLS)}")
+        return 1
+    latest = {}
+    for name in pins:
+        rel = gh_json("api", f"repos/{PINNED_TOOLS[name]}/releases/latest")
+        latest[name] = (rel["tag_name"], rel["published_at"])
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    behind = tools_behind(pins, latest, now)
+    found = gh_json("issue", "list", "--repo", a.repo, "--state", "open", "--search",
+                    f'"{TOOLS_MARK}" in:body', "--json", "number", "--limit", "1")
+    issue = found[0]["number"] if found else None
+    if behind:
+        body = (f"{TOOLS_MARK}\nVerification downloads these by version, so Dependabot does "
+                f"not see them. Bump the version and its SHA256 in `{a.workflow}` "
+                "(the digest is on the release's asset in GitHub's API), then run "
+                "`make lint-workflows`.\n\n" + "\n".join(behind))
+        if issue:
+            gh("issue", "edit", str(issue), "--repo", a.repo, "--body-file", "-", input=body)
+        else:
+            issue = gh("issue", "create", "--repo", a.repo, "--title", "Pinned CI tools are behind",
+                       "--label", "dependencies", "--body-file", "-", input=body).strip()
+        print("\n".join(behind), f"\nrecorded on {issue}", sep="")
+    elif issue:
+        gh("issue", "close", str(issue), "--repo", a.repo, "--reason", "completed",
+           "--comment", "Every pinned CI tool is on its latest release.")
+        print(f"all current; closed #{issue}")
+    else:
+        print("all pinned CI tools current")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
@@ -398,6 +474,10 @@ def main(argv=None) -> int:
     s.add_argument("--conclusion", default="", help="the action step's conclusion output")
     s.add_argument("--skip-note", default="", help="marker for a comment when the action skipped")
     s.set_defaults(fn=cmd_guard)
+
+    s = sub.add_parser("tool-versions")
+    s.add_argument("--workflow", default=".github/workflows/verification.yml")
+    s.set_defaults(fn=cmd_tool_versions)
 
     s = sub.add_parser("file-failure"); s.add_argument("--run-id", type=int, required=True)
     s.add_argument("--lines", type=int, default=60); s.set_defaults(fn=cmd_file_failure)

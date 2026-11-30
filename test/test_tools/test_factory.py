@@ -174,6 +174,26 @@ class Retro(unittest.TestCase):
         self.assertTrue(f.check_retro({"outcome": "merged"}, None, [], self.SINCE, None))
 
 
+class PinnedTools(unittest.TestCase):
+    def test_reads_the_pins_verification_uses(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/verification.yml").read_text()
+        self.assertEqual(set(f.pinned_tools(text)), set(f.PINNED_TOOLS))
+
+    def test_behind_only_past_the_cooldown(self):
+        pins = {"ZIZMOR_VERSION": "1.31.1", "ACTIONLINT_VERSION": "1.7.12"}
+        now = "2026-11-30T00:00:00Z"
+        latest = {"ZIZMOR_VERSION": ("v1.33.1", "2026-11-22T00:00:00Z"),
+                  "ACTIONLINT_VERSION": ("v1.7.12", "2026-03-30T00:00:00Z")}
+        out = f.tools_behind(pins, latest, now)
+        self.assertEqual(len(out), 1)
+        self.assertIn("pinned 1.31.1, latest 1.33.1", out[0])
+        fresh = {"ZIZMOR_VERSION": ("v1.33.1", "2026-11-28T00:00:00Z")}
+        self.assertEqual(f.tools_behind(pins, fresh, now), [])
+        # 1.10 is newer than 1.9: compared as numbers, not text.
+        self.assertTrue(f.tools_behind({"ZIZMOR_VERSION": "1.9.0"},
+                                       {"ZIZMOR_VERSION": ("v1.10.0", "2026-01-01T00:00:00Z")}, now))
+
+
 class Guard(unittest.TestCase):
     def test_counts_marked_comments_since_start(self):
         since = "2026-11-30T10:00:00Z"

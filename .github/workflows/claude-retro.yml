@@ -38,7 +38,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: read
+      # Write for the pinned-tools issue below (workflow token, not Claude's).
+      issues: write
       id-token: write
       actions: read
     steps:
@@ -66,6 +67,15 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/chore/factory-retro"
             echo "deleted chore/factory-retro: no open PR used it"
           fi
+
+      # actionlint and zizmor are downloaded by version in verification.yml,
+      # where Dependabot cannot see them. One issue lists any that are behind,
+      # past the same 7-day cooldown Dependabot uses; it closes when all are
+      # current.
+      - name: Check the pinned CI tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/factory.py tool-versions
 
       - name: Run Claude retro
         id: claude
