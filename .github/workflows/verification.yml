@@ -124,6 +124,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           # Every way of not knowing the files runs every class: a manual
           # dispatch, a new branch (no `before`), main with no release tag
@@ -185,6 +186,15 @@ jobs:
           esac
           extra=()
           [ "$DRAFT" = true ] && extra+=(--draft)
+          # This file at the range's base, so an edit to the `changes` job
+          # alone need not run every job. A failed fetch leaves it out, and
+          # then an edit here runs everything.
+          wf_base=${PR_BASE:-${base:-}}
+          if grep -qx '.github/workflows/verification.yml' "$files" && [ -n "$wf_base" ] &&
+             gh api "repos/$REPO/contents/.github/workflows/verification.yml?ref=$wf_base" \
+               -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/base-verification.yml" 2>/dev/null; then
+            extra+=(--base-workflow "$RUNNER_TEMP/base-verification.yml")
+          fi
           # A merge to main whose tree is the one its pull request's green run
           # tested need not test it again. That run tested the pull request
           # merged into main as main was then, which is the head's own tree

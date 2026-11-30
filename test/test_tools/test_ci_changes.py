@@ -67,6 +67,41 @@ class ToolsTheBoardBuildReaches(unittest.TestCase):
         self.assertEqual(ci_changes.build_reach(root), {"tools/a.py", "tools/b.py", "tools/c.py"})
 
 
+class VerificationEditedJobByJob(unittest.TestCase):
+    WF = ("name: V\non:\n  push:\njobs:\n  changes:\n    steps: [a]\n"
+          "  artoo:\n    steps: [b]\n  checks:\n    steps: [c]\n")
+
+    def edit(self, new):
+        return ci_changes.workflow_edit(self.WF, new)
+
+    def test_only_the_changes_job_runs_the_tooling_tests(self):
+        classes_, why = self.edit(self.WF.replace("[a]", "[a2]"))
+        self.assertEqual(classes_, ("tools",))
+        self.assertIn("changes", why)
+
+    def test_a_board_or_checks_job_runs_everything(self):
+        self.assertEqual(self.edit(self.WF.replace("[b]", "[b2]"))[0], ci_changes.ALL)
+        self.assertEqual(self.edit(self.WF.replace("[c]", "[c2]"))[0], ci_changes.ALL)
+
+    def test_the_top_of_the_file_runs_everything(self):
+        classes_, why = self.edit(self.WF.replace("  push:", "  pull_request:"))
+        self.assertEqual(classes_, ci_changes.ALL)
+        self.assertIn("top of the file", why)
+
+    def test_a_new_job_runs_everything(self):
+        self.assertEqual(self.edit(self.WF + "  web:\n    steps: [d]\n")[0], ci_changes.ALL)
+
+    def test_no_base_copy_runs_everything(self):
+        self.assertEqual(ci_changes.workflow_edit(None, self.WF)[0], ci_changes.ALL)
+        self.assertEqual(classes(".github/workflows/verification.yml"), ALL)
+
+    def test_the_real_file_splits_into_its_jobs(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/verification.yml").read_text()
+        parts = ci_changes.workflow_parts(text)
+        self.assertLessEqual({"changes", "artoo", "firebeetle2", "checks", "verification"}, set(parts))
+        self.assertEqual("".join(parts.values()), text)
+
+
 class Switches(unittest.TestCase):
     def run_main(self, paths, *argv):
         import io, contextlib, tempfile
