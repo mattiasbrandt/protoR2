@@ -30,11 +30,15 @@ Each rule names the classes whose jobs READ the path, measured from the jobs
 rather than guessed from the directory name:
 
 - The board jobs build from `src/`, `include/`, `lib/`, `data/`, `boards/`,
-  `partitions/` and `platformio.ini`, and run Python from `tools/`:
-  `check_build_budgets.py`, the `extra_scripts` the envs name, and whatever
-  those import. Every `tools/**/*.py` and `tools/*.json` therefore turns
-  `boards` on. A list of just the scripts they reach would fail open the day
-  one of them imported a file the list did not name.
+  `partitions/` and `platformio.ini`, and run Python from `tools/`: the
+  scripts `platformio.ini` names (`extra_scripts`) and the board jobs in
+  `verification.yml` call, and whatever those reach. What they reach is
+  computed on every run, not listed: `build_reach()` follows every import and
+  every `<name>.py` string from those roots, so a new import is followed the
+  day it lands. A `tools/**/*.py` inside that set turns `boards` on; one
+  outside it, such as the software factory's scripts, runs the tooling tests
+  only. If either root file cannot be read, every `tools/` Python file turns
+  `boards` on, as before. `tools/*.json` always does.
 - `data/fw-version.json` and `data/fs-version.json` turn nothing on. Every
   build stamps both afresh from git (`tools/extract_version.py`, a `pre:`
   script), and no test reads the committed copies. They are what
@@ -49,11 +53,21 @@ rather than guessed from the directory name:
   else outside `data/`.
 - The tooling tests read far more than `tools/`: they scan `src/` and
   `include/`, read `data/`, `docs/*.yaml`, `bench/`, `test/playwright/` and
-  `tests/fixtures/`, and `.github/workflows/`. Only `verification.yml` and
-  `.github/actions/` turn everything on: they define the jobs. Any other
+  `tests/fixtures/`, and `.github/workflows/`; `make test-tools` also runs
+  `tests/hooks/`. Only `verification.yml`, `.github/actions/` and this file
+  turn everything on: they define the jobs. The set-up inputs turn on the
+  jobs that consume them: `Makefile` the tooling tests (no board job runs
+  make), `package.json` and its lock the boards, web and tooling tests
+  (esbuild minifies the image), `tools/requirements.txt` boards and tooling. Any other
   workflow turns on `tools` alone, and the rest of `.github/` nothing.
 - A spec sheet is read only by the wiring-card and product drift checks,
   which run on every event, so it needs no class of its own.
+
+Three switches narrow a run, each with its reason in the output:
+`--draft` holds the board builds until the pull request is marked ready;
+`--covered CLASSES --covered-by TEXT` turns off classes an earlier run
+already passed on the identical tree (a merge to main whose tree its pull
+request's green run tested). Neither can turn a class on.
 
 Stdlib only: the `changes` job runs it on the runner's own python3, with no
 setup step in front of it.
@@ -62,8 +76,10 @@ setup step in front of it.
 from __future__ import annotations
 
 import argparse
+import ast
+import re
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 CLASSES = ("boards", "native", "analysis", "web", "tools")
 ALL = CLASSES
@@ -76,6 +92,57 @@ VERSION_STAMPS = frozenset({"data/fw-version.json", "data/fs-version.json"})
 IMAGE_SUFFIXES = frozenset({".png", ".webp", ".jpg", ".jpeg", ".gif", ".svg"})
 
 FIRMWARE = ("boards", "native", "analysis", "tools")
+
+
+_REACH: set[str] | None | bool = False  # False: not computed yet
+
+
+def build_reach(root: Path = Path(__file__).resolve().parents[1]) -> set[str] | None:
+    """Every `tools/` Python file a board job can run: the scripts
+    platformio.ini and the board jobs name, and all they reach through an
+    import or a `<name>.py` string. None when a root file cannot be read,
+    which the caller treats as "all of them"."""
+    try:
+        ini = (root / "platformio.ini").read_text(encoding="utf-8")
+        wf = (root / ".github/workflows/verification.yml").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    start, end = wf.find("\n  artoo:"), wf.find("\n  checks:")
+    if start < 0 or end < 0:
+        return None
+    pattern = r"\b(tools/[\w/]+\.py)"
+    roots = set(re.findall(pattern, ini)) | set(re.findall(pattern, wf[start:end]))
+    if not roots:
+        return None
+    modules = {p.stem: p.relative_to(root).as_posix() for p in (root / "tools").rglob("*.py")}
+    seen: set[str] = set()
+    todo = sorted(roots)
+    while todo:
+        rel = todo.pop()
+        if rel in seen or not (root / rel).is_file():
+            continue
+        seen.add(rel)
+        try:
+            tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            return None
+        names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names.add(node.module.split(".")[0])
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                names |= set(re.findall(r"(\w+)\.py\b", node.value))
+        todo.extend(modules[n] for n in names if n in modules)
+    return seen
+
+
+def _reach() -> set[str] | None:
+    global _REACH
+    if _REACH is False:
+        _REACH = build_reach()
+    return _REACH  # type: ignore[return-value]
 
 
 def _under(path: str, *prefixes: str) -> bool:
@@ -91,11 +158,20 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
     # What every job's set-up or definition reads, and these rules: a change
     # to which jobs run is checked by all of them.
     if _under(path, ".github/actions/") or path in {
-        ".github/workflows/verification.yml",
-        "Makefile", "package.json", "package-lock.json", "tools/requirements.txt",
-        "tools/ci_changes.py",
+        ".github/workflows/verification.yml", "tools/ci_changes.py",
     }:
         return ALL, "every job is set up or defined by it"
+    # Set-up inputs, each turning on the jobs that consume it. The `checks`
+    # job installs them on every run too, for the always-on rows, so a broken
+    # install fails a run whatever its classes.
+    if path == "Makefile":
+        # No board job runs make; the tooling tests and the always-on rows do.
+        return ("tools",), "make targets the tooling tests and drift checks run"
+    if path in {"package.json", "package-lock.json"}:
+        # esbuild minifies the web image every board build ships.
+        return ("boards", "web", "tools"), "Node packages: esbuild for the image, the web suite"
+    if path == "tools/requirements.txt":
+        return ("boards", "tools"), "Python packages the build scripts and tools import"
     # Other workflows define no Verification job. test_release_workflows.py
     # reads some of them, so the tooling tests run; actionlint lints every
     # workflow on every event already. This holds only while every job is
@@ -111,8 +187,8 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
         return NONE, "repository configuration no job reads"
 
     # Inert: nothing a job builds or runs reads them.
-    if _under(path, ".claude/", ".agents/") or path == "LICENSE":
-        return NONE, "agent instructions or licence"
+    if _under(path, ".claude/", ".agents/") or path in {"LICENSE", "skills-lock.json"}:
+        return NONE, "agent instructions, their lock file, or licence"
     if suffix == ".md" and not _under(path, "docs/spec-sheets/"):
         return NONE, "Markdown"
     if suffix in IMAGE_SUFFIXES and not _under(path, "data/"):
@@ -138,9 +214,15 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
     if _under(path, "boards/", "partitions/"):
         return ("boards",), "board or partition definition"
 
-    if _under(path, "tools/") and (
-            suffix == ".py" or (suffix == ".json" and p.parent == PurePosixPath("tools"))):
-        return ("boards", "tools"), "Python or data the board build may run"
+    if _under(path, "tools/") and suffix == ".json" and p.parent == PurePosixPath("tools"):
+        return ("boards", "tools"), "data the board build may read"
+    if _under(path, "tools/") and suffix == ".py":
+        reach = _reach()
+        if reach is None:
+            return ("boards", "tools"), "Python the board build may run (its scripts could not be read)"
+        if path in reach:
+            return ("boards", "tools"), "Python the board build runs"
+        return ("tools",), "Python no board build reaches"
     if _under(path, "tools/", "test/test_tools/"):
         return ("tools",), "tooling"
 
@@ -150,7 +232,7 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
         return ("web",), "web suite"
     if _under(path, "tests/fixtures/"):
         return ("web", "tools"), "a fixture the web suite and a tool read"
-    if _under(path, "test/playwright/", "bench/"):
+    if _under(path, "test/playwright/", "bench/", "tests/hooks/"):
         return ("tools",), "read by the tooling tests"
     if _under(path, "docs/") and suffix in {".yaml", ".yml"}:
         return ("tools",), "a docs registry the tooling tests read"
@@ -168,14 +250,31 @@ def decide(paths: list[str]) -> tuple[dict[str, bool], dict[str, list[tuple[str,
     return {name: bool(why[name]) for name in CLASSES}, why
 
 
+def headline(verdict: dict[str, bool], why: dict[str, list[tuple[str, str]]],
+             off: dict[str, str]) -> str:
+    """One sentence on why the run is the size it is, for the top of the comment."""
+    on = [n for n in CLASSES if verdict[n]]
+    if not on:
+        return "**Light run:** no class needed, only the always-on checks. " + (
+            "; ".join(sorted(set(off.values()))) if off else "") + "\n"
+    every = [(p, r) for p, r in why["boards"] if r == "every job is set up or defined by it"]
+    if len(on) == len(CLASSES) and every:
+        names = ", ".join(f"`{p}`" for p, _ in every[:4])
+        return (f"**Full run:** {names} define{'s' if len(every) == 1 else ''} how "
+                "Verification itself runs, so every job is checked.\n")
+    held = "".join(f" `{n}` held: {r}." for n, r in off.items())
+    return f"**Runs:** {', '.join(f'`{n}`' for n in on)}.{held}\n"
+
+
 def explain(verdict: dict[str, bool], why: dict[str, list[tuple[str, str]]],
-            shown: int = 3) -> str:
-    """Markdown for the run summary: which classes ran, and the first few
-    files that turned each one on."""
-    lines = []
+            shown: int = 3, off: dict[str, str] | None = None) -> str:
+    """Markdown for the run summary: a headline, which classes ran, and the
+    first few files that turned each one on."""
+    off = off or {}
+    lines = [headline(verdict, why, off)]
     for name in CLASSES:
         if not verdict[name]:
-            lines.append(f"- `{name}`: skipped")
+            lines.append(f"- `{name}`: " + (f"held, {off[name]}" if name in off else "skipped"))
             continue
         first = ", ".join(f"`{path}` ({reason})" for path, reason in why[name][:shown])
         more = len(why[name]) - shown
@@ -189,7 +288,17 @@ def main(argv: list[str] | None = None) -> int:
                         help="turn every class on without reading stdin, for REASON")
     parser.add_argument("--explain", metavar="FILE",
                         help="also write the Markdown reasons to FILE")
+    parser.add_argument("--draft", action="store_true",
+                        help="a draft pull request: hold the board builds until it is ready")
+    parser.add_argument("--covered", default="", metavar="CLASSES",
+                        help="comma-separated classes already passed on this exact tree")
+    parser.add_argument("--covered-by", default="an earlier run", metavar="TEXT",
+                        help="what passed them, for the reasons")
     args = parser.parse_args(argv)
+    covered = {c.strip() for c in args.covered.split(",") if c.strip()}
+    unknown = covered - set(CLASSES)
+    if unknown:
+        parser.error(f"--covered names unknown classes: {', '.join(sorted(unknown))}")
 
     if args.all is not None:
         verdict = {name: True for name in CLASSES}
@@ -198,7 +307,15 @@ def main(argv: list[str] | None = None) -> int:
         paths = list(dict.fromkeys(line.strip() for line in sys.stdin if line.strip()))
         if paths:
             verdict, why = decide(paths)
-            reasons = explain(verdict, why)
+            off: dict[str, str] = {}
+            for name in sorted(covered):
+                if verdict[name]:
+                    verdict[name] = False
+                    off[name] = f"already passed on this exact tree by {args.covered_by}"
+            if args.draft and verdict["boards"]:
+                verdict["boards"] = False
+                off["boards"] = "a draft pull request; the boards build when it is marked ready"
+            reasons = explain(verdict, why, off=off)
         else:
             verdict = {name: True for name in CLASSES}
             reasons = "".join(f"- `{name}`: ran (no changed files listed)\n" for name in CLASSES)
