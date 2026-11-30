@@ -53,35 +53,54 @@ FAILURE_LABEL = "factory-failure"
 
 # --- pure decisions (unit-tested) -------------------------------------------
 
-def is_review(comment: dict) -> bool:
-    """A claude[bot] comment that is a review, not rework output or a request.
+# Reviews posted before the review marker shipped carry none (#516-#519).
+LEGACY_BEFORE = "2026-12-01T00:00:00Z"
 
-    Reviews posted before the marker existed (#516-#519) carry none, so an
-    unmarked claude[bot] comment that is not a review request also counts.
-    """
+# Whose `skip` comments count: people with write access, by GitHub's own
+# association on each comment, so no extra API call is needed.
+OPERATOR_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
+
+TRIAGE_COMMENT_MAX = 2000
+# Strings shaped like credentials; a triage comment carrying one is refused.
+_SECRET_RE = re.compile(r"(sk-ant-|gh[opsu]_|github_pat_)[A-Za-z0-9_-]{8,}")
+
+
+def marked(comment: dict, mark: str) -> bool:
+    """The comment's first line is `mark`. A marker quoted later in a body,
+    as any review of the factory itself will, does not count."""
+    return (comment.get("body") or "").lstrip().startswith(mark)
+
+
+def is_review(comment: dict) -> bool:
+    """A claude[bot] comment that is a review, not rework output or a request."""
     if comment["user"]["login"] != BOT:
         return False
-    body = comment.get("body") or ""
-    if REVIEW_MARK in body:
+    if marked(comment, REVIEW_MARK):
         return True
-    return "<!-- factory:" not in body and not body.lstrip().startswith(REVIEW_REQUEST)
+    body = (comment.get("body") or "").lstrip()
+    return (comment["created_at"] < LEGACY_BEFORE and not body.startswith("<!-- factory:")
+            and not body.startswith(REVIEW_REQUEST))
 
 
-_SKIP_RE = re.compile(r"^\s*skip\s+([0-9][0-9,\s]*)", re.IGNORECASE | re.MULTILINE)
+# `skip 2, 3`, `Skip: #2`, `skip findings 2-4`. One line only: [ \t], not \s.
+_SKIP_RE = re.compile(r"^[ \t]*skip[ \t]*:?[ \t]*(?:findings?[ \t]+)?([#0-9][#0-9, \t-]*)",
+                      re.IGNORECASE | re.MULTILINE)
 
 
-def struck_findings(comments: list[dict], operators: set[str], after: str) -> list[int]:
-    """Finding numbers the operator struck with `skip 2, 3` after `after`."""
+def struck_findings(comments: list[dict], after: str) -> list[int]:
+    """Finding numbers an operator struck with `skip ...` after `after`."""
     struck: set[int] = set()
     for c in comments:
-        if c["user"]["login"] not in operators or c["created_at"] <= after:
+        if c.get("author_association") not in OPERATOR_ASSOCIATIONS or c["created_at"] <= after:
             continue
         for m in _SKIP_RE.finditer(c.get("body") or ""):
-            struck.update(int(n) for n in re.findall(r"\d+", m.group(1)))
+            for lo, hi in re.findall(r"(\d+)(?:[ \t]*-[ \t]*(\d+))?", m.group(1)):
+                lo_i = int(lo); hi_i = int(hi) if hi else lo_i
+                struck.update(range(lo_i, min(hi_i, lo_i + 50) + 1))
     return sorted(struck)
 
 
-def decide_rework(pr: dict, comments: list[dict], operators: set[str]) -> dict:
+def decide_rework(pr: dict, comments: list[dict]) -> dict:
     """Refuse or proceed. Returns {proceed, reason, skip, run}."""
     head = pr["head"]
     if head["ref"].startswith("epic/"):
@@ -92,11 +111,10 @@ def decide_rework(pr: dict, comments: list[dict], operators: set[str]) -> dict:
         return {"proceed": False, "reason":
                 "Rework does not push to a fork's branch."}
     # Admitted attempts, not finished runs: a run that pushed and then died
-    # before its summary still used a slot. Pre-marker summaries count too.
-    attempts = sum(1 for c in comments if ATTEMPT_MARK in (c.get("body") or ""))
-    summaries = sum(1 for c in comments
-                    if c["user"]["login"] == BOT and REWORK_MARK in (c.get("body") or ""))
-    done = max(attempts, summaries)
+    # before its summary still used a slot.
+    attempts = [c for c in comments if marked(c, ATTEMPT_MARK)]
+    summaries = [c for c in comments if c["user"]["login"] == BOT and marked(c, REWORK_MARK)]
+    done = max(len(attempts), len(summaries))
     if done >= REWORK_CAP:
         return {"proceed": False, "reason":
                 f"This PR has had {done} rework runs; the cap is {REWORK_CAP}. "
@@ -107,9 +125,14 @@ def decide_rework(pr: dict, comments: list[dict], operators: set[str]) -> dict:
                 "There is no Claude review on this PR yet, so there is "
                 "nothing to rework. Comment `@claude review` first."}
     latest = max(reviews, key=lambda c: c["created_at"])
+    last_run = max((c["created_at"] for c in attempts + summaries), default="")
+    if last_run > latest["created_at"]:
+        return {"proceed": False, "reason":
+                "There is no review since the last rework run, so it would "
+                "rework findings already worked. Comment `@claude review` first."}
     return {"proceed": True, "reason": "", "run": done + 1,
             "review_id": latest["id"], "review_url": latest["html_url"],
-            "skip": struck_findings(comments, operators, latest["created_at"])}
+            "skip": struck_findings(comments, latest["created_at"])}
 
 
 def decide_triage(issue: dict, operator: str, action: str, comments: list[dict]) -> tuple[bool, str]:
@@ -121,22 +144,33 @@ def decide_triage(issue: dict, operator: str, action: str, comments: list[dict])
             return False, "opened by the operator"
         if issue.get("parent"):
             return False, f"a sub-issue of #{issue['parent']}"
-        if any(TRIAGE_MARK in (c.get("body") or "") for c in comments):
+        if any(marked(c, TRIAGE_MARK) for c in comments):
             return False, "already triaged"
     return True, ""
 
 
 def check_triage_output(raw: str) -> dict:
-    """The model's structured output, or ValueError. The label is allowlisted here."""
+    """The model's structured output, or ValueError. The label is allowlisted
+    and the comment bounded here: an issue's text reaches the model, so what it
+    returns is treated as untrusted."""
     try:
         out = json.loads(raw or "")
     except json.JSONDecodeError as e:
         raise ValueError(f"no structured output: {e}") from None
-    label, comment = out.get("label"), (out.get("comment") or "").strip()
+    if not isinstance(out, dict):
+        raise ValueError(f"structured output is a {type(out).__name__}, not an object")
+    label, comment = out.get("label"), out.get("comment")
     if label not in TRIAGE_LABELS:
         raise ValueError(f"label {label!r} is not one of {', '.join(TRIAGE_LABELS)}")
-    if not comment:
+    if not isinstance(comment, str) or not comment.strip():
         raise ValueError("empty comment")
+    comment = comment.strip()
+    if len(comment) > TRIAGE_COMMENT_MAX:
+        raise ValueError(f"comment is {len(comment)} characters; the limit is {TRIAGE_COMMENT_MAX}")
+    if _SECRET_RE.search(comment):
+        raise ValueError("comment contains a credential-shaped string")
+    # No mentions: a zero-width space after @ keeps the text, drops the ping.
+    comment = comment.replace("@", "@\u200b")
     return {"label": label, "comment": comment}
 
 
@@ -148,33 +182,39 @@ def retro_paths_ok(paths: list[str]) -> list[str]:
 
 def check_retro(out: dict, pr: dict | None, files: list[str], since: str,
                 last_commit: str | None) -> list[str]:
-    """Problems with a retro run's result; empty when it is sound."""
+    """Problems with a retro run's result; empty when it is sound. The open
+    retro PR is checked whatever the model says it did."""
+    problems = []
     outcome = out.get("outcome")
     if outcome not in ("opened", "updated", "nothing"):
-        return [f"outcome {outcome!r} is not opened, updated or nothing"]
-    if outcome == "nothing":
-        return [] if (out.get("reason") or "").strip() else ["nothing opened, and no reason given"]
-    if pr is None:
-        return [f"outcome is {outcome} but no open PR from {RETRO_BRANCH}"]
-    problems = []
-    if not last_commit or last_commit < since:
-        problems.append(f"{RETRO_BRANCH} has no commit since {since}")
-    bad = retro_paths_ok(files)
+        problems.append(f"outcome {outcome!r} is not opened, updated or nothing")
+    bad = retro_paths_ok(files) if pr else []
     if bad:
         problems.append("the retro PR changes files outside the instructions: " + ", ".join(bad))
+    fresh = bool(last_commit) and last_commit >= since
+    if outcome == "nothing":
+        if not (out.get("reason") or "").strip():
+            problems.append("nothing opened, and no reason given")
+        if pr and fresh:
+            problems.append(f"outcome is nothing but {RETRO_BRANCH} has a commit since {since}")
+    elif outcome in ("opened", "updated"):
+        if pr is None:
+            problems.append(f"outcome is {outcome} but no open PR from {RETRO_BRANCH}")
+        elif not fresh:
+            problems.append(f"{RETRO_BRANCH} has no commit since {since}")
     return problems
 
 
 def marked_since(comments: list[dict], user: str, mark: str, since: str) -> int:
     return sum(1 for c in comments
                if c["user"]["login"] == user and c["created_at"] >= since
-               and (not mark or mark in (c.get("body") or "")))
+               and (not mark or marked(c, mark)))
 
 
 def failure_body(run: dict, log_tail: str) -> str:
     return (f"{FAILURE_MARK}\n**{run['name']}** run [{run['id']}]({run['html_url']}) "
             f"failed ({run['event']} on `{run['head_branch']}`, {run['updated_at']}).\n\n"
-            f"<details><summary>Log tail</summary>\n\n```\n{log_tail}\n```\n</details>\n\n"
+            f"<details><summary>Log tail</summary>\n\n~~~~~~\n{log_tail.replace('~~~~~~', '~ ~ ~')}\n~~~~~~\n</details>\n\n"
             "No fix was attempted: a fix changes the factory, and the operator reviews those.")
 
 
@@ -213,34 +253,26 @@ def output(**kv) -> None:
     print("\n".join(lines))
 
 
-def operators_of(repo: str) -> set[str]:
-    """Logins with write access, whose `skip` comments count."""
-    users = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/collaborators?per_page=100")
-    return {u["login"] for page in users for u in page
-            if u.get("permissions", {}).get("push")}
-
-
 # --- subcommands --------------------------------------------------------------
 
 def cmd_rework_gate(a) -> int:
     pr = gh_json("api", f"repos/{a.repo}/pulls/{a.pr}")
     comments = comments_of(a.repo, a.pr)
-    d = decide_rework(pr, comments, operators_of(a.repo))
+    d = decide_rework(pr, comments)
     # The claim: removing the label is what stops a second run on the same work.
-    # A 404 means it is already gone, which is the same claim.
-    r = subprocess.run(["gh", "api", "-X", "DELETE", "--silent",
-                        f"repos/{a.repo}/issues/{a.pr}/labels/claude-rework"],
-                       capture_output=True, text=True)
-    if r.returncode != 0 and "Not Found" not in r.stderr + r.stdout:
-        sys.exit(f"could not remove the claude-rework label: {r.stderr.strip()}")
+    # Removed only when present, so any error from the delete is a real one.
+    if any(l["name"] == "claude-rework" for l in pr.get("labels", [])):
+        gh("api", "-X", "DELETE", "--silent", f"repos/{a.repo}/issues/{a.pr}/labels/claude-rework")
     if not d["proceed"]:
         comment(a.repo, a.pr, f"{REFUSED_MARK}\nRework refused. {d['reason']}")
         output(proceed="false")
         return 0
-    comment(a.repo, a.pr, f"{ATTEMPT_MARK}\nRework run {d['run']} of {REWORK_CAP} started: "
-            f"{os.environ.get('RUN_URL', 'this run')}")
+    skip = ", ".join(map(str, d["skip"])) or "none"
+    comment(a.repo, a.pr, f"{ATTEMPT_MARK}\nRework run {d['run']} of {REWORK_CAP} started "
+            f"on [the latest review]({d['review_url']}). Struck findings, as read from "
+            f"your `skip` comments: {skip}. {os.environ.get('RUN_URL', '')}".rstrip())
     output(proceed="true", run=str(d["run"]), review_url=d["review_url"],
-           skip=", ".join(map(str, d["skip"])) or "none", branch=pr["head"]["ref"])
+           skip=skip, branch=pr["head"]["ref"])
     return 0
 
 
@@ -265,11 +297,12 @@ def cmd_triage_apply(a) -> int:
     except ValueError as e:
         print(f"::error::Triage produced no usable result: {e}")
         return 1
+    # The evidence first: a label with no comment explains nothing.
+    comment(a.repo, a.issue, f"{TRIAGE_MARK}\n**Triage:** `{out['label']}`\n\n{out['comment']}\n\n"
+            "_Automated triage. The operator decides what gets built._")
     gh("issue", "edit", str(a.issue), "--repo", a.repo, "--add-label", out["label"])
     if a.action == "labeled":
         gh("issue", "edit", str(a.issue), "--repo", a.repo, "--remove-label", "triage")
-    comment(a.repo, a.issue, f"{TRIAGE_MARK}\n**Triage:** `{out['label']}`\n\n{out['comment']}\n\n"
-            "_Automated triage. The operator decides what gets built._")
     print(f"#{a.issue}: {out['label']}")
     return 0
 
@@ -293,16 +326,21 @@ def cmd_retro_check(a) -> int:
 
 
 def cmd_guard(a) -> int:
-    if a.workflow and a.event == "pull_request":
-        # On a PR that edits this workflow, the action refuses to run ("must
-        # exist and have identical content to the version on the repository's
-        # default branch") and reports success; there is nothing to guard.
+    # The action returned before any session when its `conclusion` output is
+    # empty. On a PR that edits this workflow that is by design: the token
+    # exchange refuses a workflow that differs from main's. Anything else
+    # empty is a failure like any other.
+    if a.workflow and a.event == "pull_request" and not a.conclusion:
         same = subprocess.run(["git", "diff", "--quiet", "origin/main", a.sha, "--", a.workflow])
         if same.returncode == 1:
-            print(f"{a.workflow} differs from main: the action skipped by design.")
+            msg = (f"{a.workflow} differs from main in this PR, so the action "
+                   "could not run here. It runs once the change is on main.")
+            print(msg)
+            if a.skip_note:
+                comment(a.repo, a.number, f"{a.skip_note}\n{msg}")
             return 0
     n = marked_since(comments_of(a.repo, a.number), a.user, a.mark, a.since)
-    print(f"{a.user} comments on #{a.number} since {a.since} carrying {a.mark or 'anything'}: {n}")
+    print(f"{a.user} comments on #{a.number} since {a.since} starting with {a.mark or 'anything'}: {n}")
     if n < 1:
         print(f"::error::The run posted no {a.what} on #{a.number}.")
         return 1
@@ -311,9 +349,12 @@ def cmd_guard(a) -> int:
 
 def cmd_file_failure(a) -> int:
     run = gh_json("api", f"repos/{a.repo}/actions/runs/{a.run_id}")
-    log = subprocess.run(["gh", "run", "view", str(a.run_id), "--repo", a.repo, "--log-failed"],
-                         capture_output=True, text=True).stdout
-    tail = "\n".join(log.splitlines()[-a.lines:]) or "(no failed-step log available)"
+    r = subprocess.run(["gh", "run", "view", str(a.run_id), "--repo", a.repo, "--log-failed"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        tail = f"(could not read the log: gh exited {r.returncode}: {r.stderr.strip()[-500:]})"
+    else:
+        tail = "\n".join(r.stdout.splitlines()[-a.lines:]) or "(no failed-step log available)"
     body = failure_body(run, tail)
     open_ = gh_json("issue", "list", "--repo", a.repo, "--label", FAILURE_LABEL,
                     "--state", "open", "--json", "number", "--limit", "1")
@@ -349,7 +390,10 @@ def main(argv=None) -> int:
     s.add_argument("--since", required=True); s.add_argument("--user", default=BOT)
     s.add_argument("--mark", default=""); s.add_argument("--what", default="comment")
     s.add_argument("--workflow", default=""); s.add_argument("--event", default="")
-    s.add_argument("--sha", default="HEAD"); s.set_defaults(fn=cmd_guard)
+    s.add_argument("--sha", default="HEAD")
+    s.add_argument("--conclusion", default="", help="the action step's conclusion output")
+    s.add_argument("--skip-note", default="", help="marker for a comment when the action skipped")
+    s.set_defaults(fn=cmd_guard)
 
     s = sub.add_parser("file-failure"); s.add_argument("--run-id", type=int, required=True)
     s.add_argument("--lines", type=int, default=60); s.set_defaults(fn=cmd_file_failure)

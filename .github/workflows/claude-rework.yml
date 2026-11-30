@@ -13,6 +13,13 @@ name: Claude Rework
 # is made with the Claude app token, so it starts workflows.
 #
 # Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN).
+# The repo's own .claude/settings.json and .mcp.json are for the operator's
+# desk (a browser, local servers). Every Claude step here drops them:
+# --strict-mcp-config starts no MCP server, and --disallowedTools denies what
+# settings.json would allow. Rework and retro would otherwise run in the
+# action's auto mode, where --allowedTools is advice to a classifier rather
+# than a list; --permission-mode default makes it the list.
+#
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
 
 on:
@@ -68,7 +75,13 @@ jobs:
         if: steps.gate.outputs.proceed == 'true'
         uses: ./.github/actions/setup
 
+      - name: Note the branch tip
+        if: steps.gate.outputs.proceed == 'true'
+        id: before
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude rework
+        id: claude
         if: steps.gate.outputs.proceed == 'true'
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
@@ -95,6 +108,11 @@ jobs:
             - Check with fast local tests only: `make test-tools` when you
               changed anything under tools/, test/test_tools/ or .github/.
               Nothing that needs PlatformIO; Verification CI runs on the push.
+            - Before you run, the action replaced .claude/, AGENTS.md,
+              CLAUDE.md, .mcp.json and .husky/ in this checkout with main's
+              copies. Never edit, stage or commit them: a finding in one of
+              them is "left: comes from main in this checkout". Stage files by
+              name; never `git add -A`, `git add .` or `git commit -a`.
             - Commit in the repo's format (CONTRIBUTING.md: `<type>(<scope>):
               <subject>`, scope from its table), one commit per finding or one
               for all, with no trailers. Then `git push origin HEAD`.
@@ -108,6 +126,9 @@ jobs:
             Post the summary even when you changed nothing.
           claude_args: |
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(make test-tools),Bash(python3 -m unittest:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
+            --permission-mode default
 
       # The action reports success even when the run posted nothing. The
       # summary comment is what counts a run toward the cap, so its absence
@@ -126,4 +147,21 @@ jobs:
           --since "$SINCE"
           --mark "<!-- factory:rework -->" --what "rework summary"
           --workflow .github/workflows/claude-rework.yml
-          --event "$EVENT" --sha "$SHA"
+          --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
+          --skip-note "<!-- factory:rework -->"
+
+      # The action swaps those paths for main's copies before Claude runs, so
+      # a commit of any of them would push main's version over the PR's own.
+      - name: Check nothing pushed touches the swapped paths
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          BEFORE: ${{ steps.before.outputs.sha }}
+          BRANCH: ${{ steps.gate.outputs.branch }}
+        run: |
+          git fetch -q origin "refs/heads/$BRANCH"
+          bad=$(git diff --name-only "$BEFORE" FETCH_HEAD -- .claude AGENTS.md CLAUDE.md .mcp.json .husky .claude.json)
+          if [ -n "$bad" ]; then
+            echo "::error::Rework pushed changes to paths the action restored from main: $bad"
+            exit 1
+          fi
+          echo "pushed range $BEFORE..$(git rev-parse --short FETCH_HEAD) leaves the swapped paths alone"

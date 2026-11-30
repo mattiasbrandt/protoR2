@@ -40,7 +40,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 REAL_GH = shutil.which("gh") or "/usr/bin/gh"
 REAL_GIT = shutil.which("git") or "/usr/bin/git"
-CI_MODEL = "claude-sonnet-5-5"  # the action's default model
+# The action sets no model, so CI runs the CLI's own default. Pass --model only
+# to override that; the CLI version CI installs is in the action's run.ts.
+CI_CLI_VERSION = "2.1.332"
 
 GH_SHIM = r"""#!/usr/bin/env bash
 # Reads pass through; everything else is recorded and faked.
@@ -98,7 +100,9 @@ def shim_env(out: Path) -> dict:
         (bin_ / name).write_text(body)
         (bin_ / name).chmod(0o755)
     (out / "posted.txt").touch()
-    return {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}",
+    # The clone's origin is a bare repo, so gh cannot infer the repo from it.
+    return {**os.environ, "GH_REPO": os.environ.get("GH_REPO") or repo_name(),
+            "PATH": f"{bin_}:{os.environ['PATH']}",
             "FACTORY_DRYRUN_OUT": str(out), "FACTORY_REAL_GH": REAL_GH,
             "FACTORY_REAL_GIT": REAL_GIT}
 
@@ -177,9 +181,14 @@ def cmd_claude(a) -> int:
     args = parse_args_line(fill(w.get("claude_args", ""), ctx))
     clone = make_clone(out, ref)
     (out / "prompt.txt").write_text(prompt)
-    cmd = ["claude", "-p", prompt, "--model", a.model, *args,
-           "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-           "--setting-sources", "project,local", "--strict-mcp-config"]
+    local = sh("claude", "--version").split()[0]
+    if local != CI_CLI_VERSION:
+        print(f"warning: local claude {local}, CI installs {CI_CLI_VERSION}", file=sys.stderr)
+    model = ["--model", a.model] if a.model else []
+    cmd = ["claude", "-p", prompt, *model, *args,
+           "--output-format", "stream-json", "--verbose", "--no-session-persistence"]
+    # The workflow's claude_args carry --strict-mcp-config and the permission
+    # mode; the action's settings sources are user, project and local.
     print(f"dry run in {clone}\noutput in {out}", flush=True)
     with open(out / "stream.jsonl", "w") as log:
         rc = subprocess.run(cmd, cwd=clone, env=env, stdout=log).returncode
@@ -226,7 +235,7 @@ def main() -> int:
     s.add_argument("--issue", type=int)
     s.add_argument("--event", default="pull_request")
     s.add_argument("--set", action="append", default=[], metavar="EXPR=VALUE")
-    s.add_argument("--model", default=CI_MODEL)
+    s.add_argument("--model", help="override the CLI's default model, which CI uses")
     s.set_defaults(fn=cmd_claude)
     s = sub.add_parser("exec", help="run a command under the write capture")
     s.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")

@@ -13,9 +13,11 @@ OP = "mattiasbrandt"
 REPO = {"full_name": "o/r"}
 
 
-def c(user, body, at, id_=1):
+def c(user, body, at, id_=1, assoc=None):
+    if assoc is None:
+        assoc = "OWNER" if user == OP else "NONE"
     return {"user": {"login": user}, "body": body, "created_at": at,
-            "id": id_, "html_url": f"https://x/{id_}"}
+            "id": id_, "html_url": f"https://x/{id_}", "author_association": assoc}
 
 
 def pr(ref="fix/x", repo=REPO):
@@ -27,49 +29,69 @@ REVIEW = c(f.BOT, f"{f.REVIEW_MARK}\n1. a\n2. b", "2026-11-30T10:00:00Z", 7)
 
 class Rework(unittest.TestCase):
     def test_proceeds_on_a_reviewed_pr(self):
-        d = f.decide_rework(pr(), [REVIEW], {OP})
+        d = f.decide_rework(pr(), [REVIEW])
         self.assertTrue(d["proceed"])
         self.assertEqual((d["run"], d["review_id"], d["skip"]), (1, 7, []))
 
     def test_refuses_an_epic_branch(self):
-        d = f.decide_rework(pr("epic/foo"), [REVIEW], {OP})
+        d = f.decide_rework(pr("epic/foo"), [REVIEW])
         self.assertFalse(d["proceed"])
         self.assertIn("epic/", d["reason"])
 
     def test_refuses_a_fork(self):
-        self.assertFalse(f.decide_rework(pr(repo={"full_name": "x/r"}), [REVIEW], {OP})["proceed"])
-        self.assertFalse(f.decide_rework(pr(repo=None), [REVIEW], {OP})["proceed"])
+        self.assertFalse(f.decide_rework(pr(repo={"full_name": "x/r"}), [REVIEW])["proceed"])
+        self.assertFalse(f.decide_rework(pr(repo=None), [REVIEW])["proceed"])
 
     def test_refuses_without_a_review(self):
         mine = [c(OP, "looks fine", "2026-11-30T09:00:00Z"),
                 c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T09:30:00Z"),
                 c(f.BOT, "@claude review", "2026-11-30T09:31:00Z")]
-        d = f.decide_rework(pr(), mine, {OP})
+        d = f.decide_rework(pr(), mine)
         self.assertFalse(d["proceed"])
         self.assertIn("no Claude review", d["reason"])
 
     def test_an_unmarked_older_review_counts(self):
-        self.assertTrue(f.decide_rework(pr(), [c(f.BOT, "## Review\n1. x", "2026-11-29T00:00:00Z")], {OP})["proceed"])
+        self.assertTrue(f.decide_rework(pr(), [c(f.BOT, "## Review\n1. x", "2026-11-29T00:00:00Z")])["proceed"])
+        # After the marker shipped, an unmarked comment is not a review.
+        self.assertFalse(f.decide_rework(pr(), [c(f.BOT, "## Review\n1. x", "2026-12-02T00:00:00Z")])["proceed"])
 
     def test_third_run_is_refused(self):
         runs = [c(f.BOT, f"{f.REWORK_MARK} run", f"2026-11-30T1{i}:00:00Z") for i in (1, 2)]
-        self.assertTrue(f.decide_rework(pr(), [REVIEW, runs[0]], {OP})["proceed"])
-        d = f.decide_rework(pr(), [REVIEW, *runs], {OP})
+        self.assertTrue(f.decide_rework(pr(), [runs[0], {**REVIEW, "created_at": "2026-11-30T11:30:00Z"}])["proceed"])
+        d = f.decide_rework(pr(), [REVIEW, *runs])
         self.assertFalse(d["proceed"])
         self.assertIn("cap is 2", d["reason"])
 
     def test_a_run_that_died_before_its_summary_still_counts(self):
         gate = "github-actions[bot]"
         tries = [c(gate, f"{f.ATTEMPT_MARK} run {i}", f"2026-11-30T1{i}:00:00Z") for i in (1, 2)]
-        self.assertTrue(f.decide_rework(pr(), [REVIEW, tries[0]], {OP})["proceed"])
-        self.assertFalse(f.decide_rework(pr(), [REVIEW, *tries], {OP})["proceed"])
+        self.assertTrue(f.decide_rework(pr(), [tries[0], {**REVIEW, "created_at": "2026-11-30T11:30:00Z"}])["proceed"])
+        self.assertFalse(f.decide_rework(pr(), [REVIEW, *tries])["proceed"])
         # Attempt and summary of one run are one run, not two.
-        one = [tries[0], c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T11:30:00Z")]
-        self.assertEqual(f.decide_rework(pr(), [REVIEW, *one], {OP})["run"], 2)
+        one = [tries[0], c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T11:30:00Z"),
+               c(f.BOT, f"{f.REVIEW_MARK}\n1. y", "2026-11-30T11:40:00Z", 8)]
+        self.assertEqual(f.decide_rework(pr(), [REVIEW, *one])["run"], 2)
+
+    def test_a_quoted_marker_is_not_a_marker(self):
+        quoting = [c(f.BOT, f"{f.REVIEW_MARK}\n1. `{f.REWORK_MARK}` is matched loosely",
+                     f"2026-11-30T1{i}:00:00Z", i) for i in (1, 2)]
+        d = f.decide_rework(pr(), quoting)
+        self.assertTrue(d["proceed"])
+        self.assertEqual(d["run"], 1)
+        summary = c(f.BOT, f"{f.REWORK_MARK}\nquoting `{f.REVIEW_MARK}`", "2026-11-30T13:00:00Z", 9)
+        self.assertFalse(f.is_review(summary))
+
+    def test_refuses_when_no_review_since_the_last_run(self):
+        run1 = c("github-actions[bot]", f"{f.ATTEMPT_MARK} run 1", "2026-11-30T11:00:00Z")
+        d = f.decide_rework(pr(), [REVIEW, run1])
+        self.assertFalse(d["proceed"])
+        self.assertIn("no review since", d["reason"])
+        fresh = c(f.BOT, f"{f.REVIEW_MARK}\n1. x", "2026-11-30T12:00:00Z", 8)
+        self.assertEqual(f.decide_rework(pr(), [REVIEW, run1, fresh])["review_id"], 8)
 
     def test_refusals_do_not_count_as_runs(self):
         refused = c("github-actions[bot]", f"{f.REFUSED_MARK} no", "2026-11-30T11:00:00Z")
-        self.assertEqual(f.decide_rework(pr(), [REVIEW, refused, refused], {OP})["run"], 1)
+        self.assertEqual(f.decide_rework(pr(), [REVIEW, refused, refused])["run"], 1)
 
     def test_skip_takes_operator_strikes_after_the_latest_review_only(self):
         comments = [
@@ -79,8 +101,11 @@ class Rework(unittest.TestCase):
             c("stranger", "skip 1", "2026-11-30T10:06:00Z"),   # not an operator
             c(OP, "ok\nskip 5\n", "2026-11-30T10:07:00Z"),
             c(OP, "don't skip 4", "2026-11-30T10:08:00Z"),     # not at line start
+            c(OP, "skip 7\n\n10 minutes later", "2026-11-30T10:09:00Z"),  # one line only
+            c(OP, "Skip: #8, findings 9-10", "2026-11-30T10:10:00Z"),
+            c(OP, "skip findings 12", "2026-11-30T10:11:00Z"),
         ]
-        self.assertEqual(f.decide_rework(pr(), comments, {OP})["skip"], [2, 3, 5])
+        self.assertEqual(f.decide_rework(pr(), comments)["skip"], [2, 3, 5, 7, 8, 12])
 
 
 class Triage(unittest.TestCase):
@@ -104,8 +129,13 @@ class Triage(unittest.TestCase):
     def test_output_label_is_allowlisted(self):
         ok = f.check_triage_output(json.dumps({"label": "needs-info", "comment": "why"}))
         self.assertEqual(ok["label"], "needs-info")
+        self.assertEqual(f.check_triage_output('{"label": "wontfix", "comment": "cc @x"}')["comment"],
+                         "cc @\u200bx")
         for bad in ('{"label": "ready-for-agent", "comment": "x"}',
-                    '{"label": "needs-info", "comment": "  "}', "", "not json"):
+                    '{"label": "needs-info", "comment": "  "}', "", "not json", "[1]",
+                    '{"label": "needs-info", "comment": 5}',
+                    json.dumps({"label": "needs-info", "comment": "x" * 2001}),
+                    json.dumps({"label": "needs-info", "comment": "token ghs_abcdefghijklmnop"})):
             with self.assertRaises(ValueError, msg=bad):
                 f.check_triage_output(bad)
 
@@ -128,6 +158,15 @@ class Retro(unittest.TestCase):
                                       "2026-11-20T00:00:00Z"))
         self.assertTrue(f.check_retro({"outcome": "opened"}, self.PR, ["Makefile"], self.SINCE, new))
 
+    def test_the_open_pr_is_checked_whatever_the_model_says(self):
+        new = "2026-11-30T06:05:00Z"
+        self.assertTrue(f.check_retro({"outcome": "nothing", "reason": "x"}, self.PR, ["src/main.cpp"],
+                                      self.SINCE, "2026-11-20T00:00:00Z"))
+        self.assertTrue(f.check_retro({"outcome": "nothing", "reason": "x"}, self.PR, ["AGENTS.md"],
+                                      self.SINCE, new))
+        self.assertEqual(f.check_retro({"outcome": "nothing", "reason": "x"}, self.PR, ["AGENTS.md"],
+                                       self.SINCE, "2026-11-20T00:00:00Z"), [])
+
     def test_nothing_needs_a_reason(self):
         self.assertEqual(f.check_retro({"outcome": "nothing", "reason": "no repeats"}, None, [], self.SINCE, None), [])
         self.assertTrue(f.check_retro({"outcome": "nothing"}, None, [], self.SINCE, None))
@@ -139,10 +178,11 @@ class Guard(unittest.TestCase):
         since = "2026-11-30T10:00:00Z"
         cs = [c(f.BOT, f"{f.REVIEW_MARK} old", "2026-11-30T09:00:00Z"),
               c(f.BOT, "@claude review", "2026-11-30T10:01:00Z"),
-              c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T10:02:00Z")]
+              c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T10:02:00Z"),
+              c(f.BOT, f"quoting {f.REWORK_MARK}", "2026-11-30T10:03:00Z")]
         self.assertEqual(f.marked_since(cs, f.BOT, f.REVIEW_MARK, since), 0)
         self.assertEqual(f.marked_since(cs, f.BOT, f.REWORK_MARK, since), 1)
-        self.assertEqual(f.marked_since(cs, f.BOT, "", since), 2)
+        self.assertEqual(f.marked_since(cs, f.BOT, "", since), 3)
 
 
 if __name__ == "__main__":
@@ -155,8 +195,10 @@ class DryRunCapture(unittest.TestCase):
     def run_shim(self, *argv):
         import os, subprocess, tempfile
         import factory_dryrun as d
+        from unittest import mock
         out = Path(tempfile.mkdtemp())
-        env = d.shim_env(out)
+        with mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):  # no gh call in tests
+            env = d.shim_env(out)
         env["FACTORY_REAL_GH"] = env["FACTORY_REAL_GIT"] = "/bin/echo"  # a "real" call prints
         r = subprocess.run([str(out / "bin" / argv[0]), *argv[1:]], env=env,
                            capture_output=True, text=True, stdin=subprocess.DEVNULL)

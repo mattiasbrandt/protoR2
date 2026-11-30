@@ -14,6 +14,13 @@ name: Claude Triage
 # the issue text says can make Claude write.
 #
 # Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN).
+# The repo's own .claude/settings.json and .mcp.json are for the operator's
+# desk (a browser, local servers). Every Claude step here drops them:
+# --strict-mcp-config starts no MCP server, and --disallowedTools denies what
+# settings.json would allow. Rework and retro would otherwise run in the
+# action's auto mode, where --allowedTools is advice to a classifier rather
+# than a list; --permission-mode default makes it the list.
+#
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
 
 on:
@@ -82,7 +89,9 @@ jobs:
             Write the comment for the reporter: short, plain, no internal
             jargon. Return the label and the comment as the structured result.
           claude_args: |
-            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*)"
+            --allowedTools "Read(./**),Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
             --json-schema '{"type":"object","properties":{"label":{"type":"string","enum":["needs-info","ready-for-human","wontfix","duplicate"]},"comment":{"type":"string"}},"required":["label","comment"]}'
 
       # Also the guard: no usable result fails the run.

@@ -13,6 +13,13 @@ name: Claude Review
 # installed on the repo. Dependabot and fork PRs get no secrets and are
 # skipped.
 #
+# The repo's own .claude/settings.json and .mcp.json are for the operator's
+# desk (a browser, local servers). Every Claude step here drops them:
+# --strict-mcp-config starts no MCP server, and --disallowedTools denies what
+# settings.json would allow. Rework and retro would otherwise run in the
+# action's auto mode, where --allowedTools is advice to a classifier rather
+# than a list; --permission-mode default makes it the list.
+#
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
 
 on:
@@ -30,11 +37,16 @@ jobs:
     if: |
       (github.event_name == 'pull_request'
         && github.event.pull_request.draft == false
+        && github.event.pull_request.head.repo.full_name == github.repository
         && github.event.pull_request.user.login != 'dependabot[bot]'
         && (github.event.action != 'labeled' || github.event.label.name == 'claude-review'))
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
-        && startsWith(github.event.comment.body, '@claude review'))
+        && ((github.event.comment.user.login != 'claude[bot]'
+             && startsWith(github.event.comment.body, '@claude review')
+             && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+          || (github.event.comment.user.login == 'claude[bot]'
+             && github.event.comment.body == '@claude review')))
     # Job-level, not workflow-level: a run whose `if` skips it (the bot's own
     # review comment, any other comment) never joins the group, so it cannot
     # cancel the review that posted it.
@@ -72,6 +84,7 @@ jobs:
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Run Claude review
+        id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -114,6 +127,8 @@ jobs:
             nothing or could not finish; never reply in messages instead.
           claude_args: |
             --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
 
       # The action reports success even when the review posted nothing (#519's
       # run: 5 turns, no comment). Fail the run instead, so a silent review is
@@ -126,6 +141,7 @@ jobs:
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           SINCE: ${{ steps.start.outputs.at }}
           EVENT: ${{ github.event_name }}
+          CONCLUSION: ${{ steps.claude.outputs.conclusion }}
         # factory.py comes from github.sha (the merge ref, or main for a
         # comment), not the checked-out head, which may predate it.
         run: |
@@ -135,4 +151,4 @@ jobs:
             --since "$SINCE" \
             --mark "<!-- factory:review -->" --what "review comment" \
             --workflow .github/workflows/claude-review.yml \
-            --event "$EVENT" --sha "$SHA"
+            --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"

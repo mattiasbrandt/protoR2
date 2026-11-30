@@ -95,7 +95,8 @@ so a second session, or this one after a restart, reads the same queue.
   label (`gh issue edit <n> --remove-label ready-for-agent --add-label
   in-progress`) in the same step that creates the worktree, so one sub-issue
   never gets two workers.
-- **Closing a slice clears `in-progress`** (closing the issue does it). A slice
+- **A closed sub-issue is no longer in flight,** whatever its labels say;
+  closing does not remove `in-progress`, so count open ones only. A slice
   you reject back to its worker keeps the label; one you abandon goes back to
   `ready-for-agent`.
 - Slices keep the critic review below and merge straight into `<base>`: no PR

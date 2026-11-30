@@ -64,6 +64,12 @@ not in a prompt, so it holds whatever the model does. Its tests are
 (`<!-- factory:review -->`, `<!-- factory:rework -->`) because review and
 rework both post as `claude[bot]`.
 
+Two limits worth knowing. GitHub starts no `pull_request` run on a PR with
+merge conflicts, so `claude-rework` does nothing there and the label stays
+until the conflict is resolved and the label added again. A retro that adds to
+its open PR asks for a fresh review itself, since the review does not run on
+pushes.
+
 `tools/factory_dryrun.py` runs a workflow's own prompt and tools through the
 local `claude` against a real PR or issue, with every GitHub write captured
 instead of sent. A workflow that edits `.github/workflows/` cannot run its

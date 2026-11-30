@@ -16,11 +16,10 @@ on:
 
 jobs:
   file:
-    if: github.event.workflow_run.conclusion == 'failure'
-    # One at a time, so two failures cannot both open a new issue.
-    concurrency:
-      group: factory-failure
-      cancel-in-progress: false
+    # No concurrency group: a third failure arriving while one waits would
+    # cancel the waiting one, and that failure would never be filed. Two
+    # failures at once may open two issues; that is the cheaper loss.
+    if: contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -11,6 +11,13 @@ name: Claude Retro
 #
 # Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN). The PR is
 # opened with the Claude app token, so the review and Verification run on it.
+# The repo's own .claude/settings.json and .mcp.json are for the operator's
+# desk (a browser, local servers). Every Claude step here drops them:
+# --strict-mcp-config starts no MCP server, and --disallowedTools denies what
+# settings.json would allow. Rework and retro would otherwise run in the
+# action's auto mode, where --allowedTools is advice to a classifier rather
+# than a list; --permission-mode default makes it the list.
+#
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
 
 on:
@@ -44,11 +51,27 @@ jobs:
           echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "week=$(date -u -d '7 days ago' +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
+      # A retro PR the operator closed unmerged leaves its branch behind, and
+      # this week's push to it would not fast-forward. Delete a branch no open
+      # PR uses; the open PR's branch is the one to add to.
+      - name: Clear a stale retro branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head chore/factory-retro --state open --json number -q length)
+          if [ "$open" = 0 ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/chore/factory-retro" --silent 2>/dev/null; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/chore/factory-retro"
+            echo "deleted chore/factory-retro: no open PR used it"
+          fi
+
       - name: Run Claude retro
         id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The app token has no Actions access by default; `gh run` needs it.
+          additional_permissions: |
+            actions: read
           prompt: |
             REPO: ${{ github.repository }}
             WEEK: PRs merged since ${{ steps.start.outputs.week }}
@@ -75,7 +98,8 @@ jobs:
                an open retro PR, `git fetch origin chore/factory-retro`,
                `git checkout chore/factory-retro`, add your commits and
                `git push origin chore/factory-retro`, then add a comment on
-               that PR with the new findings. Otherwise
+               that PR with the new findings, and a second comment whose whole
+               body is `@claude review` for a fresh review of the update. Otherwise
                `git checkout -b chore/factory-retro origin/main`, commit,
                `git push origin chore/factory-retro`, and `gh pr create
                --base main --head chore/factory-retro` with a title and a body
@@ -87,6 +111,9 @@ jobs:
             `nothing`, the PR number when there is one, and a one-line reason.
           claude_args: |
             --allowedTools "Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git fetch origin chore/factory-retro),Bash(git checkout chore/factory-retro),Bash(git checkout -b chore/factory-retro origin/main),Bash(git add:*),Bash(git commit:*),Bash(git push origin chore/factory-retro),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(gh run list:*),Bash(gh run view:*),Bash(gh issue view:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
+            --permission-mode default
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["opened","updated","nothing"]},"pr":{"type":"integer"},"reason":{"type":"string"}},"required":["outcome","reason"]}'
 
       # Checks what the run claims against the repo: an opened or updated PR
