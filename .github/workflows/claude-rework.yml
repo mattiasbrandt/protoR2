@@ -1,0 +1,121 @@
+name: Claude Rework
+
+# Rework task (docs/factory.md, ADR 0071): fixes the findings of the latest
+# Claude review on a PR into main, pushes, and asks for a fresh review.
+#
+# Trigger: the operator adds the `claude-rework` label. Nothing else starts
+# it, and it never starts itself. tools/factory.py refuses, with a comment,
+# an `epic/*` or fork branch, a PR with no Claude review, and a third run on
+# one PR. Removing the label is the claim on the work.
+#
+# Findings the operator struck in a PR comment after the review (`skip 2, 3`)
+# are left alone. Verification CI on the push is the automated check: the push
+# is made with the Claude app token, so it starts workflows.
+#
+# Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN).
+# Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [labeled]
+
+jobs:
+  rework:
+    if: github.event.label.name == 'claude-rework'
+    # Its own group, never cancelled: the review it requests must not cancel
+    # it, and a second label waits for this run and is then refused or runs.
+    concurrency:
+      group: claude-rework-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - name: Checkout the PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The branch itself, not the merge ref: the commits are pushed back.
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      - name: Note the start time
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      # factory.py comes from the merge ref: a branch cut before it existed
+      # would not have it.
+      - name: Refuse or claim
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q origin "${{ github.sha }}"
+          git show "${{ github.sha }}:tools/factory.py" > "$RUNNER_TEMP/factory.py"
+          python3 "$RUNNER_TEMP/factory.py" rework-gate --pr "${{ github.event.pull_request.number }}"
+
+      - name: Set up the tooling tests
+        if: steps.gate.outputs.proceed == 'true'
+        uses: ./.github/actions/setup
+
+      - name: Run Claude rework
+        if: steps.gate.outputs.proceed == 'true'
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BRANCH: ${{ steps.gate.outputs.branch }} (checked out)
+            REVIEW: ${{ steps.gate.outputs.review_url }}
+            STRUCK FINDINGS: ${{ steps.gate.outputs.skip }}
+            REWORK RUN: ${{ steps.gate.outputs.run }} of 2
+
+            Fix the findings of the Claude review linked above on this pull
+            request. Read it with `gh pr view --comments`; it is the comment
+            the link points at. Read AGENTS.md first: its safety-critical
+            invariants hold over any finding.
+
+            - Fix every numbered finding except the struck ones. Fix a nit
+              only if the fix is trivial. Change no code the review did not
+              name.
+            - If a finding is wrong, or fixing it needs a decision that is not
+              yours (behaviour, architecture, a safety invariant), leave it
+              and say why in your summary.
+            - Check with fast local tests only: `make test-tools` when you
+              changed anything under tools/, test/test_tools/ or .github/.
+              Nothing that needs PlatformIO; Verification CI runs on the push.
+            - Commit in the repo's format (CONTRIBUTING.md: `<type>(<scope>):
+              <subject>`, scope from its table), one commit per finding or one
+              for all, with no trailers. Then `git push origin HEAD`.
+
+            Finish with exactly two `gh pr comment` calls, in this order:
+            1. A summary whose first line is exactly `<!-- factory:rework -->`:
+               each finding number with fixed, skipped (struck), or left and
+               why, and the commits pushed.
+            2. Only if you pushed a commit: a comment whose whole body is
+               `@claude review`, which starts a fresh review.
+            Post the summary even when you changed nothing.
+          claude_args: |
+            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(make test-tools),Bash(python3 -m unittest:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+
+      # The action reports success even when the run posted nothing. The
+      # summary comment is what counts a run toward the cap, so its absence
+      # is a red run.
+      - name: Check the rework summary was posted
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 "$RUNNER_TEMP/factory.py" guard
+          --number "${{ github.event.pull_request.number }}"
+          --since "${{ steps.start.outputs.at }}"
+          --mark "<!-- factory:rework -->" --what "rework summary"
+          --workflow .github/workflows/claude-rework.yml
+          --event "${{ github.event_name }}" --sha "${{ github.sha }}"

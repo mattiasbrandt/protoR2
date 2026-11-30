@@ -1,0 +1,140 @@
+"""The factory's deterministic gates and guards (tools/factory.py)."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import factory as f  # noqa: E402
+
+OP = "mattiasbrandt"
+REPO = {"full_name": "o/r"}
+
+
+def c(user, body, at, id_=1):
+    return {"user": {"login": user}, "body": body, "created_at": at,
+            "id": id_, "html_url": f"https://x/{id_}"}
+
+
+def pr(ref="fix/x", repo=REPO):
+    return {"head": {"ref": ref, "repo": repo}, "base": {"repo": REPO}}
+
+
+REVIEW = c(f.BOT, f"{f.REVIEW_MARK}\n1. a\n2. b", "2026-11-30T10:00:00Z", 7)
+
+
+class Rework(unittest.TestCase):
+    def test_proceeds_on_a_reviewed_pr(self):
+        d = f.decide_rework(pr(), [REVIEW], {OP})
+        self.assertTrue(d["proceed"])
+        self.assertEqual((d["run"], d["review_id"], d["skip"]), (1, 7, []))
+
+    def test_refuses_an_epic_branch(self):
+        d = f.decide_rework(pr("epic/foo"), [REVIEW], {OP})
+        self.assertFalse(d["proceed"])
+        self.assertIn("epic/", d["reason"])
+
+    def test_refuses_a_fork(self):
+        self.assertFalse(f.decide_rework(pr(repo={"full_name": "x/r"}), [REVIEW], {OP})["proceed"])
+        self.assertFalse(f.decide_rework(pr(repo=None), [REVIEW], {OP})["proceed"])
+
+    def test_refuses_without_a_review(self):
+        mine = [c(OP, "looks fine", "2026-11-30T09:00:00Z"),
+                c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T09:30:00Z"),
+                c(f.BOT, "@claude review", "2026-11-30T09:31:00Z")]
+        d = f.decide_rework(pr(), mine, {OP})
+        self.assertFalse(d["proceed"])
+        self.assertIn("no Claude review", d["reason"])
+
+    def test_an_unmarked_older_review_counts(self):
+        self.assertTrue(f.decide_rework(pr(), [c(f.BOT, "## Review\n1. x", "2026-11-29T00:00:00Z")], {OP})["proceed"])
+
+    def test_third_run_is_refused(self):
+        runs = [c(f.BOT, f"{f.REWORK_MARK} run", f"2026-11-30T1{i}:00:00Z") for i in (1, 2)]
+        self.assertTrue(f.decide_rework(pr(), [REVIEW, runs[0]], {OP})["proceed"])
+        d = f.decide_rework(pr(), [REVIEW, *runs], {OP})
+        self.assertFalse(d["proceed"])
+        self.assertIn("cap is 2", d["reason"])
+
+    def test_refusals_do_not_count_as_runs(self):
+        refused = c("github-actions[bot]", f"{f.REFUSED_MARK} no", "2026-11-30T11:00:00Z")
+        self.assertEqual(f.decide_rework(pr(), [REVIEW, refused, refused], {OP})["run"], 1)
+
+    def test_skip_takes_operator_strikes_after_the_latest_review_only(self):
+        comments = [
+            c(OP, "skip 9", "2026-11-30T09:00:00Z"),            # before the review
+            REVIEW,
+            c(OP, "Skip 2, 3", "2026-11-30T10:05:00Z"),
+            c("stranger", "skip 1", "2026-11-30T10:06:00Z"),   # not an operator
+            c(OP, "ok\nskip 5\n", "2026-11-30T10:07:00Z"),
+            c(OP, "don't skip 4", "2026-11-30T10:08:00Z"),     # not at line start
+        ]
+        self.assertEqual(f.decide_rework(pr(), comments, {OP})["skip"], [2, 3, 5])
+
+
+class Triage(unittest.TestCase):
+    def issue(self, user="someone", parent=None):
+        return {"user": {"login": user}, "parent": parent}
+
+    def test_runs_on_an_outsiders_issue(self):
+        self.assertTrue(f.decide_triage(self.issue(), OP, "opened", [])[0])
+
+    def test_skips_operator_subissue_triaged_and_prs(self):
+        self.assertFalse(f.decide_triage(self.issue(OP), OP, "opened", [])[0])
+        self.assertFalse(f.decide_triage(self.issue(parent=175), OP, "opened", [])[0])
+        done = [c("github-actions[bot]", f"{f.TRIAGE_MARK} x", "t")]
+        self.assertFalse(f.decide_triage(self.issue(), OP, "opened", done)[0])
+        self.assertFalse(f.decide_triage({**self.issue(), "pull_request": {}}, OP, "opened", [])[0])
+
+    def test_the_triage_label_always_runs(self):
+        done = [c("github-actions[bot]", f"{f.TRIAGE_MARK} x", "t")]
+        self.assertTrue(f.decide_triage(self.issue(OP, 175), OP, "labeled", done)[0])
+
+    def test_output_label_is_allowlisted(self):
+        ok = f.check_triage_output(json.dumps({"label": "needs-info", "comment": "why"}))
+        self.assertEqual(ok["label"], "needs-info")
+        for bad in ('{"label": "ready-for-agent", "comment": "x"}',
+                    '{"label": "needs-info", "comment": "  "}', "", "not json"):
+            with self.assertRaises(ValueError, msg=bad):
+                f.check_triage_output(bad)
+
+
+class Retro(unittest.TestCase):
+    SINCE = "2026-11-30T06:00:00Z"
+    PR = {"number": 9}
+
+    def test_instruction_paths_only(self):
+        self.assertEqual(f.retro_paths_ok(["AGENTS.md", ".claude/skills/a/SKILL.md",
+                                           ".claude/agents/code-reviewer.md"]), [])
+        self.assertEqual(f.retro_paths_ok(["AGENTS.md.bak", "src/main.cpp", ".claude/settings.json"]),
+                         ["AGENTS.md.bak", "src/main.cpp", ".claude/settings.json"])
+
+    def test_opened_pr_is_checked(self):
+        new = "2026-11-30T06:05:00Z"
+        self.assertEqual(f.check_retro({"outcome": "opened"}, self.PR, ["AGENTS.md"], self.SINCE, new), [])
+        self.assertTrue(f.check_retro({"outcome": "opened"}, None, [], self.SINCE, None))
+        self.assertTrue(f.check_retro({"outcome": "updated"}, self.PR, ["AGENTS.md"], self.SINCE,
+                                      "2026-11-20T00:00:00Z"))
+        self.assertTrue(f.check_retro({"outcome": "opened"}, self.PR, ["Makefile"], self.SINCE, new))
+
+    def test_nothing_needs_a_reason(self):
+        self.assertEqual(f.check_retro({"outcome": "nothing", "reason": "no repeats"}, None, [], self.SINCE, None), [])
+        self.assertTrue(f.check_retro({"outcome": "nothing"}, None, [], self.SINCE, None))
+        self.assertTrue(f.check_retro({"outcome": "merged"}, None, [], self.SINCE, None))
+
+
+class Guard(unittest.TestCase):
+    def test_counts_marked_comments_since_start(self):
+        since = "2026-11-30T10:00:00Z"
+        cs = [c(f.BOT, f"{f.REVIEW_MARK} old", "2026-11-30T09:00:00Z"),
+              c(f.BOT, "@claude review", "2026-11-30T10:01:00Z"),
+              c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T10:02:00Z")]
+        self.assertEqual(f.marked_since(cs, f.BOT, f.REVIEW_MARK, since), 0)
+        self.assertEqual(f.marked_since(cs, f.BOT, f.REWORK_MARK, since), 1)
+        self.assertEqual(f.marked_since(cs, f.BOT, "", since), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
