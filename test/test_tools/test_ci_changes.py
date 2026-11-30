@@ -134,6 +134,11 @@ class NodePackages(unittest.TestCase):
             lock["packages"]["node_modules/@esbuild/linux-x64"]["integrity"] = "sha512-other"
         self.assertIn("boards", ci_changes.packages_edit(self.bumped(platform), self.ROOT)[0])
 
+    def test_a_nested_esbuild_builds_the_boards(self):
+        def nested(pkg, lock):
+            lock["packages"]["node_modules/some-tool/node_modules/esbuild"] = {"version": "0.1.0"}
+        self.assertIn("boards", ci_changes.packages_edit(self.bumped(nested), self.ROOT)[0])
+
     def test_no_or_broken_base_builds_the_boards(self):
         self.assertIn("boards", ci_changes.packages_edit(None, self.ROOT)[0])
         broken = {"package.json": "{", "package-lock.json": "{}"}

@@ -117,8 +117,9 @@ PACKAGE_FILES = ("package.json", "package-lock.json")
 
 def esbuild_pins(package_json: str, lock: str) -> dict[str, object] | None:
     """Everything that decides which esbuild a build runs: its entry in
-    package.json, and `node_modules/esbuild` plus every `node_modules/@esbuild/*`
-    platform package in the lock (version, resolved URL, integrity). None when
+    package.json, and every `node_modules/esbuild` plus every
+    `node_modules/@esbuild/*` platform package in the lock, nested copies
+    included (version, resolved URL, integrity). None when
     either file is not JSON in the expected shape."""
     import json
     try:
@@ -133,7 +134,9 @@ def esbuild_pins(package_json: str, lock: str) -> dict[str, object] | None:
         for section in ("dependencies", "devDependencies", "optionalDependencies")
     }
     for key, entry in packages.items():
-        if key == "node_modules/esbuild" or key.startswith("node_modules/@esbuild/"):
+        # Nested copies too (`node_modules/x/node_modules/esbuild`): a
+        # dependency that pins its own esbuild changes what a build may run.
+        if key.endswith("node_modules/esbuild") or "node_modules/@esbuild/" in key:
             pins[key] = {k: entry.get(k) for k in ("version", "resolved", "integrity")}
     return pins
 
