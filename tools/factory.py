@@ -34,6 +34,8 @@ BOT = "claude[bot]"
 REVIEW_MARK = "<!-- factory:review -->"
 REWORK_MARK = "<!-- factory:rework -->"
 REFUSED_MARK = "<!-- factory:rework-refused -->"
+# Posted by the gate before Claude starts, so a run that dies counts too.
+ATTEMPT_MARK = "<!-- factory:rework-attempt -->"
 TRIAGE_MARK = "<!-- factory:triage -->"
 FAILURE_MARK = "<!-- factory:failure -->"
 
@@ -89,8 +91,12 @@ def decide_rework(pr: dict, comments: list[dict], operators: set[str]) -> dict:
     if (head.get("repo") or {}).get("full_name") != pr["base"]["repo"]["full_name"]:
         return {"proceed": False, "reason":
                 "Rework does not push to a fork's branch."}
-    done = sum(1 for c in comments
-               if c["user"]["login"] == BOT and REWORK_MARK in (c.get("body") or ""))
+    # Admitted attempts, not finished runs: a run that pushed and then died
+    # before its summary still used a slot. Pre-marker summaries count too.
+    attempts = sum(1 for c in comments if ATTEMPT_MARK in (c.get("body") or ""))
+    summaries = sum(1 for c in comments
+                    if c["user"]["login"] == BOT and REWORK_MARK in (c.get("body") or ""))
+    done = max(attempts, summaries)
     if done >= REWORK_CAP:
         return {"proceed": False, "reason":
                 f"This PR has had {done} rework runs; the cap is {REWORK_CAP}. "
@@ -231,6 +237,8 @@ def cmd_rework_gate(a) -> int:
         comment(a.repo, a.pr, f"{REFUSED_MARK}\nRework refused. {d['reason']}")
         output(proceed="false")
         return 0
+    comment(a.repo, a.pr, f"{ATTEMPT_MARK}\nRework run {d['run']} of {REWORK_CAP} started: "
+            f"{os.environ.get('RUN_URL', 'this run')}")
     output(proceed="true", run=str(d["run"]), review_url=d["review_url"],
            skip=", ".join(map(str, d["skip"])) or "none", branch=pr["head"]["ref"])
     return 0

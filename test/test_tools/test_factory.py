@@ -58,6 +58,15 @@ class Rework(unittest.TestCase):
         self.assertFalse(d["proceed"])
         self.assertIn("cap is 2", d["reason"])
 
+    def test_a_run_that_died_before_its_summary_still_counts(self):
+        gate = "github-actions[bot]"
+        tries = [c(gate, f"{f.ATTEMPT_MARK} run {i}", f"2026-11-30T1{i}:00:00Z") for i in (1, 2)]
+        self.assertTrue(f.decide_rework(pr(), [REVIEW, tries[0]], {OP})["proceed"])
+        self.assertFalse(f.decide_rework(pr(), [REVIEW, *tries], {OP})["proceed"])
+        # Attempt and summary of one run are one run, not two.
+        one = [tries[0], c(f.BOT, f"{f.REWORK_MARK} done", "2026-11-30T11:30:00Z")]
+        self.assertEqual(f.decide_rework(pr(), [REVIEW, *one], {OP})["run"], 2)
+
     def test_refusals_do_not_count_as_runs(self):
         refused = c("github-actions[bot]", f"{f.REFUSED_MARK} no", "2026-11-30T11:00:00Z")
         self.assertEqual(f.decide_rework(pr(), [REVIEW, refused, refused], {OP})["run"], 1)
@@ -138,3 +147,47 @@ class Guard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DryRunCapture(unittest.TestCase):
+    """tools/factory_dryrun.py's shims: no write may reach GitHub."""
+
+    def run_shim(self, *argv):
+        import os, subprocess, tempfile
+        import factory_dryrun as d
+        out = Path(tempfile.mkdtemp())
+        env = d.shim_env(out)
+        env["FACTORY_REAL_GH"] = env["FACTORY_REAL_GIT"] = "/bin/echo"  # a "real" call prints
+        r = subprocess.run([str(out / "bin" / argv[0]), *argv[1:]], env=env,
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        return r.stdout, (out / "posted.txt").read_text()
+
+    def assert_captured(self, *argv):
+        stdout, posted = self.run_shim(*argv)
+        self.assertIn("===", posted, argv)
+        self.assertNotIn(" ".join(argv[1:]), stdout, argv)  # never reached the real tool
+
+    def assert_passed(self, *argv):
+        stdout, posted = self.run_shim(*argv)
+        self.assertEqual(posted, "", argv)
+
+    def test_writes_in_every_flag_form_are_captured(self):
+        for argv in (("gh", "api", "-X", "DELETE", "repos/o/r/x"),
+                     ("gh", "api", "-XDELETE", "repos/o/r/x"),
+                     ("gh", "api", "--method=DELETE", "repos/o/r/x"),
+                     ("gh", "api", "repos/o/r/x", "-fbody=x"),
+                     ("gh", "api", "repos/o/r/x", "--field=body=x"),
+                     ("gh", "api", "repos/o/r/x", "--input=f.json"),
+                     ("gh", "api", "graphql", "-f", "query=mutation { x }"),
+                     ("gh", "issue", "edit", "1", "--add-label", "x"),
+                     ("gh", "pr", "create"),
+                     ("git", "push", "origin", "HEAD")):
+            self.assert_captured(*argv)
+
+    def test_reads_pass(self):
+        for argv in (("gh", "api", "repos/o/r/issues/1/comments"),
+                     ("gh", "api", "graphql", "-f", "query=query { x }"),
+                     ("gh", "pr", "view", "1"),
+                     ("git", "status")):
+            self.assert_passed(*argv)
+

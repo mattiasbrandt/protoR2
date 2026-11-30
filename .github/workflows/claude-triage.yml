@@ -36,16 +36,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Skip sub-issues and triaged issues
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          OPERATOR: ${{ github.repository_owner }}
+          ACTION: ${{ github.event.action }}
         run: >-
           python3 tools/factory.py triage-gate
-          --issue "${{ github.event.issue.number }}"
-          --operator "${{ github.repository_owner }}"
-          --action "${{ github.event.action }}"
+          --issue "$ISSUE"
+          --operator "$OPERATOR"
+          --action "$ACTION"
 
       - name: Run Claude triage
         id: claude
@@ -86,7 +91,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TRIAGE_OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          ISSUE: ${{ github.event.issue.number }}
+          ACTION: ${{ github.event.action }}
         run: >-
           python3 tools/factory.py triage-apply
-          --issue "${{ github.event.issue.number }}"
-          --action "${{ github.event.action }}"
+          --issue "$ISSUE"
+          --action "$ACTION"

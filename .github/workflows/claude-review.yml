@@ -20,7 +20,9 @@ on:
     branches:
       - main
     types: [opened, ready_for_review, labeled]
-  issue_comment:
+  # The action refuses commenters without write access; the job reads the
+  # PR head but runs only its own pinned steps on it.
+  issue_comment:  # zizmor: ignore[dangerous-triggers]
     types: [created]
 
 jobs:
@@ -52,14 +54,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # A comment event checks out main, not the PR; switch to the PR head so
       # the files the reviewer reads match the diff. pull/<n>/head survives a
       # merged PR's deleted branch, which `gh pr checkout` does not.
       - name: Check out the PR head (comment trigger)
         if: github.event_name == 'issue_comment'
+        env:
+          ISSUE: ${{ github.event.issue.number }}
         run: |
-          git fetch origin "pull/${{ github.event.issue.number }}/head"
+          git fetch origin "pull/$ISSUE/head"
           git checkout --detach FETCH_HEAD
 
       - name: Note the start time
@@ -117,13 +122,17 @@ jobs:
       - name: Check the review comment was posted
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          SINCE: ${{ steps.start.outputs.at }}
+          EVENT: ${{ github.event_name }}
         # factory.py comes from github.sha (the merge ref, or main for a
         # comment), not the checked-out head, which may predate it.
         run: |
-          git show "${{ github.sha }}:tools/factory.py" > "$RUNNER_TEMP/factory.py"
+          git show "$SHA:tools/factory.py" > "$RUNNER_TEMP/factory.py"
           python3 "$RUNNER_TEMP/factory.py" guard \
-            --number "${{ github.event.pull_request.number || github.event.issue.number }}" \
-            --since "${{ steps.start.outputs.at }}" \
+            --number "$PR" \
+            --since "$SINCE" \
             --mark "<!-- factory:review -->" --what "review comment" \
             --workflow .github/workflows/claude-review.yml \
-            --event "${{ github.event_name }}" --sha "${{ github.sha }}"
+            --event "$EVENT" --sha "$SHA"

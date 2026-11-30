@@ -13,10 +13,11 @@ change to one is checked here first, against a real PR or issue:
     # Any other step, such as a gate or a guard, under the same capture.
     python3 tools/factory_dryrun.py exec -- python3 tools/factory.py rework-gate --pr 508
 
-Reads (gh pr view/diff/list, gh issue view/list, gh run list/view, gh api GET)
-reach GitHub. Every other gh call, and every git push, is written to
-<out>/posted.txt and answered with a fake success. The clone's origin is a
-local bare repository, so a push the capture missed lands nowhere.
+Reads (gh pr view/diff/list, gh issue view/list, gh run list/view, gh api with
+no method or field flag, a graphql query with no mutation) reach GitHub. Every
+other gh call, and every git push, is written to <out>/posted.txt and answered
+with a fake success; a push is never run. The `claude` clone's origin is also a
+local bare repository, as a second wall.
 
 `${{ }}` expressions in the prompt are filled from the PR or issue and from
 --set; one left unfilled stops the run, so the dry run cannot drift from CI.
@@ -49,8 +50,15 @@ read_only() {
     "pr view"|"pr diff"|"pr list"|"pr checks"|"issue view"|"issue list"|"run list"|"run view"|"search issues"|"search prs"|"label list") return 0 ;;
   esac
   if [ "$1" = api ]; then
+    # Any method or field flag, in any form (-XPOST, --method=DELETE, -fx=y),
+    # is a write until proven otherwise. A graphql query reads unless it
+    # carries a mutation.
+    if [ "$2" = graphql ]; then
+      for a in "$@"; do case "$a" in *mutation*|*Mutation*) return 1 ;; esac; done
+      return 0
+    fi
     for a in "$@"; do
-      case "$a" in -X|--method|-f|-F|--field|--raw-field|--input) return 1 ;; esac
+      case "$a" in -X*|--method*|-f*|-F*|--field*|--raw-field*|--input*) return 1 ;; esac
     done
     return 0
   fi
@@ -67,10 +75,13 @@ exit 0
 """
 
 GIT_SHIM = r"""#!/usr/bin/env bash
+# A push is recorded and faked, never run: `exec` mode works in the real
+# checkout, whose origin is GitHub.
 if [ "$1" = push ]; then
   { printf '=== git'; printf ' %q' "$@"; echo; echo "HEAD $($FACTORY_REAL_GIT rev-parse HEAD)"; \
-    $FACTORY_REAL_GIT log --oneline @{u}..HEAD 2>/dev/null || $FACTORY_REAL_GIT log --oneline -5; echo; } \
-    >> "$FACTORY_DRYRUN_OUT/posted.txt"
+    $FACTORY_REAL_GIT log --oneline -5; echo; } >> "$FACTORY_DRYRUN_OUT/posted.txt"
+  echo "dry run: push captured, not sent" >&2
+  exit 0
 fi
 exec "$FACTORY_REAL_GIT" "$@"
 """
