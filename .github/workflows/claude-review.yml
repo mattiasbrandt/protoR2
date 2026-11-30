@@ -26,7 +26,8 @@ on:
   pull_request:
     branches:
       - main
-    types: [opened, ready_for_review, labeled]
+    # synchronize starts only the `unreviewed` job below, never a review.
+    types: [opened, ready_for_review, labeled, synchronize]
   # The action refuses commenters without write access; the job reads the
   # PR head but runs only its own pinned steps on it.
   issue_comment:  # zizmor: ignore[dangerous-triggers]
@@ -42,6 +43,7 @@ jobs:
         && github.event.pull_request.draft == false
         && github.event.pull_request.head.repo.full_name == github.repository
         && github.event.pull_request.user.login != 'dependabot[bot]'
+        && github.event.action != 'synchronize'
         && (github.event.action != 'labeled' || github.event.label.name == 'claude-review'))
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
@@ -82,9 +84,15 @@ jobs:
           git fetch origin "pull/$ISSUE/head"
           git checkout --detach FETCH_HEAD
 
-      - name: Note the start time
+      # The commit under review: the PR head, not the merge ref a
+      # pull_request event checks out. The marker records it.
+      - name: Note the start time and the head
         id: start
-        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "head=${PR_HEAD:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
 
       - name: Run Claude review
         id: claude
@@ -120,9 +128,11 @@ jobs:
             nothing. This is advisory: you do not approve, request changes,
             push, or edit files.
 
-            The comment's first line is exactly `<!-- factory:review -->`
-            (the rework task finds the review by it), and its text never
-            starts with `@claude`.
+            The comment's first line is exactly
+            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N -->`
+            with N the number of numbered findings, 0 when there are none.
+            The rework task reads both values, and the run fails without
+            them. The comment's text never starts with `@claude`.
 
             If the subagent fails or returns nothing usable, review the diff
             directly and say so in the comment. Every run ends with exactly one
@@ -152,6 +162,39 @@ jobs:
           python3 "$RUNNER_TEMP/factory.py" guard \
             --number "$PR" \
             --since "$SINCE" \
-            --mark "<!-- factory:review -->" --what "review comment" \
+            --mark "<!-- factory:review" --require-findings --what "review comment" \
             --workflow .github/workflows/claude-review.yml \
             --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
+          # The review is current again: clear the "commits since" note.
+          python3 "$RUNNER_TEMP/factory.py" review-staleness --pr "$PR"
+
+  # A push after a review starts no review (that would spend the operator's
+  # plan on every push). It keeps one note on the PR instead, saying how many
+  # commits the latest review has not read. No Claude: workflow token only.
+  unreviewed:
+    if: |
+      github.event_name == 'pull_request'
+      && github.event.action == 'synchronize'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    concurrency:
+      group: claude-unreviewed-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout the helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/factory.py
+          sparse-checkout-cone-mode: false
+
+      - name: Note commits the review has not read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 tools/factory.py review-staleness --pr "$PR"
+
