@@ -34,8 +34,8 @@ runs on them.
 | Review | A PR into main opens or leaves draft; `@claude review`; the `claude-review` label | One advisory comment against AGENTS.md and the linked issue. The run fails if no comment was posted. | Nothing | Reads it, merges | One run per PR at a time |
 | Rework | The operator adds `claude-rework`. Never on an `epic/*` branch. | Fixes the findings in the latest review, minus any the operator struck in a comment (`skip 2, 3`). Nits only if trivial. Fast local checks, then push. | Verification CI on the push, then a fresh review | Labels again. The third rework on one PR is refused. | The label is removed when the run starts |
 | Implementer | The coordinator dispatches each sub-issue labelled `ready-for-agent`, after the operator approved the sliced epic. At most 2 at once. | Builds the slice in its own worktree and runs the slice gate | The coordinator's critic review, then a merge into the epic branch | The Closing Ticket's bench day, the epic's PR into main | `ready-for-agent` becomes `in-progress` at dispatch; one worker per sub-issue |
-| Retro | Weekly | Reads the week's merged PRs, reviews, rework and CI runs. Opens at most one PR of changes to the repo's instructions (AGENTS.md, `.claude/` skills and agents). | A review on that PR | Merges or closes it | Adds to the retro PR still open |
-| Triage | A new issue opened by someone other than the operator with no parent epic, or the `triage` label | One of the existing triage labels (`needs-info`, `ready-for-human`, `wontfix`, plus `duplicate` and `likely-easy`, chosen at build time) and one comment with the evidence. Never `ready-for-agent`. | Nothing | Decides what gets built | One run per issue |
+| Retro | Weekly (Monday), or run by hand | Reads the week's merged PRs, reviews, rework and CI runs. Opens at most one PR of changes to the repo's instructions (AGENTS.md, `.claude/` skills and agents). | A review on that PR | Merges or closes it | Adds to the retro PR still open |
+| Triage | A new issue opened by someone other than the operator with no parent epic, or the `triage` label | One of `needs-info`, `ready-for-human`, `wontfix` or `duplicate`, and one comment with the evidence. Never `ready-for-agent`: the label is checked against that list before it is applied. | Nothing | Decides what gets built | One run per issue |
 | Failure filing | A factory run fails | Files the run link and log tail, or comments on the open `factory-failure` issue | Nothing | Fixes the factory | One open failure issue |
 
 ## Brakes
@@ -46,3 +46,27 @@ runs on them.
 
 Each new trigger starts throttled: rework only on the operator's label, two
 implementer runs at once, retro once a week.
+
+## Where it lives
+
+| Task | File |
+|---|---|
+| Review | `.github/workflows/claude-review.yml` |
+| Rework | `.github/workflows/claude-rework.yml` |
+| Retro | `.github/workflows/claude-retro.yml` |
+| Triage | `.github/workflows/claude-triage.yml` |
+| Failure filing | `.github/workflows/factory-failure.yml` |
+| Implementer | `.claude/skills/coordinate-epic/SKILL.md`, "Dispatch by label" |
+
+Every refusal, label check and "did it post" guard is in `tools/factory.py`,
+not in a prompt, so it holds whatever the model does. Its tests are
+`test/test_tools/test_factory.py`. Comments carry hidden markers
+(`<!-- factory:review -->`, `<!-- factory:rework -->`) because review and
+rework both post as `claude[bot]`.
+
+`tools/factory_dryrun.py` runs a workflow's own prompt and tools through the
+local `claude` against a real PR or issue, with every GitHub write captured
+instead of sent. A workflow that edits `.github/workflows/` cannot run its
+action before it reaches main, so this is how a change to one is checked
+before its PR.
+
