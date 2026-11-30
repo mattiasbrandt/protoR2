@@ -215,7 +215,7 @@ def failure_body(run: dict, log_tail: str) -> str:
     return (f"{FAILURE_MARK}\n**{run['name']}** run [{run['id']}]({run['html_url']}) "
             f"failed ({run['event']} on `{run['head_branch']}`, {run['updated_at']}).\n\n"
             f"<details><summary>Log tail</summary>\n\n~~~~~~\n{log_tail.replace('~~~~~~', '~ ~ ~')}\n~~~~~~\n</details>\n\n"
-            "No fix was attempted: a fix changes the factory, and the operator reviews those.")
+            "No fix was attempted: a fix changes the software factory, and the operator reviews those.")
 
 
 # --- GitHub I/O ---------------------------------------------------------------
@@ -357,7 +357,8 @@ def cmd_file_failure(a) -> int:
     if r.returncode != 0:
         tail = f"(could not read the log: gh exited {r.returncode}: {r.stderr.strip()[-500:]})"
     else:
-        tail = "\n".join(r.stdout.splitlines()[-a.lines:]) or "(no failed-step log available)"
+        plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\ufeff", "", r.stdout)  # colour codes, BOM
+        tail = "\n".join(plain.splitlines()[-a.lines:]) or "(no failed-step log available)"
     body = failure_body(run, tail)
     open_ = gh_json("issue", "list", "--repo", a.repo, "--label", FAILURE_LABEL,
                     "--state", "open", "--json", "number", "--limit", "1")
@@ -366,7 +367,7 @@ def cmd_file_failure(a) -> int:
         print(f"commented on #{open_[0]['number']}")
     else:
         url = gh("issue", "create", "--repo", a.repo, "--label", FAILURE_LABEL,
-                 "--title", "A factory run failed", "--body-file", "-", input=body).strip()
+                 "--title", "A software factory run failed", "--body-file", "-", input=body).strip()
         print(f"opened {url}")
     return 0
 
