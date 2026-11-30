@@ -54,8 +54,11 @@ rather than guessed from the directory name:
 - The tooling tests read far more than `tools/`: they scan `src/` and
   `include/`, read `data/`, `docs/*.yaml`, `bench/`, `test/playwright/` and
   `tests/fixtures/`, and `.github/workflows/`; `make test-tools` also runs
-  `tests/hooks/`. Only `verification.yml`, `.github/actions/` and this file
-  turn everything on: they define the jobs. The set-up inputs turn on the
+  `tests/hooks/`. `.github/actions/` and this file turn everything on: they
+  define the jobs. So does `verification.yml`, unless `--base-workflow` gives
+  its copy at the range's base and the two differ only in the `changes` job,
+  which runs on every event and so is exercised by the run itself; then it
+  turns on the tooling tests alone. The set-up inputs turn on the
   jobs that consume them: `Makefile` the tooling tests (no board job runs
   make), `package.json` and its lock the boards, web and tooling tests
   (esbuild minifies the image), `tools/requirements.txt` boards and tooling. Any other
@@ -95,6 +98,51 @@ FIRMWARE = ("boards", "native", "analysis", "tools")
 
 
 _REACH: set[str] | None | bool = False  # False: not computed yet
+
+# verification.yml as it was at the range's base, when the caller supplies it
+# (--base-workflow). None: unknown, so an edit to it runs everything.
+BASE_WORKFLOW: str | None = None
+WORKFLOW = ".github/workflows/verification.yml"
+
+
+def workflow_parts(text: str) -> dict[str, str] | None:
+    """verification.yml split into its top (triggers, permissions,
+    concurrency: everything before `jobs:`) and one entry per job, by text.
+    None when it has no `jobs:` line. Stdlib, so no YAML parser."""
+    lines = text.splitlines(keepends=True)
+    try:
+        start = next(i for i, l in enumerate(lines) if l.rstrip() == "jobs:")
+    except StopIteration:
+        return None
+    parts = {"(top of the file)": "".join(lines[:start + 1])}
+    name = None
+    for line in lines[start + 1:]:
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if m:
+            name = m.group(1)
+            parts[name] = ""
+        if name is not None:
+            parts[name] += line
+        else:
+            parts["(top of the file)"] += line
+    return parts
+
+
+def workflow_edit(base: str | None, head: str | None) -> tuple[tuple[str, ...], str]:
+    """What an edit to verification.yml needs: the tooling tests alone when
+    only the `changes` job differs (it runs on every event, so the edit is
+    exercised by this very run), every class otherwise."""
+    if base is None or head is None:
+        return ALL, "every job is set up or defined by it (main's copy could not be compared)"
+    old, new = workflow_parts(base), workflow_parts(head)
+    if old is None or new is None:
+        return ALL, "every job is set up or defined by it"
+    differ = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    if differ == ["changes"]:
+        return ("tools",), "only its `changes` job differs, which runs on every event"
+    if not differ:
+        return ("tools",), "no job differs"
+    return ALL, f"every job is set up or defined by it ({', '.join(differ)} differ)"
 
 
 def build_reach(root: Path = Path(__file__).resolve().parents[1]) -> set[str] | None:
@@ -157,9 +205,13 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
 
     # What every job's set-up or definition reads, and these rules: a change
     # to which jobs run is checked by all of them.
-    if _under(path, ".github/actions/") or path in {
-        ".github/workflows/verification.yml", "tools/ci_changes.py",
-    }:
+    if path == WORKFLOW:
+        try:
+            head = (Path(__file__).resolve().parents[1] / WORKFLOW).read_text(encoding="utf-8")
+        except OSError:
+            head = None
+        return workflow_edit(BASE_WORKFLOW, head)
+    if _under(path, ".github/actions/") or path == "tools/ci_changes.py":
         return ALL, "every job is set up or defined by it"
     # Set-up inputs, each turning on the jobs that consume it. The `checks`
     # job installs them on every run too, for the always-on rows, so a broken
@@ -257,7 +309,7 @@ def headline(verdict: dict[str, bool], why: dict[str, list[tuple[str, str]]],
     if not on:
         return "**Light run:** no class needed, only the always-on checks. " + (
             "; ".join(sorted(set(off.values()))) if off else "") + "\n"
-    every = [(p, r) for p, r in why["boards"] if r == "every job is set up or defined by it"]
+    every = [(p, r) for p, r in why["boards"] if r.startswith("every job is set up or defined by it")]
     if len(on) == len(CLASSES) and every:
         names = ", ".join(f"`{p}`" for p, _ in every[:4])
         return (f"**Full run:** {names} define{'s' if len(every) == 1 else ''} how "
@@ -288,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="turn every class on without reading stdin, for REASON")
     parser.add_argument("--explain", metavar="FILE",
                         help="also write the Markdown reasons to FILE")
+    parser.add_argument("--base-workflow", metavar="FILE",
+                        help=f"{WORKFLOW} at the range's base, to compare job by job")
     parser.add_argument("--draft", action="store_true",
                         help="a draft pull request: hold the board builds until it is ready")
     parser.add_argument("--covered", default="", metavar="CLASSES",
@@ -295,6 +349,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--covered-by", default="an earlier run", metavar="TEXT",
                         help="what passed them, for the reasons")
     args = parser.parse_args(argv)
+    global BASE_WORKFLOW
+    if args.base_workflow:
+        try:
+            BASE_WORKFLOW = Path(args.base_workflow).read_text(encoding="utf-8")
+        except OSError:
+            BASE_WORKFLOW = None
     covered = {c.strip() for c in args.covered.split(",") if c.strip()}
     unknown = covered - set(CLASSES)
     if unknown:

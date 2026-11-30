@@ -14,6 +14,7 @@ Subcommands, each called by one workflow step:
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
     file-failure    factory-failure.yml: file a failed run on one open issue
+    review-staleness claude-review.yml: one note while a PR is past its review
     tool-versions   claude-retro.yml: one issue for pinned CI tools that are behind
 
 Every GitHub call goes through `gh`, with GH_TOKEN from the workflow.
@@ -32,7 +33,11 @@ BOT = "claude[bot]"
 
 # Hidden markers. A comment's role is read from its marker, never from its
 # author alone: review and rework both post as claude[bot].
-REVIEW_MARK = "<!-- factory:review -->"
+# A review's marker carries the commit it reviewed and how many findings it
+# numbered: `<!-- factory:review sha=<40 hex> findings=<n> -->`. Older ones
+# are the bare `<!-- factory:review -->`; the prefix matches both.
+REVIEW_MARK = "<!-- factory:review"
+UNREVIEWED_MARK = "<!-- factory:unreviewed -->"
 REWORK_MARK = "<!-- factory:rework -->"
 REFUSED_MARK = "<!-- factory:rework-refused -->"
 # Posted by the gate before Claude starts, so a run that dies counts too.
@@ -76,6 +81,34 @@ def marked(comment: dict, mark: str) -> bool:
     """The comment's first line is `mark`. A marker quoted later in a body,
     as any review of the factory itself will, does not count."""
     return (comment.get("body") or "").lstrip().startswith(mark)
+
+
+_REVIEW_META = re.compile(
+    r"^<!-- factory:review(?:[ \t]+sha=([0-9a-f]{7,40}))?(?:[ \t]+findings=(\d+))?[ \t]*-->")
+
+
+def review_meta(comment: dict) -> tuple[str | None, int | None]:
+    """(reviewed commit, finding count) from a review's marker; None for each
+    the marker leaves out."""
+    m = _REVIEW_META.match((comment.get("body") or "").lstrip())
+    if not m:
+        return None, None
+    return m.group(1), (int(m.group(2)) if m.group(2) is not None else None)
+
+
+def unreviewed(review_sha: str | None, commits: list[str]) -> str | None:
+    """The note for a PR whose head moved past its latest review, or None when
+    there is nothing to say. `commits` is the PR's commits, oldest first."""
+    if not review_sha or not commits:
+        return None
+    hits = [i for i, c in enumerate(commits) if c.startswith(review_sha)]
+    if not hits:
+        return ("The commit the latest Claude review read is no longer on this branch "
+                "(rebased or force-pushed).")
+    n = len(commits) - 1 - hits[-1]
+    if n == 0:
+        return None
+    return f"{n} commit{'s' if n != 1 else ''} since the latest Claude review."
 
 
 def is_review(comment: dict) -> bool:
@@ -132,6 +165,9 @@ def decide_rework(pr: dict, comments: list[dict]) -> dict:
                 "There is no Claude review on this PR yet, so there is "
                 "nothing to rework. Comment `@claude review` first."}
     latest = max(reviews, key=lambda c: c["created_at"])
+    if review_meta(latest)[1] == 0:
+        return {"proceed": False, "reason":
+                "The latest Claude review found nothing to rework."}
     last_run = max((c["created_at"] for c in attempts + summaries), default="")
     if last_run > latest["created_at"]:
         return {"proceed": False, "reason":
@@ -382,7 +418,11 @@ def cmd_guard(a) -> int:
             if a.skip_note:
                 comment(a.repo, a.number, f"{a.skip_note}\n{msg}")
             return 0
-    n = marked_since(comments_of(a.repo, a.number), a.user, a.mark, a.since)
+    comments = comments_of(a.repo, a.number)
+    if a.require_findings:
+        # The review's marker must carry a finding count: rework reads it.
+        comments = [c for c in comments if review_meta(c)[1] is not None]
+    n = marked_since(comments, a.user, a.mark, a.since)
     print(f"{a.user} comments on #{a.number} since {a.since} starting with {a.mark or 'anything'}: {n}")
     if n < 1:
         print(f"::error::The run posted no {a.what} on #{a.number}.")
@@ -409,6 +449,29 @@ def cmd_file_failure(a) -> int:
         url = gh("issue", "create", "--repo", a.repo, "--label", FAILURE_LABEL,
                  "--title", "A software factory run failed", "--body-file", "-", input=body).strip()
         print(f"opened {url}")
+    return 0
+
+
+def cmd_review_staleness(a) -> int:
+    """Keep one note on the PR while its head is past the latest review."""
+    comments = comments_of(a.repo, a.pr)
+    reviews = [c for c in comments if is_review(c)]
+    sha = review_meta(max(reviews, key=lambda c: c["created_at"]))[0] if reviews else None
+    pages = gh_json("api", "--paginate", "--slurp", f"repos/{a.repo}/pulls/{a.pr}/commits?per_page=100")
+    commits = [c["sha"] for page in pages for c in page]
+    note = unreviewed(sha, commits)
+    mine = [c for c in comments if marked(c, UNREVIEWED_MARK)]
+    if note:
+        body = (f"{UNREVIEWED_MARK}\n⏳ {note} Comment `@claude review`, or add the "
+                "`claude-review` label, for a fresh one.")
+        if mine:
+            gh("api", "-X", "PATCH", f"repos/{a.repo}/issues/comments/{mine[-1]['id']}",
+               "-F", "body=@-", input=body)
+        else:
+            comment(a.repo, a.pr, body)
+    for c in (mine if not note else mine[:-1]):
+        gh("api", "-X", "DELETE", f"repos/{a.repo}/issues/comments/{c['id']}")
+    print(note or "the latest review is current (or predates commit tracking)")
     return 0
 
 
@@ -473,7 +536,12 @@ def main(argv=None) -> int:
     s.add_argument("--sha", default="HEAD")
     s.add_argument("--conclusion", default="", help="the action step's conclusion output")
     s.add_argument("--skip-note", default="", help="marker for a comment when the action skipped")
+    s.add_argument("--require-findings", action="store_true",
+                   help="count only review comments whose marker carries findings=<n>")
     s.set_defaults(fn=cmd_guard)
+
+    s = sub.add_parser("review-staleness"); s.add_argument("--pr", type=int, required=True)
+    s.set_defaults(fn=cmd_review_staleness)
 
     s = sub.add_parser("tool-versions")
     s.add_argument("--workflow", default=".github/workflows/verification.yml")

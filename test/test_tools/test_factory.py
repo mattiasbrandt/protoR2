@@ -109,6 +109,31 @@ class Rework(unittest.TestCase):
         self.assertEqual(f.decide_rework(pr(), comments)["skip"], [2, 3, 5, 7, 8, 12])
 
 
+class ReviewMarker(unittest.TestCase):
+    SHA = "a" * 40
+
+    def test_reads_sha_and_findings(self):
+        r = c(f.BOT, f"<!-- factory:review sha={self.SHA} findings=3 -->\n1. x", "2026-12-01T00:00:00Z")
+        self.assertEqual(f.review_meta(r), (self.SHA, 3))
+        self.assertTrue(f.is_review(r))
+        self.assertEqual(f.review_meta(c(f.BOT, "<!-- factory:review -->\n", "t")), (None, None))
+
+    def test_a_review_with_nothing_found_is_not_reworked(self):
+        r = c(f.BOT, f"<!-- factory:review sha={self.SHA} findings=0 -->\nnone", "2026-12-01T00:00:00Z")
+        d = f.decide_rework(pr(), [r])
+        self.assertFalse(d["proceed"])
+        self.assertIn("found nothing", d["reason"])
+        self.assertNotIn("handoff", d)
+
+    def test_unreviewed_note(self):
+        commits = ["1" * 40, self.SHA, "2" * 40, "3" * 40]
+        self.assertEqual(f.unreviewed(self.SHA, commits), "2 commits since the latest Claude review.")
+        self.assertEqual(f.unreviewed(self.SHA[:7], commits[:3]), "1 commit since the latest Claude review.")
+        self.assertIsNone(f.unreviewed(self.SHA, commits[:2]))
+        self.assertIsNone(f.unreviewed(None, commits))
+        self.assertIn("no longer on this branch", f.unreviewed("b" * 40, commits))
+
+
 class Triage(unittest.TestCase):
     def issue(self, user="someone", parent=None):
         return {"user": {"login": user}, "parent": parent}
