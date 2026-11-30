@@ -103,7 +103,7 @@ FLOCK := python3 tools/pio_lock.py
 
 -include user.mk
 
-.PHONY: all help build test test-web test-tools check check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror pw-fixture flash ota uploadfs \
+.PHONY: all help build test test-web test-tools check check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
         flash-monitor \
         setup setup-wifi clean monitor console bench-rows bench-auto check-deps
 
@@ -150,6 +150,10 @@ test-tools: ## Run tooling tests: Python unittest (incl. slice gate self-tests),
 		echo "node $$f"; \
 		node "$$f" || exit 1; \
 	done
+
+lint-workflows: ## Lint .github/ with zizmor (pacman -S zizmor) and actionlint, as CI pins it
+	zizmor --offline .github/
+	actionlint -color
 
 pw-fixture: ## Run fixture Playwright scripts in DIR (make pw-fixture DIR=seq)
 	python3 tools/pw_fixture.py --dir $(DIR)

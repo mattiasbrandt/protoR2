@@ -9,6 +9,10 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: most hijacked or broken
+    # releases are pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     # Pin the conventional-commit prefix explicitly ("chore(deps): ..." /
     # "chore(deps-dev): ..."), rather than relying on Dependabot's
@@ -29,6 +33,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: most hijacked or broken
+    # releases are pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     # Pin the conventional-commit prefix explicitly ("chore(deps): ..." /
     # "chore(deps-dev): ..."), rather than relying on Dependabot's
@@ -53,6 +61,10 @@ updates:
     directory: /tools
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: most hijacked or broken
+    # releases are pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     # Pin the conventional-commit prefix explicitly ("chore(deps): ..." /
     # "chore(deps-dev): ..."), rather than relying on Dependabot's

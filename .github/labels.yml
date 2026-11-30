@@ -79,3 +79,28 @@ labels:
   - name: wontfix
     color: 94a3b8
     description: Will not be actioned
+
+  - name: duplicate
+    color: cfd3d7
+    description: Another issue already covers this
+
+  - name: triage
+    color: c5def5
+    description: Ask the triage task to sort this issue
+
+  # Factory labels (docs/factory.md)
+  - name: claude-review
+    color: d4c5f9
+    description: Ask for a fresh Claude review of this PR
+
+  - name: claude-rework
+    color: fbca04
+    description: Ask Claude to fix the latest review's findings (operator only)
+
+  - name: in-progress
+    color: 0e8a16
+    description: A worker is building this sub-issue
+
+  - name: factory-failure
+    color: b60205
+    description: A software factory run failed

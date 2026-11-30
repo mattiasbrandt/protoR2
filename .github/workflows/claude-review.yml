@@ -13,6 +13,13 @@ name: Claude Review
 # installed on the repo. Dependabot and fork PRs get no secrets and are
 # skipped.
 #
+# The repo's own .claude/settings.json and .mcp.json are for the operator's
+# desk (a browser, local servers). Every Claude step here drops them:
+# --strict-mcp-config starts no MCP server, and --disallowedTools denies what
+# settings.json would allow. Rework and retro would otherwise run in the
+# action's auto mode, where --allowedTools is advice to a classifier rather
+# than a list; --permission-mode default makes it the list.
+#
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
 
 on:
@@ -20,26 +27,36 @@ on:
     branches:
       - main
     types: [opened, ready_for_review, labeled]
-  issue_comment:
+  # The action refuses commenters without write access; the job reads the
+  # PR head but runs only its own pinned steps on it.
+  issue_comment:  # zizmor: ignore[dangerous-triggers]
     types: [created]
+
+# Nothing by default; each job asks for what it uses.
+permissions: {}
 
 jobs:
   review:
     if: |
       (github.event_name == 'pull_request'
         && github.event.pull_request.draft == false
+        && github.event.pull_request.head.repo.full_name == github.repository
         && github.event.pull_request.user.login != 'dependabot[bot]'
         && (github.event.action != 'labeled' || github.event.label.name == 'claude-review'))
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
-        && startsWith(github.event.comment.body, '@claude review'))
+        && ((github.event.comment.user.login != 'claude[bot]'
+             && startsWith(github.event.comment.body, '@claude review')
+             && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+          || (github.event.comment.user.login == 'claude[bot]'
+             && github.event.comment.body == '@claude review')))
     # Job-level, not workflow-level: a run whose `if` skips it (the bot's own
     # review comment, any other comment) never joins the group, so it cannot
     # cancel the review that posted it.
     concurrency:
       group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -52,14 +69,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # A comment event checks out main, not the PR; switch to the PR head so
       # the files the reviewer reads match the diff. pull/<n>/head survives a
       # merged PR's deleted branch, which `gh pr checkout` does not.
       - name: Check out the PR head (comment trigger)
         if: github.event_name == 'issue_comment'
+        env:
+          ISSUE: ${{ github.event.issue.number }}
         run: |
-          git fetch origin "pull/${{ github.event.issue.number }}/head"
+          git fetch origin "pull/$ISSUE/head"
           git checkout --detach FETCH_HEAD
 
       - name: Note the start time
@@ -67,9 +87,14 @@ jobs:
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Run Claude review
+        id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Rework (claude-rework.yml) asks for a fresh review as claude[bot],
+          # and the retro opens its PR as claude[bot]; the action refuses
+          # every bot not named here.
+          allowed_bots: claude
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
@@ -88,10 +113,16 @@ jobs:
                criteria ask. If no issue is linked, say so and review
                standards only.
 
-            Read the diff with `gh pr diff`. Rank findings most severe first,
-            each with file:line, the defect, and the fix. Say plainly when
-            you found nothing. This is advisory: you do not approve, request
-            changes, push, or edit files.
+            Read the diff with `gh pr diff`. Rank findings most severe first
+            and number them 1, 2, 3 in one list, each with file:line, the
+            defect, and the fix: the operator strikes findings by number
+            (`skip 2, 3`) before a rework run. Say plainly when you found
+            nothing. This is advisory: you do not approve, request changes,
+            push, or edit files.
+
+            The comment's first line is exactly `<!-- factory:review -->`
+            (the rework task finds the review by it), and its text never
+            starts with `@claude`.
 
             If the subagent fails or returns nothing usable, review the diff
             directly and say so in the comment. Every run ends with exactly one
@@ -99,20 +130,28 @@ jobs:
             nothing or could not finish; never reply in messages instead.
           claude_args: |
             --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
 
       # The action reports success even when the review posted nothing (#519's
       # run: 5 turns, no comment). Fail the run instead, so a silent review is
-      # visible as a red run.
+      # visible as a red run. A PR that edits this file is the exception: the
+      # action skips by design there, and the guard says so and passes.
       - name: Check the review comment was posted
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           SINCE: ${{ steps.start.outputs.at }}
+          EVENT: ${{ github.event_name }}
+          CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+        # factory.py comes from github.sha (the merge ref, or main for a
+        # comment), not the checked-out head, which may predate it.
         run: |
-          n=$(gh api "repos/${{ github.repository }}/issues/$PR/comments?since=$SINCE&per_page=100" \
-            --jq "[.[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$SINCE\")] | length")
-          echo "claude[bot] comments on #$PR since $SINCE: $n"
-          if [ "$n" -lt 1 ]; then
-            echo "::error::The review ran but posted no comment on #$PR."
-            exit 1
-          fi
+          git show "$SHA:tools/factory.py" > "$RUNNER_TEMP/factory.py"
+          python3 "$RUNNER_TEMP/factory.py" guard \
+            --number "$PR" \
+            --since "$SINCE" \
+            --mark "<!-- factory:review -->" --what "review comment" \
+            --workflow .github/workflows/claude-review.yml \
+            --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"

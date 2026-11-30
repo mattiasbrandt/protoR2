@@ -79,6 +79,29 @@ firmware; if it does not, the criterion is not written and the risk becomes a
 note in the file that owns the truth. A ticket with every box ticked closes in
 the same pass - never left open for one unobtainable number.
 
+## Dispatch by label (the software factory's implementer task)
+
+This session is the orchestrator of the implementer task in
+[docs/factory.md](../../../docs/factory.md) (ADR 0071). Labels are its state,
+so a second session, or this one after a restart, reads the same queue.
+
+- **The operator approves the sliced epic once.** Ask, in plain words, after
+  the sub-issues and their blocked-by edges exist. No approval, no labels.
+- **You alone label `ready-for-agent`,** and only on an approved epic's
+  sub-issues: each one whose blocked-by issues are all closed. Re-check after
+  every merge and label what it unblocked. No cloud task applies this label.
+- **Dispatch only `ready-for-agent` sub-issues, at most 2 in flight.** In
+  flight means labelled `in-progress` and not closed. At dispatch, swap the
+  label (`gh issue edit <n> --remove-label ready-for-agent --add-label
+  in-progress`) in the same step that creates the worktree, so one sub-issue
+  never gets two workers.
+- **A closed sub-issue is no longer in flight,** whatever its labels say;
+  closing does not remove `in-progress`, so count open ones only. A slice
+  you reject back to its worker keeps the label; one you abandon goes back to
+  `ready-for-agent`.
+- Slices keep the critic review below and merge straight into `<base>`: no PR
+  per slice.
+
 ## Assignment (you set up, then hand the worker its worktree)
 
 `<base>` throughout this skill is the epic's integration branch - read it

@@ -1,0 +1,42 @@
+name: Factory Failure
+
+# Failure filing (docs/factory.md, ADR 0071): a failed factory run is filed as
+# a comment on the one open `factory-failure` issue, or opens it. No fix is
+# attempted: a fix changes the factory, and the operator reviews those. No
+# Claude here; tools/factory.py does it with the workflow token.
+#
+# workflow_run always uses this file as it is on main.
+# Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
+
+on:
+  # Runs no code from the failed run: it reads its log and files an issue.
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
+    workflows: [Claude Review, Claude Rework, Claude Retro, Claude Triage]
+    types: [completed]
+
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
+jobs:
+  file:
+    # No concurrency group: a third failure arriving while one waits would
+    # cancel the waiting one, and that failure would never be filed. Two
+    # failures at once may open two issues; that is the cheaper loss.
+    if: contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: File the failed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 tools/factory.py file-failure --run-id "$RUN_ID"

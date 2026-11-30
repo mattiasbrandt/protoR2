@@ -185,6 +185,30 @@ Applies to any operator-facing text in the diff: notes, descriptions, labels, hi
 - **Commit scope format** — `type(scope): summary` with a scope from CONTRIBUTING.md's table; the retired `type(phase:vX.Y.Z/TNN)` token is a deviation.
 - **`tasks/*.md` committed** — Internal planning files must remain untracked in git.
 
+### GitHub Actions and the software factory (HIGH, when the diff touches `.github/` or `tools/factory*.py`)
+
+A workflow fails in what it starts and what it lets in, not in its own lines.
+Read `docs/factory.md` "What the action does that we rely on" first.
+
+- **Trigger chains:** follow every write to the run it starts next. A push or
+  comment made with the Claude app token starts workflows; one made with
+  `github.token` starts none. Name any loop, and the deterministic brake on it.
+- **Tokens:** for every push, comment, label and `gh api` write, name the
+  token that makes it and the permissions that token holds.
+- **Who can start it:** the event, the actor, a fork, a stranger's comment or
+  issue. Text from an issue, a comment or a PR body is untrusted input to the
+  model, so only a shell step may turn model output into a write, after
+  checking it.
+- **The action at its pinned SHA:** permission mode, the paths it restores
+  from the base branch, the settings and MCP servers it loads. Check them in
+  the source at that SHA rather than from memory, and flag a pin bump that
+  changed them.
+- **External messages:** code that string-matches an external tool's error or
+  output is a finding unless the matched text was captured from a real run.
+- **Gates and guards:** a refusal or "did it post" check belongs in
+  `tools/factory.py`, with a test; one that lives only in a prompt is a
+  finding.
+
 ### Best Practices (LOW)
 
 - **TODO/FIXME without an issue reference** — Should cite the issue (e.g., `// TODO(#189): ...`), never a slice, wave or `T<NN>` token (AGENTS.md "Change Hygiene").
