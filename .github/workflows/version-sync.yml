@@ -30,7 +30,9 @@ jobs:
     # Skip runs triggered by this job's own bot commit, to avoid an infinite loop.
     if: github.event.head_commit.author.email != '41898282+github-actions[bot]@users.noreply.github.com'
     steps:
-      - name: ⬇️ Checkout
+      - name: ⬇️ Checkout  # zizmor: ignore[artipacked]
+        # The deploy key stays configured on purpose: a later step pushes with
+        # it. No artifact is uploaded from this job.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
@@ -41,7 +43,7 @@ jobs:
       - name: 🐍 Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: '3.x'
+          python-version: '3.14.7'  # the bench's, as in .github/actions/setup
 
       - name: 🔢 Regenerate version JSON
         run: python3 tools/extract_version.py

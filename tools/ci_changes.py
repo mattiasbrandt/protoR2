@@ -104,9 +104,10 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
     if _under(path, ".github/workflows/"):
         return ("tools",), "another workflow, read by the tooling tests"
     # Named, not a `.github/` catch-all, so a new file there still fails
-    # closed. actionlint.yaml: actionlint runs on every event anyway.
+    # closed. actionlint.yaml: actionlint runs on every event anyway;
+    # zizmor.yml: zizmor runs locally only (make lint-workflows).
     if path in {".github/dependabot.yml", ".github/labels.yml",
-                ".github/actionlint.yaml"} or _under(path, ".github/ISSUE_TEMPLATE/"):
+                ".github/actionlint.yaml", ".github/zizmor.yml"} or _under(path, ".github/ISSUE_TEMPLATE/"):
         return NONE, "repository configuration no job reads"
 
     # Inert: nothing a job builds or runs reads them.

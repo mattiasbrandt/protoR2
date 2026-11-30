@@ -61,6 +61,7 @@ class Rework(unittest.TestCase):
         d = f.decide_rework(pr(), [REVIEW, *runs])
         self.assertFalse(d["proceed"])
         self.assertIn("cap is 2", d["reason"])
+        self.assertTrue(d["handoff"])
 
     def test_a_run_that_died_before_its_summary_still_counts(self):
         gate = "github-actions[bot]"

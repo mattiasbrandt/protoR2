@@ -116,9 +116,9 @@ def decide_rework(pr: dict, comments: list[dict]) -> dict:
     summaries = [c for c in comments if c["user"]["login"] == BOT and marked(c, REWORK_MARK)]
     done = max(len(attempts), len(summaries))
     if done >= REWORK_CAP:
-        return {"proceed": False, "reason":
+        return {"proceed": False, "handoff": True, "reason":
                 f"This PR has had {done} rework runs; the cap is {REWORK_CAP}. "
-                "The rest is yours to fix by hand."}
+                "It is labelled `ready-for-human`: the rest is yours to fix by hand."}
     reviews = [c for c in comments if is_review(c)]
     if not reviews:
         return {"proceed": False, "reason":
@@ -264,6 +264,9 @@ def cmd_rework_gate(a) -> int:
     if any(l["name"] == "claude-rework" for l in pr.get("labels", [])):
         gh("api", "-X", "DELETE", "--silent", f"repos/{a.repo}/issues/{a.pr}/labels/claude-rework")
     if not d["proceed"]:
+        if d.get("handoff"):
+            # The loop's end: the PR waits for a human (software-factory skill).
+            gh("issue", "edit", str(a.pr), "--repo", a.repo, "--add-label", "ready-for-human")
         comment(a.repo, a.pr, f"{REFUSED_MARK}\nRework refused. {d['reason']}")
         output(proceed="false")
         return 0

@@ -1,0 +1,8 @@
+# zizmor (https://docs.zizmor.sh) configuration. Lint with:
+#   zizmor --offline .github/
+rules:
+  # It asks for `$/...` in place of `./.github/actions/setup`. Every workflow
+  # here uses the `./` form for the one local action; switch all of them
+  # together, deliberately, not one file at a time.
+  self-repository:
+    disable: true

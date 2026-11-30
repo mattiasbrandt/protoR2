@@ -28,7 +28,8 @@ class GithubPathClasses(unittest.TestCase):
 
     def test_repository_configuration_runs_nothing(self):
         for path in (".github/dependabot.yml", ".github/labels.yml",
-                     ".github/actionlint.yaml", ".github/ISSUE_TEMPLATE/bug.yml"):
+                     ".github/actionlint.yaml", ".github/zizmor.yml",
+                     ".github/ISSUE_TEMPLATE/bug.yml"):
             self.assertEqual(classes(path), set(), path)
 
     def test_an_unnamed_path_still_fails_closed(self):

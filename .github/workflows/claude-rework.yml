@@ -28,6 +28,9 @@ on:
       - main
     types: [labeled]
 
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
 jobs:
   rework:
     if: github.event.label.name == 'claude-rework'
@@ -36,7 +39,7 @@ jobs:
     concurrency:
       group: claude-rework-${{ github.event.pull_request.number }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: write

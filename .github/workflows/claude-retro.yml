@@ -25,12 +25,15 @@ on:
     - cron: '0 6 * * 1'  # Monday 06:00 UTC
   workflow_dispatch:
 
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
 jobs:
   retro:
     concurrency:
       group: claude-retro
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: write

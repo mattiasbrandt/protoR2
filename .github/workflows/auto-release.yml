@@ -67,7 +67,9 @@ on:
   push:
     branches:
       - main
-  workflow_run:
+  # Checks out main, never the run's head; the job `if` pins repository,
+  # head repository, branch and event.
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows:
       - Verification
     types:
@@ -116,7 +118,9 @@ jobs:
       # Reading the Verification run's jobs (the gate below).
       actions: read
     steps:
-      - name: ⬇️ Checkout
+      - name: ⬇️ Checkout  # zizmor: ignore[artipacked]
+        # The deploy key stays configured on purpose: a later step pushes with
+        # it. No artifact is uploaded from this job.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # The branch, not the pushed SHA: this job may commit and push, which
@@ -135,7 +139,7 @@ jobs:
       - name: 🐍 Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: '3.x'
+          python-version: '3.14.7'  # the bench's, as in .github/actions/setup
 
       - name: 🧮 Decide the release
         id: plan
@@ -143,8 +147,10 @@ jobs:
 
       - name: 🛑 Nothing to release
         if: steps.plan.outputs.bump == 'none'
+        env:
+          CURRENT: ${{ steps.plan.outputs.current }}
         run: |
-          echo "No feat:, fix: or breaking change since ${{ steps.plan.outputs.current }}."
+          echo "No feat:, fix: or breaking change since $CURRENT."
           echo "Nothing to release, which is a normal outcome for a docs or chore merge."
 
       - name: 🚦 Decide whether to tag now

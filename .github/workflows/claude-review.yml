@@ -32,6 +32,9 @@ on:
   issue_comment:  # zizmor: ignore[dangerous-triggers]
     types: [created]
 
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
 jobs:
   review:
     if: |
@@ -53,7 +56,7 @@ jobs:
     concurrency:
       group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read

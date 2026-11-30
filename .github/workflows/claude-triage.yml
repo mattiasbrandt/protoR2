@@ -27,6 +27,9 @@ on:
   issues:
     types: [opened, labeled]
 
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
 jobs:
   triage:
     if: |
@@ -35,7 +38,7 @@ jobs:
     concurrency:
       group: claude-triage-${{ github.event.issue.number }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read

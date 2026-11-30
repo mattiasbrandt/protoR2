@@ -124,11 +124,13 @@ runs:
         cache: npm
         cache-dependency-path: package-lock.json
 
+    # The PATH entry is this checkout's own node_modules from the lockfile;
+    # every caller checks out this repository's code, never a fork's.
     - name: 📦 Install npm dependencies
       # Also puts esbuild on PATH: tools/gzip_fsdata.py minifies the web UI
       # with it on every pio build, and refuses to build without it (#382).
       shell: bash
-      run: |
+      run: |  # zizmor: ignore[github-env]
         npm ci
         echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
 

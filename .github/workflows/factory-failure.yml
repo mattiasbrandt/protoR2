@@ -14,13 +14,16 @@ on:
     workflows: [Claude Review, Claude Rework, Claude Retro, Claude Triage]
     types: [completed]
 
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
 jobs:
   file:
     # No concurrency group: a third failure arriving while one waits would
     # cancel the waiting one, and that failure would never be filed. Two
     # failures at once may open two issues; that is the cheaper loss.
     if: contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
