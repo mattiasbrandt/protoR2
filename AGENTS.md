@@ -819,6 +819,7 @@ The gate binds on **what receives the push**, not on the act of pushing.
 | Push to any shared integration branch (`phase/*` is retired history) | Explicit operator approval |
 | Open **or** merge a PR | Explicit operator approval |
 | Push a tag yourself | Explicit operator approval |
+| A software factory run pushing to a PR branch (rework) or opening its one retro PR | Approved by the operator's `claude-rework` label or the weekly schedule; see "Software factory" |
 | Push substantive firmware work to `main` outside a PR | Never — it goes through a Mattias-approved PR |
 | Self-merge any PR | Never, unconditionally |
 
@@ -910,6 +911,30 @@ GitHub Issues on `mattiasbrandt/protoR2` via `gh`; relationships through the `gi
 ### Triage labels
 
 The five canonical labels under their default names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Software factory
+
+Agents also run on GitHub Actions without a session: review, rework, retro,
+triage and failure filing, plus the coordinator's label-driven dispatch. Read
+`docs/factory.md` before you apply a factory label, act on a Claude review,
+or change anything under `.github/` or `tools/factory*.py`.
+
+| Label | Applied by | Means |
+|---|---|---|
+| `claude-review` | operator, any agent | Run a fresh review; so does a comment `@claude review` |
+| `claude-rework` | operator only | Fix the latest review's findings, minus those struck with a `skip 2, 3` comment; capped at two runs |
+| `ready-for-agent` | the coordinator only, on an epic the operator approved | Dispatch this sub-issue |
+| `in-progress` | the coordinator, at dispatch | A worker holds this sub-issue |
+| `triage` | operator | Run triage on this issue |
+| `ready-for-human` | triage, or rework at its cap | Waits for the operator |
+| `factory-failure` | the failure-filing workflow | A factory run failed; fixes are PRs the operator reviews |
+
+A Claude review comment is advisory: weigh its findings like any reviewer's.
+
+A change to `.github/` is checked locally, then lands as one PR: `make
+lint-workflows` clean, and `tools/factory_dryrun.py` run on a real PR or issue
+for any Claude step you touched. A workflow cannot run its Claude action until
+it is on main, so CI cannot check it for you.
 
 ### Domain docs
 

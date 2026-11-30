@@ -1,4 +1,4 @@
-# The factory runs its cloud tasks on GitHub and builds epics here
+# The software factory runs its cloud tasks on GitHub and builds epics here
 
 Status: accepted (2026-11-29). Settled by grilling the operator with the
 `software-factory` skill's language, after the review task went live (#516-#519).
@@ -33,8 +33,8 @@ operator's machine, with `coordinate-epic` as their orchestrator.**
   the operator's local memory or MemPalace.
 - Triage sorts. It never labels `ready-for-agent`: what gets built is the operator's
   decision.
-- A failed factory run files an issue and attempts no fix, because a fix
-  changes the factory, and the operator reviews those.
+- A failed software factory run files an issue and attempts no fix, because a fix
+  changes the software factory, and the operator reviews those.
 
 ## Rejected
 

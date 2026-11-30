@@ -79,7 +79,7 @@ firmware; if it does not, the criterion is not written and the risk becomes a
 note in the file that owns the truth. A ticket with every box ticked closes in
 the same pass - never left open for one unobtainable number.
 
-## Dispatch by label (the factory's implementer task)
+## Dispatch by label (the software factory's implementer task)
 
 This session is the orchestrator of the implementer task in
 [docs/factory.md](../../../docs/factory.md) (ADR 0071). Labels are its state,
