@@ -25,6 +25,22 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+### Added
+
+#### How protoR2 is built
+- **A software factory now does the routine work around a change.** Nothing
+  on the droid changes in this release: it is about how protoR2 itself gets
+  built. A new issue is sorted on its own; a small, clearly written one that
+  needs no firmware or board is built by an agent, which opens the pull
+  request. Every pull request gets an automated review, and the review's
+  clear-cut findings are fixed and reviewed again without anyone asking.
+  Anything that needs a decision is labelled for the maintainer, who still
+  merges every change. Firmware is never built this way: it is still built
+  and bench-checked by hand. How it works is in `docs/factory.md`.
+- **Checks on a pull request take minutes, not ten.** A change to tooling,
+  documentation or Node packages no longer builds both boards, and a merge
+  does not repeat the checks its pull request already passed.
+
 ## [1.6.0] - 2026-11-09
 
 ### Added
