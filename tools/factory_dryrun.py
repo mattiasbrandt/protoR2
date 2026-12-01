@@ -67,7 +67,11 @@ read_only() {
   return 1
 }
 if read_only "$@"; then exec "$FACTORY_REAL_GH" "$@"; fi
-{ printf '=== gh'; printf ' %q' "$@"; echo; [ -t 0 ] || cat; echo; } >> "$out"
+# Read stdin only when the call takes it (`-`, `@-`): an open stdin with no
+# writer would otherwise block the capture forever.
+takes_stdin=0
+for a in "$@"; do case "$a" in -|*@-|*=@-) takes_stdin=1 ;; esac; done
+{ printf '=== gh'; printf ' %q' "$@"; echo; [ "$takes_stdin" = 1 ] && cat; echo; } >> "$out"
 case "$1 $2" in
   "pr create") echo "https://github.com/dry/run/pull/0" ;;
   "issue create") echo "https://github.com/dry/run/issues/0" ;;

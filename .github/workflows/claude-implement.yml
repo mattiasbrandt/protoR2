@@ -1,0 +1,150 @@
+name: Claude Implement
+
+# Cloud implementer task (docs/factory.md, ADR 0071 as amended 2026-12-01):
+# builds one ticket that needs neither firmware nor hardware, and opens its
+# pull request; the review-rework loop takes it from there and the operator
+# merges. Firmware tickets are built on the operator's machine under
+# coordinate-epic, never here.
+#
+# Triggers, through one gate (tools/factory.py implement-gate):
+#   - workflow_dispatch with `issue`: sent by triage when it labels a ticket
+#     ready-for-agent, and by failure filing for a factory-failure issue;
+#   - the `ready-for-agent` label, set by the operator.
+# The gate refuses a sub-issue of an epic (the coordinator builds those), a
+# ticket filed without write access, one with an agent PR already open, and
+# a third attempt (then ready-for-human). Swapping ready-for-agent for
+# in-progress is the claim.
+#
+# After the run, implement-check needs a PR from the run's branch: none, or
+# one that touches firmware, labels ready-for-human.
+#
+# Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN). The push
+# and the PR use the Claude app token, so Verification and the review run.
+# The repo's .claude/settings.json and .mcp.json are dropped as in the other
+# Claude workflows; --permission-mode default makes --allowedTools the list.
+#
+# Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number
+        required: true
+        type: number
+      workflows:
+        description: "Grant the app token workflows write (failure fixes edit workflow files)"
+        required: false
+        type: boolean
+        default: false
+
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
+jobs:
+  implement:
+    if: |
+      github.event_name == 'workflow_dispatch'
+      || (github.event.label.name == 'ready-for-agent' && !github.event.issue.pull_request)
+    concurrency:
+      group: claude-implement-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Note the start time
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse or claim
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 tools/factory.py implement-gate --issue "$ISSUE"
+
+      - name: Set up the tests
+        if: steps.gate.outputs.proceed == 'true'
+        uses: ./.github/actions/setup
+
+      - name: Run Claude implementer
+        id: claude
+        if: steps.gate.outputs.proceed == 'true'
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Triage and failure filing dispatch this with the workflow token,
+          # whose actor is github-actions[bot].
+          allowed_bots: github-actions
+          # Only failure fixes ask for it: if the Claude app lacks it, the
+          # token exchange fails, and only those runs should pay for that.
+          additional_permissions: "${{ inputs.workflows && 'workflows: write' || '' }}"
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE: ${{ env.ISSUE }}
+            BRANCH: ${{ steps.gate.outputs.branch }}
+            ATTEMPT: ${{ steps.gate.outputs.attempt }} of 2
+
+            Build this ticket and open its pull request. Read it with
+            `gh issue view ${{ env.ISSUE }} --comments`; its acceptance
+            criteria are what done means. Read AGENTS.md first: its rules and
+            safety-critical invariants hold over the ticket.
+
+            1. `git checkout -b ${{ steps.gate.outputs.branch }}` from main
+               (checked out).
+            2. Make the smallest change that meets every acceptance
+               criterion, following the code and conventions around it.
+               Add or update the tests that prove it.
+            3. You may not touch firmware or its build: src/, include/,
+               lib/, boards/, partitions/, platformio.ini, test/test_native/.
+               No PlatformIO is installed. If the ticket needs any of them,
+               or needs a decision that is not yours, stop: comment on the
+               issue with `gh issue comment ${{ env.ISSUE }}` saying what
+               and why, and open no PR.
+            4. Check locally: `make test-tools` for tools/, test/test_tools/
+               or .github/ changes; `make test-web` for data/ or
+               test/test_web/ changes; `make lint-workflows` for .github/.
+               Fix what fails. All must pass before you push. If the push is
+               refused because it changes a workflow file, stop and comment
+               on the issue: the operator pushes those.
+            5. Commit in the repo's format (CONTRIBUTING.md: `<type>(<scope>):
+               <subject>`, scope from its table), no trailers. Stage files by
+               name; never `git add -A`, `git add .` or `git commit -a`.
+               `git push -u origin ${{ steps.gate.outputs.branch }}`.
+            6. Write the PR body to a file, read it back, and open the PR:
+               `gh pr create --base main --head ${{ steps.gate.outputs.branch }}
+               --title "<type>(<scope>): <subject>" --body-file <file>`.
+               The body says what changed, the evidence (the commands you
+               ran and their results), and `Closes #${{ env.ISSUE }}`, and
+               ends with the line `//Claude Code implementer`.
+          claude_args: |
+            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b agent/*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/*),Bash(make test-tools),Bash(make test-web),Bash(make lint-workflows),Bash(python3 -m unittest:*),Bash(node --test:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --strict-mcp-config
+            --disallowedTools "mcp__playwright,Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*),Bash(pio:*),Bash(platformio:*)"
+            --permission-mode default
+
+      # The action reports success even when nothing came of the run. A PR
+      # from the run's branch is the result; none, or firmware in it, hands
+      # the ticket or the PR to the operator.
+      - name: Check the pull request
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.gate.outputs.branch }}
+        run: python3 tools/factory.py implement-check --issue "$ISSUE" --branch "$BRANCH"

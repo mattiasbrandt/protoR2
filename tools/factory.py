@@ -14,6 +14,8 @@ Subcommands, each called by one workflow step:
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
     file-failure    factory-failure.yml: file a failed run on one open issue
+    implement-gate  claude-implement.yml: refuse or claim a ticket
+    implement-check claude-implement.yml: a PR exists; firmware or none hands off
     review-next     claude-review.yml: start rework, hand to the operator, or stop
     rework-outcome  claude-rework.yml: ready-for-human when rework left findings
     review-staleness claude-review.yml: one note while a PR is past its review
@@ -50,7 +52,12 @@ FAILURE_MARK = "<!-- factory:failure -->"
 REVIEW_REQUEST = "@claude review"
 REWORK_CAP = 2  # rework runs per PR; the third is refused
 
-TRIAGE_LABELS = ("needs-info", "ready-for-human", "wontfix", "duplicate")
+TRIAGE_LABELS = ("needs-info", "ready-for-human", "wontfix", "duplicate", "ready-for-agent")
+
+# What the cloud implementer may not touch: firmware and its build, which need
+# PlatformIO and the board (ADR 0071). Such tickets are built on the
+# operator's machine under coordinate-epic.
+FIRMWARE_PATHS = ("src/", "include/", "lib/", "boards/", "partitions/", "platformio.ini", "test/test_native/")
 
 # What a retro PR may change: the repo's instructions to agents, nothing else.
 RETRO_PATHS = ("AGENTS.md", ".claude/skills/", ".claude/agents/")
@@ -62,6 +69,8 @@ FAILURE_LABEL = "factory-failure"
 # `uses:`, so Dependabot cannot see them. The retro checks them weekly.
 PINNED_TOOLS = {"ACTIONLINT_VERSION": "rhysd/actionlint", "ZIZMOR_VERSION": "zizmorcore/zizmor"}
 TOOLS_MARK = "<!-- factory:pinned-tools -->"
+IMPLEMENT_MARK = "<!-- factory:implement-attempt -->"
+IMPLEMENT_CAP = 2  # cloud implementer attempts per issue
 TOOLS_COOLDOWN_DAYS = 7  # as Dependabot's cooldown in .github/dependabot.yml
 
 
@@ -227,8 +236,8 @@ def decide_triage(issue: dict, operator: str, action: str, comments: list[dict])
     if "pull_request" in issue:
         return False, "a pull request"
     if action == "opened":
-        if issue["user"]["login"] == operator:
-            return False, "opened by the operator"
+        if issue["user"]["login"].endswith("[bot]"):
+            return False, "opened by a bot"
         if issue.get("parent"):
             return False, f"a sub-issue of #{issue['parent']}"
         if any(marked(c, TRIAGE_MARK) for c in comments):
@@ -258,7 +267,69 @@ def check_triage_output(raw: str) -> dict:
         raise ValueError("comment contains a credential-shaped string")
     # No mentions: a zero-width space after @ keeps the text, drops the ping.
     comment = comment.replace("@", "@\u200b")
-    return {"label": label, "comment": comment}
+    # The two flags only steer ready-for-agent; anything but a real boolean
+    # is kept as unknown, which triage_verdict reads as "maybe".
+    flags = {k: out[k] for k in ("touches_firmware", "needs_hardware") if isinstance(out.get(k), bool)}
+    return {"label": label, "comment": comment, **flags}
+
+
+def triage_verdict(out: dict, writer: bool, body: str) -> tuple[str, str]:
+    """The label triage applies, and a note when it was not the model's.
+
+    `ready-for-agent` sends the ticket straight to the cloud implementer, so it
+    is granted only when all hold: someone with write access filed it (a
+    stranger's text never steers a run that pushes code), it needs neither
+    firmware nor hardware, and it carries acceptance criteria (`- [ ]`).
+    Otherwise it becomes `ready-for-human`, with the reason."""
+    label = out["label"]
+    if label != "ready-for-agent":
+        return label, ""
+    why = []
+    if not writer:
+        why.append("it was filed by someone without write access")
+    if out.get("touches_firmware") is not False:
+        why.append("it may touch firmware, which is built on the operator's machine")
+    if out.get("needs_hardware") is not False:
+        why.append("it may need the board or other hardware")
+    if not re.search(r"^\s*[-*] \[ \]", body or "", re.MULTILINE):
+        why.append("it has no acceptance criteria (`- [ ]`)")
+    if why:
+        return "ready-for-human", "Not sent to the implementer: " + "; ".join(why) + "."
+    return label, ""
+
+
+def agent_branch(number: int, title: str) -> str:
+    """The implementer's branch for an issue: agent/<n>-<slug of the title>."""
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].rstrip("-")
+    return f"agent/{number}-{slug}" if slug else f"agent/{number}"
+
+
+def decide_implement(issue: dict, comments: list[dict], open_agent_prs: list[str]) -> dict:
+    """Refuse or proceed for the cloud implementer. Returns {proceed, reason}."""
+    labels = {l["name"] for l in issue.get("labels", [])}
+    if issue.get("state") != "open" or "pull_request" in issue:
+        return {"proceed": False, "reason": "not an open issue"}
+    if issue.get("parent"):
+        return {"proceed": False, "reason":
+                f"a sub-issue of #{issue['parent']}: its epic's coordinator builds it"}
+    failure = "factory-failure" in labels
+    if not failure and "ready-for-agent" not in labels:
+        return {"proceed": False, "reason": "not labelled `ready-for-agent`"}
+    if not failure and issue.get("author_association") not in OPERATOR_ASSOCIATIONS:
+        return {"proceed": False, "reason": "filed by someone without write access"}
+    if open_agent_prs:
+        return {"proceed": False, "reason": f"an agent PR is already open: {', '.join(open_agent_prs)}"}
+    tries = sum(1 for c in comments if marked(c, IMPLEMENT_MARK))
+    if tries >= IMPLEMENT_CAP:
+        return {"proceed": False, "handoff": True, "reason":
+                f"the cloud implementer has tried {tries} times; the cap is {IMPLEMENT_CAP}"}
+    return {"proceed": True, "reason": "", "attempt": tries + 1,
+            "branch": agent_branch(issue["number"], issue.get("title") or "")}
+
+
+def firmware_touched(paths: list[str]) -> list[str]:
+    """The paths among `paths` that only a firmware build can check."""
+    return [p for p in paths if any(p == f or p.startswith(f) for f in FIRMWARE_PATHS)]
 
 
 def retro_paths_ok(paths: list[str]) -> list[str]:
@@ -331,17 +402,25 @@ def tools_behind(pins: dict[str, str], latest: dict[str, tuple[str, str]], now: 
     return lines
 
 
+def should_dispatch_fix(run: dict) -> bool:
+    """A failure gets one fix run, unless the failed run was itself the
+    implementer: fixes never chain (software-factory skill, "Fix task")."""
+    return run.get("name") != "Claude Implement"
+
+
 def failure_body(run: dict, log_tail: str) -> str:
     return (f"{FAILURE_MARK}\n**{run['name']}** run [{run['id']}]({run['html_url']}) "
             f"failed ({run['event']} on `{run['head_branch']}`, {run['updated_at']}).\n\n"
             f"<details><summary>Log tail</summary>\n\n~~~~~~\n{log_tail.replace('~~~~~~', '~ ~ ~')}\n~~~~~~\n</details>\n\n"
-            "No fix was attempted: a fix changes the software factory, and the operator reviews those.")
+            "A fix run is dispatched for a new failure issue (never for a failed fix); its PR goes "
+            "through review to the operator, as every change to the software factory does.")
 
 
 # --- GitHub I/O ---------------------------------------------------------------
 
 def gh(*args: str, input: str | None = None) -> str:
-    r = subprocess.run(["gh", *args], input=input, capture_output=True, text=True)
+    r = subprocess.run(["gh", *args], input=input, capture_output=True, text=True,
+                       stdin=None if input is not None else subprocess.DEVNULL)
     if r.returncode != 0:
         sys.exit(f"gh {' '.join(args)} failed ({r.returncode}): {r.stderr.strip()}")
     return r.stdout
@@ -420,13 +499,22 @@ def cmd_triage_apply(a) -> int:
     except ValueError as e:
         print(f"::error::Triage produced no usable result: {e}")
         return 1
-    # The evidence first: a label with no comment explains nothing.
-    comment(a.repo, a.issue, f"{TRIAGE_MARK}\n**Triage:** `{out['label']}`\n\n{out['comment']}\n\n"
+    issue = gh_json("api", f"repos/{a.repo}/issues/{a.issue}")
+    writer = issue.get("author_association") in OPERATOR_ASSOCIATIONS
+    label, note = triage_verdict(out, writer, issue.get("body") or "")
+    tail = ("_Automated triage. Sent to the cloud implementer; the operator merges its PR._"
+            if label == "ready-for-agent" else
             "_Automated triage. The operator decides what gets built._")
-    gh("issue", "edit", str(a.issue), "--repo", a.repo, "--add-label", out["label"])
+    # The evidence first: a label with no comment explains nothing.
+    comment(a.repo, a.issue, f"{TRIAGE_MARK}\n**Triage:** `{label}`\n\n{out['comment']}\n\n"
+            + (f"{note}\n\n" if note else "") + tail)
+    gh("issue", "edit", str(a.issue), "--repo", a.repo, "--add-label", label)
     if a.action == "labeled":
         gh("issue", "edit", str(a.issue), "--repo", a.repo, "--remove-label", "triage")
-    print(f"#{a.issue}: {out['label']}")
+    if label == "ready-for-agent":
+        # A label set with the workflow token starts no workflow; a dispatch does.
+        gh("workflow", "run", "claude-implement.yml", "--repo", a.repo, "-f", f"issue={a.issue}")
+    print(f"#{a.issue}: {label}" + (f" ({note})" if note else ""))
     return 0
 
 
@@ -493,6 +581,11 @@ def cmd_file_failure(a) -> int:
         url = gh("issue", "create", "--repo", a.repo, "--label", FAILURE_LABEL,
                  "--title", "A software factory run failed", "--body-file", "-", input=body).strip()
         print(f"opened {url}")
+        if should_dispatch_fix(run):
+            number = url.rstrip("/").rsplit("/", 1)[-1]
+            gh("workflow", "run", "claude-implement.yml", "--repo", a.repo,
+               "-f", f"issue={number}", "-f", "workflows=true")
+            print(f"fix run dispatched for #{number}")
     return 0
 
 
@@ -515,6 +608,11 @@ def cmd_review_staleness(a) -> int:
             comment(a.repo, a.pr, body)
     for c in (mine if not note else mine[:-1]):
         gh("api", "-X", "DELETE", f"repos/{a.repo}/issues/comments/{c['id']}")
+    if note:
+        # The clean review no longer covers the head.
+        labels = gh_json("api", f"repos/{a.repo}/issues/{a.pr}/labels")
+        if any(l["name"] == "ready-to-merge" for l in labels):
+            gh("api", "-X", "DELETE", "--silent", f"repos/{a.repo}/issues/{a.pr}/labels/ready-to-merge")
     print(note or "the latest review is current (or predates commit tracking)")
     return 0
 
@@ -536,7 +634,12 @@ def cmd_review_next(a) -> int:
                 "decision, so no rework runs: labelled `ready-for-human`.")
         print(f"#{a.pr}: every finding needs a decision; ready-for-human")
     else:
-        print(f"#{a.pr}: nothing to rework")
+        if latest is not None and review_meta(latest)[1] == 0:
+            # Clean review: a marker for the operator, removed by the next push.
+            gh("issue", "edit", str(a.pr), "--repo", a.repo, "--add-label", "ready-to-merge")
+            print(f"#{a.pr}: review found nothing; ready-to-merge")
+        else:
+            print(f"#{a.pr}: nothing to rework")
     return 0
 
 
@@ -552,6 +655,62 @@ def cmd_rework_outcome(a) -> int:
         print(f"#{a.pr}: left {out['left']}; ready-for-human")
     else:
         print(f"#{a.pr}: nothing left (pushed: {out['pushed']})")
+    return 0
+
+
+def cmd_implement_gate(a) -> int:
+    issue = gh_json("api", f"repos/{a.repo}/issues/{a.issue}")
+    owner, name = a.repo.split("/")
+    q = ("query($o:String!,$n:String!,$i:Int!){repository(owner:$o,name:$n)"
+         "{issue(number:$i){parent{number}}}}")
+    parent = gh_json("api", "graphql", "-f", f"query={q}", "-f", f"o={owner}",
+                     "-f", f"n={name}", "-F", f"i={a.issue}")["data"]["repository"]["issue"]["parent"]
+    issue["parent"] = parent["number"] if parent else None
+    prs = gh_json("pr", "list", "--repo", a.repo, "--state", "open", "--search",
+                  f"head:agent/{a.issue}-", "--json", "number,headRefName")
+    mine = [f"#{p['number']}" for p in prs
+            if p["headRefName"] == f"agent/{a.issue}" or p["headRefName"].startswith(f"agent/{a.issue}-")]
+    d = decide_implement(issue, comments_of(a.repo, a.issue), mine)
+    if not d["proceed"]:
+        print(f"#{a.issue}: not built here: {d['reason']}")
+        if d.get("handoff"):
+            gh("issue", "edit", str(a.issue), "--repo", a.repo, "--remove-label", "ready-for-agent",
+               "--add-label", "ready-for-human")
+            comment(a.repo, a.issue, f"{REFUSED_MARK}\nNot built in the cloud: {d['reason']}. "
+                    "Labelled `ready-for-human`.")
+        output(proceed="false")
+        return 0
+    # The claim: the label swap is what stops a second run on the same ticket.
+    labels = {l["name"] for l in issue.get("labels", [])}
+    edit = ["issue", "edit", str(a.issue), "--repo", a.repo, "--add-label", "in-progress"]
+    if "ready-for-agent" in labels:
+        edit += ["--remove-label", "ready-for-agent"]
+    gh(*edit)
+    comment(a.repo, a.issue, f"{IMPLEMENT_MARK}\nCloud implementer, attempt {d['attempt']} of "
+            f"{IMPLEMENT_CAP}, on branch `{d['branch']}`. {os.environ.get('RUN_URL', '')}".rstrip())
+    output(proceed="true", branch=d["branch"], attempt=str(d["attempt"]))
+    return 0
+
+
+def cmd_implement_check(a) -> int:
+    """After the implementer: a PR must exist; firmware or no PR hands off."""
+    prs = gh_json("pr", "list", "--repo", a.repo, "--state", "open", "--head", a.branch,
+                  "--json", "number,files,url")
+    if not prs:
+        gh("issue", "edit", str(a.issue), "--repo", a.repo, "--remove-label", "in-progress",
+           "--add-label", "ready-for-human")
+        comment(a.repo, a.issue, f"{REFUSED_MARK}\nThe cloud implementer opened no pull request "
+                "(see its comment above, or the run). Labelled `ready-for-human`.")
+        print(f"::error::No PR from {a.branch}.")
+        return 1
+    pr = prs[0]
+    fw = firmware_touched([f["path"] for f in pr["files"]])
+    if fw:
+        gh("issue", "edit", str(pr["number"]), "--repo", a.repo, "--add-label", "ready-for-human")
+        comment(a.repo, pr["number"], f"{REFUSED_MARK}\nThis PR touches firmware the cloud cannot "
+                f"build or check ({', '.join(fw[:6])}). Labelled `ready-for-human`: build and "
+                "bench it on the operator's machine before merging.")
+    print(f"#{a.issue}: {pr['url']}" + (f" (firmware: {fw})" if fw else ""))
     return 0
 
 
@@ -619,6 +778,12 @@ def main(argv=None) -> int:
     s.add_argument("--require-findings", action="store_true",
                    help="count only review comments whose marker carries findings=<n>")
     s.set_defaults(fn=cmd_guard)
+
+    s = sub.add_parser("implement-gate"); s.add_argument("--issue", type=int, required=True)
+    s.set_defaults(fn=cmd_implement_gate)
+
+    s = sub.add_parser("implement-check"); s.add_argument("--issue", type=int, required=True)
+    s.add_argument("--branch", required=True); s.set_defaults(fn=cmd_implement_check)
 
     s = sub.add_parser("review-next"); s.add_argument("--pr", type=int, required=True)
     s.add_argument("--since", required=True, help="only reviews posted since this run started")

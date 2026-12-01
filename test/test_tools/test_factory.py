@@ -3,6 +3,7 @@
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -166,6 +167,78 @@ class AfterReview(unittest.TestCase):
                 f.check_rework_output(bad)
 
 
+class TriageToAgent(unittest.TestCase):
+    OUT = {"label": "ready-for-agent", "comment": "x", "touches_firmware": False, "needs_hardware": False}
+    BODY = "Goal\n\n- [ ] it works\n"
+
+    def test_granted_only_when_every_condition_holds(self):
+        self.assertEqual(f.triage_verdict(self.OUT, True, self.BODY), ("ready-for-agent", ""))
+
+    def test_each_missing_condition_downgrades_to_human(self):
+        cases = [
+            (self.OUT, False, self.BODY, "without write access"),
+            ({**self.OUT, "touches_firmware": True}, True, self.BODY, "firmware"),
+            ({**self.OUT, "needs_hardware": None}, True, self.BODY, "hardware"),
+            (self.OUT, True, "no criteria here", "acceptance criteria"),
+        ]
+        for out, writer, body, why in cases:
+            label, note = f.triage_verdict(out, writer, body)
+            self.assertEqual(label, "ready-for-human", why)
+            self.assertIn(why, note)
+
+    def test_the_flags_survive_the_output_check(self):
+        # Dry run on #528: the model said no firmware, no hardware, and the
+        # check dropped both, so the verdict became ready-for-human.
+        out = f.check_triage_output(json.dumps(self.OUT))
+        self.assertEqual(f.triage_verdict(out, True, self.BODY), ("ready-for-agent", ""))
+        out = f.check_triage_output(json.dumps({**self.OUT, "touches_firmware": "no"}))
+        self.assertEqual(f.triage_verdict(out, True, self.BODY)[0], "ready-for-human")
+
+    def test_other_labels_pass_through(self):
+        self.assertEqual(f.triage_verdict({**self.OUT, "label": "needs-info"}, False, ""), ("needs-info", ""))
+
+
+class Implement(unittest.TestCase):
+    def issue(self, labels=("ready-for-agent",), assoc="OWNER", parent=None, state="open"):
+        return {"number": 42, "title": "Add a thing: with (parens)!", "state": state,
+                "labels": [{"name": n} for n in labels], "author_association": assoc, "parent": parent}
+
+    def test_proceeds_and_names_the_branch(self):
+        d = f.decide_implement(self.issue(), [], [])
+        self.assertTrue(d["proceed"])
+        self.assertEqual(d["branch"], "agent/42-add-a-thing-with-parens")
+        self.assertEqual(d["attempt"], 1)
+
+    def test_refusals(self):
+        for issue, prs, why in (
+                (self.issue(parent=175), [], "sub-issue"),
+                (self.issue(labels=()), [], "ready-for-agent"),
+                (self.issue(assoc="NONE"), [], "write access"),
+                (self.issue(state="closed"), [], "open issue"),
+                (self.issue(), ["#9"], "already open")):
+            d = f.decide_implement(issue, [], prs)
+            self.assertFalse(d["proceed"], why)
+            self.assertIn(why, d["reason"])
+
+    def test_a_failure_issue_needs_no_label_or_writer(self):
+        self.assertTrue(f.decide_implement(self.issue(labels=("factory-failure",), assoc="NONE"), [], [])["proceed"])
+
+    def test_third_attempt_hands_off(self):
+        tries = [c("github-actions[bot]", f"{f.IMPLEMENT_MARK} n", "t") for _ in range(2)]
+        d = f.decide_implement(self.issue(), tries, [])
+        self.assertFalse(d["proceed"])
+        self.assertTrue(d["handoff"])
+
+    def test_firmware_paths(self):
+        self.assertEqual(f.firmware_touched(["src/a.cpp", "platformio.ini", "tools/x.py",
+                                             "test/test_native/t.cpp", "docs/a.md"]),
+                         ["src/a.cpp", "platformio.ini", "test/test_native/t.cpp"])
+
+    def test_fixes_never_chain(self):
+        self.assertTrue(f.should_dispatch_fix({"name": "Claude Review"}))
+        self.assertFalse(f.should_dispatch_fix({"name": "Claude Implement"}))
+
+
 class Triage(unittest.TestCase):
     def issue(self, user="someone", parent=None):
         return {"user": {"login": user}, "parent": parent}
@@ -174,7 +247,8 @@ class Triage(unittest.TestCase):
         self.assertTrue(f.decide_triage(self.issue(), OP, "opened", [])[0])
 
     def test_skips_operator_subissue_triaged_and_prs(self):
-        self.assertFalse(f.decide_triage(self.issue(OP), OP, "opened", [])[0])
+        self.assertTrue(f.decide_triage(self.issue(OP), OP, "opened", [])[0])  # operator's too now
+        self.assertFalse(f.decide_triage(self.issue("dependabot[bot]"), OP, "opened", [])[0])
         self.assertFalse(f.decide_triage(self.issue(parent=175), OP, "opened", [])[0])
         done = [c("github-actions[bot]", f"{f.TRIAGE_MARK} x", "t")]
         self.assertFalse(f.decide_triage(self.issue(), OP, "opened", done)[0])
@@ -189,7 +263,7 @@ class Triage(unittest.TestCase):
         self.assertEqual(ok["label"], "needs-info")
         self.assertEqual(f.check_triage_output('{"label": "wontfix", "comment": "cc @x"}')["comment"],
                          "cc @\u200bx")
-        for bad in ('{"label": "ready-for-agent", "comment": "x"}',
+        for bad in ('{"label": "maybe", "comment": "x"}',
                     '{"label": "needs-info", "comment": "  "}', "", "not json", "[1]",
                     '{"label": "needs-info", "comment": 5}',
                     json.dumps({"label": "needs-info", "comment": "x" * 2001}),
@@ -303,6 +377,23 @@ class DryRunCapture(unittest.TestCase):
                      ("gh", "pr", "create"),
                      ("git", "push", "origin", "HEAD")):
             self.assert_captured(*argv)
+
+    def test_a_capture_with_open_stdin_does_not_block(self):
+        # The dispatch (`gh workflow run`) hung the #528 dry run: the shim
+        # read an open stdin nobody wrote to.
+        import os, subprocess, tempfile
+        import factory_dryrun as d
+        out = Path(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
+            env = d.shim_env(out)
+        r, w = os.pipe()  # never written, never closed: an open stdin
+        try:
+            p = subprocess.run([str(out / "bin" / "gh"), "workflow", "run", "x.yml"],
+                               env=env, stdin=r, capture_output=True, timeout=10)
+        finally:
+            os.close(r); os.close(w)
+        self.assertEqual(p.returncode, 0)
+        self.assertIn("workflow run", (out / "posted.txt").read_text())
 
     def test_reads_pass(self):
         for argv in (("gh", "api", "repos/o/r/issues/1/comments"),

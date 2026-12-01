@@ -2,10 +2,13 @@ name: Claude Triage
 
 # Triage task (docs/factory.md, ADR 0071): one label and one evidence comment.
 #
-# Trigger: an issue opened by anyone but the operator that is not a sub-issue
-# of an epic, or the `triage` label on any issue. The label is one of
-# needs-info, ready-for-human, wontfix or duplicate, never ready-for-agent:
-# what gets built is the operator's decision.
+# Trigger: any new issue not opened by a bot and not a sub-issue of an epic
+# (the coordinator owns those), or the `triage` label on any issue. The label
+# is one of needs-info, ready-for-human, wontfix, duplicate or
+# ready-for-agent (ADR 0071, amended 2026-12-01). ready-for-agent dispatches
+# the cloud implementer, and tools/factory.py grants it only for a ticket
+# filed by someone with write access, with acceptance criteria, that needs
+# neither firmware nor hardware; anything else becomes ready-for-human.
 #
 # The issue's author usually has no write access, so the action runs with the
 # workflow token and `allowed_non_write_users`, as its docs allow for a job
@@ -33,7 +36,7 @@ permissions: {}
 jobs:
   triage:
     if: |
-      (github.event.action == 'opened' && github.event.issue.user.login != github.repository_owner)
+      (github.event.action == 'opened' && !endsWith(github.event.issue.user.login, '[bot]'))
       || (github.event.action == 'labeled' && github.event.label.name == 'triage')
     concurrency:
       group: claude-triage-${{ github.event.issue.number }}
@@ -43,6 +46,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # Write: dispatching the implementer for a ready-for-agent ticket.
+      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -84,8 +89,17 @@ jobs:
               with `gh issue list --search` and name the issue number.
             - `wontfix`: it asks for something docs/goal.md or an ADR in
               docs/adr/ rules out. Name the document.
-            - `ready-for-human`: it is clear and in scope; the operator
-              decides whether and when it is built.
+            - `ready-for-agent`: it is clear, in scope, small enough for one
+              PR, carries acceptance criteria, and can be built and checked
+              without firmware (src/, include/, lib/, platformio.ini, boards/,
+              partitions/, native tests) or hardware. Tooling, CI, docs and
+              web logic qualify. It goes straight to the cloud implementer.
+            - `ready-for-human`: it is clear and in scope but needs firmware,
+              hardware, a design decision, or is too large for one PR; the
+              operator decides whether and when it is built.
+
+            Also report whether building it would touch firmware and whether
+            it needs hardware. Say false only when you are sure.
 
             Check the report against the code and docs (GLOSSARY.md for the
             terms, AGENTS.md, docs/) and cite files or issues as evidence.
@@ -95,7 +109,7 @@ jobs:
             --allowedTools "Read(./**),Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*)"
             --strict-mcp-config
             --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
-            --json-schema '{"type":"object","properties":{"label":{"type":"string","enum":["needs-info","ready-for-human","wontfix","duplicate"]},"comment":{"type":"string"}},"required":["label","comment"]}'
+            --json-schema '{"type":"object","properties":{"label":{"type":"string","enum":["needs-info","ready-for-human","wontfix","duplicate","ready-for-agent"]},"comment":{"type":"string"},"touches_firmware":{"type":"boolean"},"needs_hardware":{"type":"boolean"}},"required":["label","comment","touches_firmware","needs_hardware"]}'
 
       # Also the guard: no usable result fails the run.
       - name: Apply the label and comment

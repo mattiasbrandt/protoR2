@@ -75,3 +75,28 @@ finding that was wrong and would have broken working code. The `[decide]` tag,
 "only report a finding you checked", and rework's own "left as wrong" are the
 brakes for that.
 
+## Amendment, 2026-12-01 (later): work starts without the operator typing
+
+The operator asked for the whole software factory to run itself, with the
+operator re-entering only where a decision is theirs. Three choices above
+are reversed for work that needs neither firmware nor hardware:
+
+- **Triage labels `ready-for-agent`**, and runs on every new issue, the
+  operator's included. `tools/factory.py` grants it only when someone with
+  write access filed the ticket, it carries acceptance criteria, and the
+  model reports it needs neither firmware nor hardware; otherwise
+  `ready-for-human`. A stranger's issue never starts a run that pushes code.
+- **An implementer runs on Actions** (`claude-implement.yml`) for those
+  tickets. The rejection above was about PlatformIO and the board, and it
+  still holds: such tickets stay with `coordinate-epic` on the operator's
+  machine, and a cloud PR that touches firmware anyway is labelled
+  `ready-for-human`. Sub-issues of an epic are never built in the cloud.
+- **A failed run gets one fix attempt** (the skill's Fix task). The fix is
+  a PR through the same review to the operator; a failed fix triggers none.
+
+Also: a review that finds nothing labels the PR `ready-to-merge` (cleared by
+the next push), and Dependabot's patch and minor bumps auto-merge once the
+required checks pass. Unchanged: the operator merges every other PR, and no
+run merges one. Auto-merge needs `verification` to be a required check on
+`main`, which only the operator can set; until then it stays off and says so.
+

@@ -923,8 +923,9 @@ or change anything under `.github/` or `tools/factory*.py`.
 |---|---|---|
 | `claude-review` | operator, any agent | Run a fresh review; so does a comment `@claude review` |
 | `claude-rework` | automatically after a review with `[fix]` findings; operator (or a writer's `@claude rework` comment) to start one by hand | Fix the latest review's `[fix]` findings, minus those struck with `skip 2, 3`; capped at two runs |
-| `ready-for-agent` | the coordinator only, on an epic the operator approved | Dispatch this sub-issue |
-| `in-progress` | the coordinator, at dispatch | A worker holds this sub-issue |
+| `ready-for-agent` | triage (filed with write access, acceptance criteria, no firmware or hardware), the operator, or the coordinator on an approved epic | Build it: the cloud implementer for a standalone ticket, the coordinator for an epic's sub-issue |
+| `in-progress` | the cloud implementer or the coordinator, at the start | A run or worker holds this ticket |
+| `ready-to-merge` | the review, when it found nothing | The operator can merge; the next push removes it |
 | `triage` | operator | Run triage on this issue |
 | `ready-for-human` | triage; the review when every finding is `[decide]`; rework when it left a finding or hit its cap | Waits for the operator's decision |
 | `factory-failure` | the failure-filing workflow | A factory run failed; fixes are PRs the operator reviews |

@@ -104,3 +104,7 @@ labels:
   - name: factory-failure
     color: b60205
     description: A software factory run failed
+
+  - name: ready-to-merge
+    color: 0e8a16
+    description: The latest Claude review found nothing; removed by the next push
