@@ -89,7 +89,9 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -579,7 +581,7 @@ def replay_push(sha: str, repo: str | None, explain_to: str | None) -> int:
         sys.exit(f"cannot read {sha} in {repo}")
     sha = commit["sha"]
     before = (commit.get("parents") or [{}])[0].get("sha", "")
-    tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*", f"{sha}^"],
+    tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*", sha],
                          capture_output=True, text=True).stdout.strip()
     if not tag:
         sys.exit("no release tag before that commit in the local clone (git fetch --tags)")
@@ -587,20 +589,26 @@ def replay_push(sha: str, repo: str | None, explain_to: str | None) -> int:
     if not compare:
         sys.exit(f"cannot compare {tag}...{sha}")
     files = [x for f in compare.get("files", []) for x in (f["filename"], f.get("previous_filename")) if x]
+    if len(files) >= 300:
+        print("warning: compare lists 300+ files and GitHub does not paginate it; "
+              "the replay may miss files", file=sys.stderr)
     print(f"push {sha[:8]}, before {before[:8]}, {len(files)} files since {tag}", file=sys.stderr)
-    out = explain_to or tempfile.mkstemp(suffix=".md")[1]
+    if explain_to:
+        out = explain_to
+    else:
+        fd, out = tempfile.mkstemp(suffix=".md")
+        os.close(fd)
     argv = ["--repo", repo, "--base-ref", tag, "--push-sha", sha, "--push-before", before,
             "--explain", out]
     old_stdin = sys.stdin
     try:
-        import io
         sys.stdin = io.StringIO("\n".join(files) + "\n")
-        main(argv)
+        rc = main(argv)
     finally:
         sys.stdin = old_stdin
     if not explain_to:
-        print(open(out, encoding="utf-8").read(), file=sys.stderr)
-    return 0
+        print(Path(out).read_text(encoding="utf-8"), file=sys.stderr)
+    return rc
 
 
 if __name__ == "__main__":
