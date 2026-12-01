@@ -341,6 +341,24 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class DryRunCommand(unittest.TestCase):
+    """The claude command a dry run builds (never run here)."""
+
+    def test_default_setting_sources_exclude_user_scope(self):
+        import factory_dryrun as d
+        cmd = d.build_claude_cmd("p", [], ["--strict-mcp-config"])
+        i = cmd.index("--setting-sources")
+        self.assertEqual(cmd[i + 1], "project,local")
+        self.assertEqual(cmd.count("--setting-sources"), 1)
+
+    def test_workflow_setting_sources_win(self):
+        import factory_dryrun as d
+        for args in (["--setting-sources", "project"], ["--setting-sources=project"]):
+            cmd = d.build_claude_cmd("p", [], args)
+            self.assertNotIn("project,local", cmd)
+            self.assertEqual(sum(x.startswith("--setting-sources") for x in cmd), 1)
+
+
 class DryRunCapture(unittest.TestCase):
     """tools/factory_dryrun.py's shims: no write may reach GitHub."""
 

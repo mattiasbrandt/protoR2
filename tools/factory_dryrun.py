@@ -19,6 +19,11 @@ other gh call, and every git push, is written to <out>/posted.txt and answered
 with a fake success; a push is never run. The `claude` clone's origin is also a
 local bare repository, as a second wall.
 
+The local `claude` starts with `--setting-sources project,local`, so the
+operator's user-scope settings and user CLAUDE.md (~/.claude) are not loaded:
+CI never sees them, and a dry run must match the run it predicts. A workflow's
+own `--setting-sources` in claude_args overrides this.
+
 `${{ }}` expressions in the prompt are filled from the PR or issue and from
 --set; one left unfilled stops the run, so the dry run cannot drift from CI.
 """
@@ -163,6 +168,14 @@ def parse_args_line(claude_args: str) -> list[str]:
     return shlex.split(claude_args.replace("\n", " "))
 
 
+def build_claude_cmd(prompt: str, model: list[str], args: list[str]) -> list[str]:
+    """The local claude command line. A workflow's own --setting-sources wins."""
+    own = any(x == "--setting-sources" or x.startswith("--setting-sources=") for x in args)
+    sources = [] if own else ["--setting-sources", "project,local"]
+    return ["claude", "-p", prompt, *model, *sources, *args,
+            "--output-format", "stream-json", "--verbose", "--no-session-persistence"]
+
+
 def cmd_claude(a) -> int:
     out = Path(a.out or tempfile.mkdtemp(prefix="factory-dryrun-"))
     env = shim_env(out)
@@ -189,10 +202,10 @@ def cmd_claude(a) -> int:
     if local != CI_CLI_VERSION:
         print(f"warning: local claude {local}, CI installs {CI_CLI_VERSION}", file=sys.stderr)
     model = ["--model", a.model] if a.model else []
-    cmd = ["claude", "-p", prompt, *model, *args,
-           "--output-format", "stream-json", "--verbose", "--no-session-persistence"]
+    cmd = build_claude_cmd(prompt, model, args)
     # The workflow's claude_args carry --strict-mcp-config and the permission
-    # mode; the action's settings sources are user, project and local.
+    # mode. Settings sources are limited to project and local: CI has no
+    # user-scope ~/.claude, so loading it would make the dry run differ.
     print(f"dry run in {clone}\noutput in {out}", flush=True)
     with open(out / "stream.jsonl", "w") as log:
         rc = subprocess.run(cmd, cwd=clone, env=env, stdout=log).returncode
