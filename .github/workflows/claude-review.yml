@@ -5,7 +5,10 @@ name: Claude Review
 # required check, and the human review is still the merge decision.
 #
 # Trigger: the PR opens or leaves draft. After that, only on demand: add the
-# `claude-review` label, or comment `@claude review` on the PR. One run per PR
+# `claude-review` label, or write `@claude review` anywhere in a PR comment
+# (anyone with write access; expressions cannot trim, so a leading space
+# once made "starts with" miss a request). claude[bot]'s own request
+# (rework, retro) must be the whole comment, so a quote cannot start a run. One run per PR
 # at a time (concurrency group); a newer request cancels an older one.
 #
 # Paid by the operator's Claude Max plan through CLAUDE_CODE_OAUTH_TOKEN
@@ -48,7 +51,7 @@ jobs:
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
         && ((github.event.comment.user.login != 'claude[bot]'
-             && startsWith(github.event.comment.body, '@claude review')
+             && contains(github.event.comment.body, '@claude review')
              && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
           || (github.event.comment.user.login == 'claude[bot]'
              && github.event.comment.body == '@claude review')))
