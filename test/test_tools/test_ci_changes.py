@@ -146,6 +146,49 @@ class NodePackages(unittest.TestCase):
         self.assertIn("boards", classes("package-lock.json"))
 
 
+class MergeCoverage(unittest.TestCase):
+    """merge_coverage against GitHub's recorded answers for three real merges."""
+    import json as _json
+    FX = _json.loads((Path(__file__).resolve().parent / "fixtures/ci_changes_merges.json").read_text())
+    REPO = "mattiasbrandt/protoR2"
+
+    def api(self, drop=()):
+        responses = self.FX["responses"]
+        def answer(path, raw=False):
+            if any(d in path for d in drop) or path not in responses:
+                return None
+            return self._json.dumps(responses[path])
+        return answer
+
+    def cover(self, merge, **kw):
+        m = self.FX["merges"][merge]
+        return ci_changes.merge_coverage(self.REPO, m["sha"], m["before"], self.api(**kw))
+
+    def test_an_up_to_date_pr_holds_every_class_it_passed(self):
+        for merge, pr in (("f8a0490d", "#524"), ("bd22be30", "#521")):
+            classes_, by = self.cover(merge)
+            self.assertEqual(classes_, set(ci_changes.CLASSES), merge)
+            self.assertTrue(by.startswith(f"{pr}'s run"), by)
+
+    def test_a_pr_behind_main_holds_nothing(self):
+        # #525's head did not contain main's tip when it merged.
+        self.assertIsNone(self.cover("fde81950"))
+
+    def test_any_failed_lookup_holds_nothing(self):
+        for drop in ("/pulls", "/git/commits/", "/runs?", "/compare/", "/jobs"):
+            self.assertIsNone(self.cover("f8a0490d", drop=(drop,)), drop)
+        m = self.FX["merges"]["f8a0490d"]
+        self.assertIsNone(ci_changes.merge_coverage(self.REPO, m["sha"], "0" * 40, self.api()))
+
+    def test_run_classes_needs_both_boards(self):
+        jobs = {"jobs": [{"name": "artoo", "conclusion": "success"},
+                         {"name": "firebeetle2", "conclusion": "failure"},
+                         {"name": "checks", "conclusion": "success",
+                          "steps": [{"name": "🧪 Native tests", "conclusion": "success"},
+                                    {"name": "🌐 Web logic tests", "conclusion": "skipped"}]}]}
+        self.assertEqual(ci_changes.run_classes(jobs), {"native"})
+
+
 class Switches(unittest.TestCase):
     def run_main(self, paths, *argv):
         import io, contextlib, tempfile

@@ -4,6 +4,10 @@ name: Claude Review
 # comment per pull request into main. It never blocks a merge; it is not a
 # required check, and the human review is still the merge decision.
 #
+# What follows is automatic: a review with `[fix]` findings dispatches
+# claude-rework.yml; one whose findings all need a decision labels the PR
+# `ready-for-human` (tools/factory.py review-next).
+#
 # Trigger: the PR opens or leaves draft. After that, only on demand: add the
 # `claude-review` label, or write `@claude review` anywhere in a PR comment
 # (anyone with write access; expressions cannot trim, so a leading space
@@ -66,9 +70,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      issues: read
+      # Write: the ready-for-human label when every finding needs a decision.
+      issues: write
       id-token: write
-      actions: read
+      # Write: dispatching the rework that follows a review with findings.
+      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -126,14 +132,22 @@ jobs:
 
             Read the diff with `gh pr diff`. Rank findings most severe first
             and number them 1, 2, 3 in one list, each with file:line, the
-            defect, and the fix: the operator strikes findings by number
-            (`skip 2, 3`) before a rework run. Say plainly when you found
-            nothing. This is advisory: you do not approve, request changes,
-            push, or edit files.
+            defect, and the fix. Start each with a tag:
+            - `[fix]`: the fix is clear and needs no decision; a rework run
+              will make it automatically.
+            - `[decide]`: it needs the operator: a behaviour, architecture,
+              contract or safety-invariant call, or you are not sure the
+              finding is right. Rework leaves these, and the PR is labelled
+              `ready-for-human`.
+            Only report a finding you checked against the code; a wrong
+            `[fix]` gets made. Say plainly when you found nothing. This is
+            advisory: you do not approve, request changes, push, or edit
+            files.
 
             The comment's first line is exactly
-            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N -->`
-            with N the number of numbered findings, 0 when there are none.
+            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N fix=M -->`
+            with N the number of numbered findings (0 when there are none)
+            and M how many of them are tagged `[fix]`.
             The rework task reads both values, and the run fails without
             them. The comment's text never starts with `@claude`.
 
@@ -170,6 +184,12 @@ jobs:
             --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
           # The review is current again: clear the "commits since" note.
           python3 "$RUNNER_TEMP/factory.py" review-staleness --pr "$PR"
+          # What follows: rework for `[fix]` findings, ready-for-human when
+          # every finding needs a decision, nothing when none were found.
+          # Only when the action ran (it skips on a PR editing this file).
+          if [ -n "$CONCLUSION" ]; then
+            python3 "$RUNNER_TEMP/factory.py" review-next --pr "$PR" --since "$SINCE"
+          fi
 
   # A push after a review starts no review (that would spend the operator's
   # plan on every push). It keeps one note on the PR instead, saying how many

@@ -1,9 +1,11 @@
 name: Factory Failure
 
-# Failure filing (docs/factory.md, ADR 0071): a failed factory run is filed as
-# a comment on the one open `factory-failure` issue, or opens it. No fix is
-# attempted: a fix changes the factory, and the operator reviews those. No
-# Claude here; tools/factory.py does it with the workflow token.
+# Failure filing (docs/factory.md, ADR 0071 as amended 2026-12-01): a failed
+# software factory run is filed as a comment on the one open
+# `factory-failure` issue, or opens it. A new issue dispatches one fix run of
+# the cloud implementer; a failed implementer run never does, so fixes never
+# chain. The fix is a PR that goes through review to the operator. No Claude
+# here; tools/factory.py does it with the workflow token.
 #
 # workflow_run always uses this file as it is on main.
 # Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
@@ -11,7 +13,7 @@ name: Factory Failure
 on:
   # Runs no code from the failed run: it reads its log and files an issue.
   workflow_run:  # zizmor: ignore[dangerous-triggers]
-    workflows: [Claude Review, Claude Rework, Claude Retro, Claude Triage]
+    workflows: [Claude Review, Claude Rework, Claude Retro, Claude Triage, Claude Implement, Dependabot Auto-merge]
     types: [completed]
 
 # Nothing by default; each job asks for what it uses.
@@ -28,7 +30,8 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: read
+      # Write: dispatching the fix run for a new failure issue.
+      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

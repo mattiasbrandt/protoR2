@@ -19,9 +19,8 @@ operator's machine, with `coordinate-epic` as their orchestrator.**
 
 - Review, rework, retro, triage and failure filing are Actions workflows using
   `anthropics/claude-code-action` with `CLAUDE_CODE_OAUTH_TOKEN`. No API key.
-- Review is advisory, never a required check. Rework starts only on the
-  operator's `claude-rework` label, never loops on its own, and stops at two
-  runs per PR.
+- Review is advisory, never a required check. Rework stops at two runs per
+  PR. (Amended 2026-12-01: rework now starts automatically; see below.)
 - Rework never pushes to `epic/*`. An epic's integration branch advances
   locally under the coordinator, and pushing it is the operator's call
   (AGENTS.md "Push and remote policy").
@@ -48,5 +47,56 @@ operator's machine, with `coordinate-epic` as their orchestrator.**
   slice, but it reverses CONTRIBUTING's "no per-ticket PRs" and pushes the epic
   branch after every merge.
 - **Review labels rework itself.** That removes the operator between finding
-  and fix while the review has not yet earned that trust.
+  and fix while the review has not yet earned that trust. (Reversed
+  2026-12-01, below.)
 - **An API key.** The operator pays through the Max plan.
+
+## Amendment, 2026-12-01: the review-rework loop runs itself
+
+The operator found the label-only rework went unused: on #527 two reviews'
+findings sat unfixed because a comment, not the label, was tried. Automation
+the operator must remember to start is not used as designed, so the loop now
+runs itself, and the brake moves from starting each run to deciding what is
+left.
+
+- The review tags each finding `[fix]` (clear, no decision) or `[decide]`
+  (behaviour, architecture, contract or safety, or the review is unsure), and
+  its marker records how many are `[fix]`.
+- A review with `[fix]` findings dispatches rework. One whose findings are all
+  `[decide]` labels the PR `ready-for-human` without a rework run.
+- Rework fixes only `[fix]` findings, honours `skip N`, and leaves `[decide]`
+  findings, findings it judges wrong, and fixes needing a decision. Anything
+  left labels the PR `ready-for-human`, and so does the two-run cap.
+- The label and a writer's `@claude rework` comment still start a run.
+- Unchanged: never on `epic/*` or a fork; the operator merges every PR.
+
+The evidence against it is recorded too: on #527 one review numbered a
+finding that was wrong and would have broken working code. The `[decide]` tag,
+"only report a finding you checked", and rework's own "left as wrong" are the
+brakes for that.
+
+## Amendment, 2026-12-01 (later): work starts without the operator typing
+
+The operator asked for the whole software factory to run itself, with the
+operator re-entering only where a decision is theirs. Three choices above
+are reversed for work that needs neither firmware nor hardware:
+
+- **Triage labels `ready-for-agent`**, and runs on every new issue, the
+  operator's included. `tools/factory.py` grants it only when someone with
+  write access filed the ticket, it carries acceptance criteria, and the
+  model reports it needs neither firmware nor hardware; otherwise
+  `ready-for-human`. A stranger's issue never starts a run that pushes code.
+- **An implementer runs on Actions** (`claude-implement.yml`) for those
+  tickets. The rejection above was about PlatformIO and the board, and it
+  still holds: such tickets stay with `coordinate-epic` on the operator's
+  machine, and a cloud PR that touches firmware anyway is labelled
+  `ready-for-human`. Sub-issues of an epic are never built in the cloud.
+- **A failed run gets one fix attempt** (the skill's Fix task). The fix is
+  a PR through the same review to the operator; a failed fix triggers none.
+
+Also: a review that finds nothing labels the PR `ready-to-merge` (cleared by
+the next push), and Dependabot's patch and minor bumps auto-merge once the
+required checks pass. Unchanged: the operator merges every other PR, and no
+run merges one. Auto-merge needs `verification` to be a required check on
+`main`, which only the operator can set; until then it stays off and says so.
+

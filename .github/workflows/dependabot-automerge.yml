@@ -1,0 +1,65 @@
+name: Dependabot Auto-merge
+
+# Dependabot's patch and minor bumps merge themselves once their required
+# checks pass (GitHub's own auto-merge, squash as protect-main allows); a
+# major bump is labelled ready-for-human (docs/factory.md, ADR 0071 as amended
+# 2026-12-01).
+#
+# Auto-merge waits only for the checks the branch REQUIRES. Until
+# `verification` is a required check on protect-main, this workflow enables
+# nothing and says so on the PR: merging a bump before Verification finished
+# is worse than merging it by hand.
+#
+# Dependabot PRs get a write token when the workflow asks for one; nothing
+# from the PR's code runs here.
+# Every `uses:` is pinned to a full commit SHA with its `# vX.Y.Z` (#473).
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize]
+
+# Nothing by default; each job asks for what it uses.
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read the update
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+
+      - name: Merge patch and minor bumps once Verification passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          REPO: ${{ github.repository }}
+          UPDATE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          required=$(gh api "repos/$REPO/rules/branches/main" \
+            --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("verification") != null')
+          if [ "$required" != true ]; then
+            # shellcheck disable=SC2016  # Markdown backticks, not a substitution
+            note='Auto-merge is off: `verification` is not a required check on `main` yet (Settings > Rules > protect-main > Require status checks). Merge by hand once Verification passes.'
+            gh pr view "$PR_URL" --json comments --jq '.comments[].body' | grep -qF 'Auto-merge is off' ||
+              gh pr comment "$PR_URL" --body "$note"
+            echo "$note"
+            exit 0
+          fi
+          case "$UPDATE" in
+            version-update:semver-patch|version-update:semver-minor)
+              gh pr merge "$PR_URL" --auto --squash
+              echo "auto-merge enabled ($UPDATE)"
+              ;;
+            *)
+              gh pr edit "$PR_URL" --add-label ready-for-human
+              echo "not auto-merged: $UPDATE"
+              ;;
+          esac

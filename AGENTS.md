@@ -819,7 +819,7 @@ The gate binds on **what receives the push**, not on the act of pushing.
 | Push to any shared integration branch (`phase/*` is retired history) | Explicit operator approval |
 | Open **or** merge a PR | Explicit operator approval |
 | Push a tag yourself | Explicit operator approval |
-| A software factory run pushing to a PR branch (rework) or opening its one retro PR | Approved by the operator's `claude-rework` label or the weekly schedule; see "Software factory" |
+| A software factory run pushing to a PR branch (rework) or opening its one retro PR | Approved standing (ADR 0071, amended 2026-12-01): rework follows a review's `[fix]` findings, retro its weekly schedule; see "Software factory" |
 | Push substantive firmware work to `main` outside a PR | Never — it goes through a Mattias-approved PR |
 | Self-merge any PR | Never, unconditionally |
 
@@ -922,11 +922,12 @@ or change anything under `.github/` or `tools/factory*.py`.
 | Label | Applied by | Means |
 |---|---|---|
 | `claude-review` | operator, any agent | Run a fresh review; so does a comment `@claude review` |
-| `claude-rework` | operator only | Fix the latest review's findings, minus those struck with a `skip 2, 3` comment; capped at two runs |
-| `ready-for-agent` | the coordinator only, on an epic the operator approved | Dispatch this sub-issue |
-| `in-progress` | the coordinator, at dispatch | A worker holds this sub-issue |
+| `claude-rework` | automatically after a review with `[fix]` findings; operator (or a writer's `@claude rework` comment) to start one by hand | Fix the latest review's `[fix]` findings, minus those struck with `skip 2, 3`; capped at two runs |
+| `ready-for-agent` | triage (filed with write access, acceptance criteria, no firmware or hardware), the operator, or the coordinator on an approved epic | Build it: the cloud implementer for a standalone ticket, the coordinator for an epic's sub-issue |
+| `in-progress` | the cloud implementer or the coordinator, at the start | A run or worker holds this ticket |
+| `ready-to-merge` | the review, when it found nothing | The operator can merge; the next push removes it |
 | `triage` | operator | Run triage on this issue |
-| `ready-for-human` | triage, or rework at its cap | Waits for the operator |
+| `ready-for-human` | triage; the review when every finding is `[decide]`; rework when it left a finding or hit its cap | Waits for the operator's decision |
 | `factory-failure` | the failure-filing workflow | A factory run failed; fixes are PRs the operator reviews |
 
 A Claude review comment is advisory: weigh its findings like any reviewer's.

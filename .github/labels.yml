@@ -95,7 +95,7 @@ labels:
 
   - name: claude-rework
     color: fbca04
-    description: Ask Claude to fix the latest review's findings (operator only)
+    description: Claude fixes the latest review's [fix] findings (set automatically, or by hand)
 
   - name: in-progress
     color: 0e8a16
@@ -104,3 +104,7 @@ labels:
   - name: factory-failure
     color: b60205
     description: A software factory run failed
+
+  - name: ready-to-merge
+    color: 0e8a16
+    description: The latest Claude review found nothing; removed by the next push

@@ -1,0 +1,643 @@
+{
+ "merges": {
+  "f8a0490d": {
+   "sha": "f8a0490d8d6003855811aee35070c4f038503e4e",
+   "before": "b82c669154b7a39fbd3e9e13365ced5e23759d69"
+  },
+  "bd22be30": {
+   "sha": "bd22be30ad281b84593fe2e94ae737a6af7f6aac",
+   "before": "c28c8cae31fa9feef274613c8ec33beab793c000"
+  },
+  "fde81950": {
+   "sha": "fde81950f1d7ec3d87700c88dda930d4d3da5be3",
+   "before": "f646aaf676127c237b1050561209fdc26345b1e3"
+  }
+ },
+ "responses": {
+  "repos/mattiasbrandt/protoR2/git/commits/f8a0490d8d6003855811aee35070c4f038503e4e": {
+   "tree": {
+    "sha": "2d221278818173452b245766c4b1a7cb8873acab"
+   }
+  },
+  "repos/mattiasbrandt/protoR2/commits/f8a0490d8d6003855811aee35070c4f038503e4e/pulls": [
+   {
+    "number": 524,
+    "merged_at": "2026-12-01T00:06:51Z",
+    "head": {
+     "sha": "4432ce16fb468c6fe96c7c9be9ba5bd9f5aef402"
+    }
+   }
+  ],
+  "repos/mattiasbrandt/protoR2/git/commits/4432ce16fb468c6fe96c7c9be9ba5bd9f5aef402": {
+   "tree": {
+    "sha": "2d221278818173452b245766c4b1a7cb8873acab"
+   }
+  },
+  "repos/mattiasbrandt/protoR2/actions/workflows/verification.yml/runs?head_sha=4432ce16fb468c6fe96c7c9be9ba5bd9f5aef402&event=pull_request&status=success&per_page=1": {
+   "workflow_runs": [
+    {
+     "id": 46539468484
+    }
+   ]
+  },
+  "repos/mattiasbrandt/protoR2/compare/b82c669154b7a39fbd3e9e13365ced5e23759d69...4432ce16fb468c6fe96c7c9be9ba5bd9f5aef402": {
+   "status": "ahead"
+  },
+  "repos/mattiasbrandt/protoR2/actions/runs/46539468484/jobs?per_page=100": {
+   "jobs": [
+    {
+     "name": "changes",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout the classifier",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\udded Decide which jobs run",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Say what will run",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Post what will run",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout the classifier",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "artoo",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Profiler build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Build and size budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udce4 Upload build logs",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "checks",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd27 Install cppcheck",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddea Native tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd0d Static analysis",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udccb Action registry drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\udde9 Component registry drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udccc Pin drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfa8 Surface Anatomy",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udde3\ufe0f Vocabulary drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcd6 Glossary name",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd16 Board label drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfa8 Color drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddbe Servo motion drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\ude9e Protocol mirror",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udf10 Web logic tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Tooling tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddee Board jobs cover the budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf9 actionlint",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udee1\ufe0f zizmor",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udea6 Fail if any check failed",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "firebeetle2",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Build and size budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udce4 Upload build logs",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verification",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcca Write run summary",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Post PR comment",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udea6 Gate - fail if any job did not succeed",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ]
+  },
+  "repos/mattiasbrandt/protoR2/git/commits/bd22be30ad281b84593fe2e94ae737a6af7f6aac": {
+   "tree": {
+    "sha": "557fb242c84e7fe82c8ae2e52f59eed6608944d1"
+   }
+  },
+  "repos/mattiasbrandt/protoR2/commits/bd22be30ad281b84593fe2e94ae737a6af7f6aac/pulls": [
+   {
+    "number": 521,
+    "merged_at": "2026-11-30T22:57:42Z",
+    "head": {
+     "sha": "0e4e4770a8e2f564290ff420e18f0fc167fc5143"
+    }
+   }
+  ],
+  "repos/mattiasbrandt/protoR2/git/commits/0e4e4770a8e2f564290ff420e18f0fc167fc5143": {
+   "tree": {
+    "sha": "557fb242c84e7fe82c8ae2e52f59eed6608944d1"
+   }
+  },
+  "repos/mattiasbrandt/protoR2/actions/workflows/verification.yml/runs?head_sha=0e4e4770a8e2f564290ff420e18f0fc167fc5143&event=pull_request&status=success&per_page=1": {
+   "workflow_runs": [
+    {
+     "id": 46529470932
+    }
+   ]
+  },
+  "repos/mattiasbrandt/protoR2/compare/c28c8cae31fa9feef274613c8ec33beab793c000...0e4e4770a8e2f564290ff420e18f0fc167fc5143": {
+   "status": "ahead"
+  },
+  "repos/mattiasbrandt/protoR2/actions/runs/46529470932/jobs?per_page=100": {
+   "jobs": [
+    {
+     "name": "changes",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout the classifier",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\udded Decide which jobs run",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Say what will run",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Post what will run",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout the classifier",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "artoo",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Profiler build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Build and size budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udce4 Upload build logs",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "firebeetle2",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfd7\ufe0f Build and size budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udce4 Upload build logs",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "checks",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd27 Install cppcheck",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd11 Provision CI placeholder secrets.h",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddea Native tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd0d Static analysis",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udccb Action registry drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\udde9 Component registry drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udccc Pin drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfa8 Surface Anatomy",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udde3\ufe0f Vocabulary drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcd6 Glossary name",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udd16 Board label drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udfa8 Color drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddbe Servo motion drift",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\ude9e Protocol mirror",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83c\udf10 Web logic tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf0 Tooling tests",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddee Board jobs cover the budgets",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddf9 actionlint",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udee1\ufe0f zizmor",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83e\uddfe Record results",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udea6 Fail if any check failed",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \ud83e\uddf0 Set up the build",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post \u2b07\ufe0f Checkout",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verification",
+     "conclusion": "success",
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcca Write run summary",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udcac Post PR comment",
+       "conclusion": "success"
+      },
+      {
+       "name": "\ud83d\udea6 Gate - fail if any job did not succeed",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ]
+  },
+  "repos/mattiasbrandt/protoR2/git/commits/fde81950f1d7ec3d87700c88dda930d4d3da5be3": {
+   "tree": {
+    "sha": "864dd255695297d5a4607815ad326b0458ee265d"
+   }
+  },
+  "repos/mattiasbrandt/protoR2/commits/fde81950f1d7ec3d87700c88dda930d4d3da5be3/pulls": [
+   {
+    "number": 525,
+    "merged_at": "2026-12-01T00:11:14Z",
+    "head": {
+     "sha": "13163f226e597edb83208646548dec38f6ac1613"
+    }
+   }
+  ],
+  "repos/mattiasbrandt/protoR2/git/commits/13163f226e597edb83208646548dec38f6ac1613": {
+   "tree": {
+    "sha": "0c74fcf255733e32eb037beae23e9ba393efbe63"
+   }
+  }
+ }
+}

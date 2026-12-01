@@ -1,18 +1,25 @@
 name: Claude Rework
 
-# Rework task (docs/factory.md, ADR 0071): fixes the findings of the latest
-# Claude review on a PR into main, pushes, and asks for a fresh review.
+# Rework task (docs/factory.md, ADR 0071 as amended 2026-12-01): fixes the
+# `[fix]` findings of the latest Claude review on a PR into main, pushes, and
+# asks for a fresh review. The loop runs itself: a review that numbers
+# findings dispatches this workflow, rework asks for a new review, and it ends
+# when a review finds nothing or at the two-run cap. Anything left for a
+# person (a `[decide]` finding, one rework judged wrong, the cap) labels the PR
+# `ready-for-human`.
 #
-# Trigger: the operator adds the `claude-rework` label. Nothing else starts
-# it, and it never starts itself. tools/factory.py refuses, with a comment,
-# an `epic/*` or fork branch, a PR with no Claude review, and a third run on
-# one PR. Removing the label is the claim on the work.
+# Triggers, all through the same gate (tools/factory.py rework-gate), which
+# refuses with a comment an `epic/*` or fork branch, a PR with no Claude
+# review, no review since the last run, a review that found nothing, and a
+# third run:
+#   - workflow_dispatch with `pr`: sent by the review workflow;
+#   - the `claude-rework` label, removed when the run starts;
+#   - a comment containing `@claude rework` from someone with write access.
+# Findings struck in a comment after the review (`skip 2, 3`) are left alone.
 #
-# Findings the operator struck in a PR comment after the review (`skip 2, 3`)
-# are left alone. Verification CI on the push is the automated check: the push
-# is made with the Claude app token, so it starts workflows.
+# Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN). The push
+# uses the Claude app token, so Verification runs on it.
 #
-# Paid by the operator's Claude Max plan (CLAUDE_CODE_OAUTH_TOKEN).
 # The repo's own .claude/settings.json and .mcp.json are for the operator's
 # desk (a browser, local servers). Every Claude step here drops them:
 # --strict-mcp-config starts no MCP server, and --disallowedTools denies what
@@ -27,17 +34,33 @@ on:
     branches:
       - main
     types: [labeled]
+  # Only a writer's comment passes the job `if`, and the action checks write
+  # access again; it runs main's copy of this file.
+  issue_comment:  # zizmor: ignore[dangerous-triggers]
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
 
 # Nothing by default; each job asks for what it uses.
 permissions: {}
 
 jobs:
   rework:
-    if: github.event.label.name == 'claude-rework'
+    if: |
+      (github.event_name == 'pull_request' && github.event.label.name == 'claude-rework')
+      || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && contains(github.event.comment.body, '@claude rework')
+        && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     # Its own group, never cancelled: the review it requests must not cancel
-    # it, and a second label waits for this run and is then refused or runs.
+    # it, and a second request waits for this run and is then refused or runs.
     concurrency:
-      group: claude-rework-${{ github.event.pull_request.number }}
+      group: claude-rework-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
       cancel-in-progress: false
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -47,12 +70,23 @@ jobs:
       issues: write
       id-token: write
       actions: read
+    env:
+      PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
     steps:
+      # The PR's branch, whichever event started the run: only the label
+      # event carries it.
+      - name: Find the PR branch
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: echo "branch=$(gh pr view "$PR" --json headRefName -q .headRefName)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout the PR branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # The branch itself, not the merge ref: the commits are pushed back.
-          ref: ${{ github.event.pull_request.head.ref }}
+          # The branch itself, not a merge ref: the commits are pushed back.
+          ref: ${{ steps.pr.outputs.branch }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -60,15 +94,14 @@ jobs:
         id: start
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # factory.py comes from the merge ref: a branch cut before it existed
-      # would not have it.
+      # factory.py comes from main, which every trigger here runs from except
+      # the label (the merge ref): a PR branch cut before it may lack it.
       - name: Refuse or claim
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           git fetch -q origin "$SHA"
           git show "$SHA:tools/factory.py" > "$RUNNER_TEMP/factory.py"
@@ -89,49 +122,58 @@ jobs:
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The review dispatches this workflow with the workflow token, whose
+          # actor is github-actions[bot]; the action refuses bots not named.
+          allowed_bots: github-actions
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
+            PR NUMBER: ${{ env.PR }}
             BRANCH: ${{ steps.gate.outputs.branch }} (checked out)
             REVIEW: ${{ steps.gate.outputs.review_url }}
             STRUCK FINDINGS: ${{ steps.gate.outputs.skip }}
             REWORK RUN: ${{ steps.gate.outputs.run }} of 2
 
             Fix the findings of the Claude review linked above on this pull
-            request. Read it with `gh pr view --comments`; it is the comment
-            the link points at. Read AGENTS.md first: its safety-critical
-            invariants hold over any finding.
+            request. Read it with `gh pr view ${{ env.PR }} --comments`; it is
+            the comment the link points at. Read AGENTS.md first: its
+            safety-critical invariants hold over any finding.
 
-            - Fix every numbered finding except the struck ones. Fix a nit
-              only if the fix is trivial. Change no code the review did not
-              name.
-            - If a finding is wrong, or fixing it needs a decision that is not
-              yours (behaviour, architecture, a safety invariant), leave it
-              and say why in your summary.
+            - Fix every finding tagged `[fix]` except the struck ones. Fix a
+              nit only if the fix is trivial. Change no code the review did
+              not name.
+            - Leave, and list as left with the reason: every `[decide]`
+              finding (a decision that is the operator's), a finding you
+              judge wrong (say why, citing the code), and one whose fix needs
+              a decision that is not yours (behaviour, architecture, a safety
+              invariant). A left finding hands the PR to the operator.
             - Check with fast local tests only: `make test-tools` when you
               changed anything under tools/, test/test_tools/ or .github/.
               Nothing that needs PlatformIO; Verification CI runs on the push.
             - Before you run, the action replaced .claude/, AGENTS.md,
               CLAUDE.md, .mcp.json and .husky/ in this checkout with main's
               copies. Never edit, stage or commit them: a finding in one of
-              them is "left: comes from main in this checkout". Stage files by
+              them is left, "comes from main in this checkout". Stage files by
               name; never `git add -A`, `git add .` or `git commit -a`.
             - Commit in the repo's format (CONTRIBUTING.md: `<type>(<scope>):
               <subject>`, scope from its table), one commit per finding or one
               for all, with no trailers. Then `git push origin HEAD`.
 
-            Finish with exactly two `gh pr comment` calls, in this order:
+            Finish with exactly two `gh pr comment ${{ env.PR }}` calls, in
+            this order:
             1. A summary whose first line is exactly `<!-- factory:rework -->`:
                each finding number with fixed, skipped (struck), or left and
                why, and the commits pushed.
             2. Only if you pushed a commit: a comment whose whole body is
                `@claude review`, which starts a fresh review.
-            Post the summary even when you changed nothing.
+            Post the summary even when you changed nothing. Then return the
+            structured result: the finding numbers you left, and whether you
+            pushed.
           claude_args: |
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(make test-tools),Bash(python3 -m unittest:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
             --strict-mcp-config
             --disallowedTools "mcp__playwright,Bash(node:*),Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*)"
             --permission-mode default
+            --json-schema '{"type":"object","properties":{"left":{"type":"array","items":{"type":"integer"}},"pushed":{"type":"boolean"}},"required":["left","pushed"]}'
 
       # The action reports success even when the run posted nothing. The
       # summary comment is what counts a run toward the cap, so its absence
@@ -140,10 +182,10 @@ jobs:
         if: steps.gate.outputs.proceed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
           SINCE: ${{ steps.start.outputs.at }}
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.sha }}
+          CONCLUSION: ${{ steps.claude.outputs.conclusion }}
         run: >-
           python3 "$RUNNER_TEMP/factory.py" guard
           --number "$PR"
@@ -152,6 +194,14 @@ jobs:
           --workflow .github/workflows/claude-rework.yml
           --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
           --skip-note "<!-- factory:rework -->"
+
+      # Whatever rework left is the operator's: label the PR for them.
+      - name: Hand left findings to the operator
+        if: steps.gate.outputs.proceed == 'true' && steps.claude.outputs.conclusion != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REWORK_OUTPUT: ${{ steps.claude.outputs.structured_output }}
+        run: python3 "$RUNNER_TEMP/factory.py" rework-outcome --pr "$PR"
 
       # The action swaps those paths for main's copies before Claude runs, so
       # a commit of any of them would push main's version over the PR's own.
