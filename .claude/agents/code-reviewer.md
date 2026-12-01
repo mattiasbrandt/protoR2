@@ -205,6 +205,10 @@ Read `docs/factory.md` "What the action does that we rely on" first.
   changed them.
 - **External messages:** code that string-matches an external tool's error or
   output is a finding unless the matched text was captured from a real run.
+- **Text people type:** a trigger or parser matching a comment, label or
+  issue a person wrote tolerates surrounding whitespace and words; only text
+  a bot writes may be matched exactly (#525: a leading space beat
+  `startsWith`).
 - **Gates and guards:** a refusal or "did it post" check belongs in
   `tools/factory.py`, with a test; one that lives only in a prompt is a
   finding.

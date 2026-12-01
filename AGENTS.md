@@ -931,6 +931,10 @@ or change anything under `.github/` or `tools/factory*.py`.
 
 A Claude review comment is advisory: weigh its findings like any reviewer's.
 
+Which Verification jobs a change runs is `tools/ci_changes.py`; the first
+line of the run's PR comment names the files and the rule that sized it. To
+wait on a run and read that line, `python3 tools/run_wait.py --pr <n>`.
+
 A change to `.github/` is checked locally, then lands as one PR: `make
 lint-workflows` clean, and `tools/factory_dryrun.py` run on a real PR or issue
 for any Claude step you touched. A workflow cannot run its Claude action until
