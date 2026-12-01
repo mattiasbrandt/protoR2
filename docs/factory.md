@@ -31,8 +31,8 @@ runs on them.
 
 | Task | Trigger | Does | Triggers next | Operator re-enters | Two runs, same work |
 |---|---|---|---|---|---|
-| Review | A PR into main opens or leaves draft; `@claude review`; the `claude-review` label | One advisory comment against AGENTS.md and the linked issue. The run fails if no comment was posted. | Nothing | Reads it, merges | One run per PR at a time |
-| Rework | The operator adds `claude-rework`. Never on an `epic/*` branch. | Fixes the findings in the latest review, minus any the operator struck in a comment (`skip 2, 3`). Nits only if trivial. Fast local checks, then push. | Verification CI on the push, then a fresh review | Labels again. The third rework on one PR is refused and the PR labelled `ready-for-human`. | The label is removed when the run starts |
+| Review | A PR into main opens or leaves draft; `@claude review`; the `claude-review` label | One advisory comment against AGENTS.md and the linked issue. The run fails if no comment was posted. | Rework when a finding is tagged `[fix]`; `ready-for-human` when every finding is `[decide]` | Reads it, decides `[decide]` findings, merges | One run per PR at a time |
+| Rework | A review with `[fix]` findings, automatically; or the `claude-rework` label, or a writer's `@claude rework` comment. Never on an `epic/*` branch. | Fixes the `[fix]` findings in the latest review, minus any the operator struck (`skip 2, 3`). Leaves `[decide]` findings, findings it judges wrong, and fixes that need a decision. Fast local checks, then push. | Verification CI on the push, then a fresh review, and so on until a review finds nothing or the cap | `ready-for-human` whenever rework left something, at the two-run cap, or when every finding needs a decision | The label is removed when a run starts; one run per PR at a time |
 | Implementer | The coordinator dispatches each sub-issue labelled `ready-for-agent`, after the operator approved the sliced epic. At most 2 at once. | Builds the slice in its own worktree and runs the slice gate | The coordinator's critic review, then a merge into the epic branch | The Closing Ticket's bench day, the epic's PR into main | `ready-for-agent` becomes `in-progress` at dispatch; one worker per sub-issue |
 | Retro | Weekly (Monday), or run by hand | Reads the week's merged PRs, reviews, rework and CI runs. Opens at most one PR of changes to the repo's instructions (AGENTS.md, `.claude/` skills and agents). First, a script step keeps one issue open while the actionlint or zizmor pin in Verification is behind its latest release, past the 7-day cooldown, and closes it when they are current. | A review on that PR | Merges or closes it | Adds to the retro PR still open |
 | Triage | A new issue opened by someone other than the operator with no parent epic, or the `triage` label | One of `needs-info`, `ready-for-human`, `wontfix` or `duplicate`, and one comment with the evidence. Never `ready-for-agent`: the label is checked against that list before it is applied. | Nothing | Decides what gets built | One run per issue |
@@ -44,7 +44,7 @@ runs on them.
 - **Automated review:** the review task on PRs into main, and the coordinator's critic review on every slice. Both use the repo's `code-reviewer` definition.
 - **Human review:** the operator merges every PR. No cloud task merges, labels work `ready-for-agent`, or edits the operator's local memory. Only the coordinator labels `ready-for-agent`, and only on an epic the operator approved.
 
-Each new trigger starts throttled: rework only on the operator's label, two
+Each new trigger starts throttled: rework at most twice per PR, two
 implementer runs at once, retro once a week.
 
 ## Where it lives

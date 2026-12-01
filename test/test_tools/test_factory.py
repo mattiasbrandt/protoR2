@@ -134,6 +134,38 @@ class ReviewMarker(unittest.TestCase):
         self.assertIn("no longer on this branch", f.unreviewed("b" * 40, commits))
 
 
+class AfterReview(unittest.TestCase):
+    SHA = "a" * 40
+
+    def review(self, findings, fix=None):
+        tail = f" fix={fix}" if fix is not None else ""
+        return c(f.BOT, f"<!-- factory:review sha={self.SHA} findings={findings}{tail} -->\n1. x",
+                 "2026-12-01T01:00:00Z", 11)
+
+    def test_fix_findings_start_rework(self):
+        self.assertEqual(f.after_review(pr(), self.review(2, 1)), "rework")
+        self.assertEqual(f.after_review(pr(), self.review(2)), "rework")  # count not given
+
+    def test_only_decisions_go_to_the_operator(self):
+        self.assertEqual(f.after_review(pr(), self.review(2, 0)), "human")
+        d = f.decide_rework(pr(), [self.review(2, 0)])
+        self.assertFalse(d["proceed"])
+        self.assertTrue(d["handoff"])
+
+    def test_nothing_found_or_untouchable_stops(self):
+        self.assertEqual(f.after_review(pr(), self.review(0, 0)), "done")
+        self.assertEqual(f.after_review(pr(), None), "done")
+        self.assertEqual(f.after_review(pr("epic/x"), self.review(2, 2)), "done")
+        self.assertEqual(f.after_review(pr(repo={"full_name": "x/r"}), self.review(2, 2)), "done")
+
+    def test_rework_output_is_checked(self):
+        self.assertEqual(f.check_rework_output('{"left": [2], "pushed": true}')["left"], [2])
+        for bad in ("", "[]", '{"left": "2", "pushed": true}', '{"left": [], "pushed": "yes"}',
+                    '{"left": ["2"], "pushed": false}'):
+            with self.assertRaises(ValueError, msg=bad):
+                f.check_rework_output(bad)
+
+
 class Triage(unittest.TestCase):
     def issue(self, user="someone", parent=None):
         return {"user": {"login": user}, "parent": parent}

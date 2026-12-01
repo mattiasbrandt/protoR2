@@ -14,6 +14,8 @@ Subcommands, each called by one workflow step:
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
     file-failure    factory-failure.yml: file a failed run on one open issue
+    review-next     claude-review.yml: start rework, hand to the operator, or stop
+    rework-outcome  claude-rework.yml: ready-for-human when rework left findings
     review-staleness claude-review.yml: one note while a PR is past its review
     tool-versions   claude-retro.yml: one issue for pinned CI tools that are behind
 
@@ -84,7 +86,8 @@ def marked(comment: dict, mark: str) -> bool:
 
 
 _REVIEW_META = re.compile(
-    r"^<!-- factory:review(?:[ \t]+sha=([0-9a-f]{7,40}))?(?:[ \t]+findings=(\d+))?[ \t]*-->")
+    r"^<!-- factory:review(?:[ \t]+sha=([0-9a-f]{7,40}))?(?:[ \t]+findings=(\d+))?"
+    r"(?:[ \t]+fix=(\d+))?[ \t]*-->")
 
 
 def review_meta(comment: dict) -> tuple[str | None, int | None]:
@@ -94,6 +97,43 @@ def review_meta(comment: dict) -> tuple[str | None, int | None]:
     if not m:
         return None, None
     return m.group(1), (int(m.group(2)) if m.group(2) is not None else None)
+
+
+def review_fix_count(comment: dict) -> int | None:
+    """How many of a review's findings are tagged `[fix]`, from its marker;
+    None when the marker does not say (older reviews)."""
+    m = _REVIEW_META.match((comment.get("body") or "").lstrip())
+    return int(m.group(3)) if m and m.group(3) is not None else None
+
+
+def after_review(pr: dict, review: dict | None) -> str:
+    """What follows a review: `rework` (there is something to fix), `human`
+    (every finding needs the operator), or `done` (nothing found, or not a PR
+    rework may touch)."""
+    if review is None:
+        return "done"
+    head = pr["head"]
+    if head["ref"].startswith("epic/") or \
+            (head.get("repo") or {}).get("full_name") != pr["base"]["repo"]["full_name"]:
+        return "done"
+    findings = review_meta(review)[1]
+    if not findings:
+        return "done"
+    fix = review_fix_count(review)
+    return "human" if fix == 0 else "rework"
+
+
+def check_rework_output(raw: str) -> dict:
+    """Rework's structured result, or ValueError."""
+    try:
+        out = json.loads(raw or "")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"no structured output: {e}") from None
+    if not isinstance(out, dict) or not isinstance(out.get("left"), list) \
+            or not isinstance(out.get("pushed"), bool) \
+            or not all(isinstance(n, int) for n in out["left"]):
+        raise ValueError(f"not {{left: [int], pushed: bool}}: {out!r}")
+    return out
 
 
 def unreviewed(review_sha: str | None, commits: list[str]) -> str | None:
@@ -168,6 +208,10 @@ def decide_rework(pr: dict, comments: list[dict]) -> dict:
     if review_meta(latest)[1] == 0:
         return {"proceed": False, "reason":
                 "The latest Claude review found nothing to rework."}
+    if review_fix_count(latest) == 0:
+        return {"proceed": False, "handoff": True, "reason":
+                "Every finding in the latest Claude review needs a decision; "
+                "it is labelled `ready-for-human`."}
     last_run = max((c["created_at"] for c in attempts + summaries), default="")
     if last_run > latest["created_at"]:
         return {"proceed": False, "reason":
@@ -475,6 +519,42 @@ def cmd_review_staleness(a) -> int:
     return 0
 
 
+def cmd_review_next(a) -> int:
+    """After a review: start rework, hand the PR to the operator, or stop."""
+    pr = gh_json("api", f"repos/{a.repo}/pulls/{a.pr}")
+    comments = comments_of(a.repo, a.pr)
+    reviews = [c for c in comments if is_review(c) and c["created_at"] >= a.since]
+    latest = max(reviews, key=lambda c: c["created_at"]) if reviews else None
+    step = after_review(pr, latest)
+    if step == "rework":
+        gh("workflow", "run", "claude-rework.yml", "--repo", a.repo, "--ref",
+           pr["base"]["repo"]["default_branch"], "-f", f"pr={a.pr}")
+        print(f"#{a.pr}: rework dispatched")
+    elif step == "human":
+        gh("issue", "edit", str(a.pr), "--repo", a.repo, "--add-label", "ready-for-human")
+        comment(a.repo, a.pr, f"{REFUSED_MARK}\nEvery finding in the latest review needs a "
+                "decision, so no rework runs: labelled `ready-for-human`.")
+        print(f"#{a.pr}: every finding needs a decision; ready-for-human")
+    else:
+        print(f"#{a.pr}: nothing to rework")
+    return 0
+
+
+def cmd_rework_outcome(a) -> int:
+    """Label the PR ready-for-human when rework left any finding."""
+    try:
+        out = check_rework_output(os.environ.get("REWORK_OUTPUT", ""))
+    except ValueError as e:
+        print(f"::error::Rework returned no usable result: {e}")
+        return 1
+    if out["left"]:
+        gh("issue", "edit", str(a.pr), "--repo", a.repo, "--add-label", "ready-for-human")
+        print(f"#{a.pr}: left {out['left']}; ready-for-human")
+    else:
+        print(f"#{a.pr}: nothing left (pushed: {out['pushed']})")
+    return 0
+
+
 def cmd_tool_versions(a) -> int:
     """Keep one open issue listing pinned CI tools that are behind; close it when none are."""
     from datetime import datetime, timezone
@@ -539,6 +619,13 @@ def main(argv=None) -> int:
     s.add_argument("--require-findings", action="store_true",
                    help="count only review comments whose marker carries findings=<n>")
     s.set_defaults(fn=cmd_guard)
+
+    s = sub.add_parser("review-next"); s.add_argument("--pr", type=int, required=True)
+    s.add_argument("--since", required=True, help="only reviews posted since this run started")
+    s.set_defaults(fn=cmd_review_next)
+
+    s = sub.add_parser("rework-outcome"); s.add_argument("--pr", type=int, required=True)
+    s.set_defaults(fn=cmd_rework_outcome)
 
     s = sub.add_parser("review-staleness"); s.add_argument("--pr", type=int, required=True)
     s.set_defaults(fn=cmd_review_staleness)

@@ -91,7 +91,6 @@ import argparse
 import ast
 import io
 import json
-import os
 import re
 import subprocess
 import sys
@@ -581,7 +580,10 @@ def replay_push(sha: str, repo: str | None, explain_to: str | None) -> int:
         sys.exit(f"cannot read {sha} in {repo}")
     sha = commit["sha"]
     before = (commit.get("parents") or [{}])[0].get("sha", "")
-    tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*", sha],
+    # CI described the pushed commit itself, before auto-release tagged it.
+    # Replayed later, that commit may carry its own release tag, which would
+    # make the range empty; its parent reaches the tag CI saw.
+    tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*", f"{sha}^"],
                          capture_output=True, text=True).stdout.strip()
     if not tag:
         sys.exit("no release tag before that commit in the local clone (git fetch --tags)")
@@ -589,25 +591,25 @@ def replay_push(sha: str, repo: str | None, explain_to: str | None) -> int:
     if not compare:
         sys.exit(f"cannot compare {tag}...{sha}")
     files = [x for f in compare.get("files", []) for x in (f["filename"], f.get("previous_filename")) if x]
-    if len(files) >= 300:
-        print("warning: compare lists 300+ files and GitHub does not paginate it; "
-              "the replay may miss files", file=sys.stderr)
-    print(f"push {sha[:8]}, before {before[:8]}, {len(files)} files since {tag}", file=sys.stderr)
-    if explain_to:
-        out = explain_to
-    else:
-        fd, out = tempfile.mkstemp(suffix=".md")
-        os.close(fd)
-    argv = ["--repo", repo, "--base-ref", tag, "--push-sha", sha, "--push-before", before,
-            "--explain", out]
-    old_stdin = sys.stdin
-    try:
-        sys.stdin = io.StringIO("\n".join(files) + "\n")
-        rc = main(argv)
-    finally:
-        sys.stdin = old_stdin
-    if not explain_to:
-        print(Path(out).read_text(encoding="utf-8"), file=sys.stderr)
+    print(f"push {sha[:8]}, before {before[:8]}, {len(compare.get('files', []))} files since {tag}",
+          file=sys.stderr)
+    capped = len(compare.get("files", [])) >= 300
+    with tempfile.TemporaryDirectory() as tmp:
+        out = explain_to or str(Path(tmp) / "reasons.md")
+        argv = ["--repo", repo, "--base-ref", tag, "--push-sha", sha, "--push-before", before,
+                "--explain", out]
+        if capped:
+            # As the changes job does: GitHub caps a compare at 300 files, so
+            # the list may be cut short and every class runs.
+            argv = ["--all", f"{tag}...{sha[:8]} lists 300 files or more", "--explain", out]
+        old_stdin = sys.stdin
+        try:
+            sys.stdin = io.StringIO("\n".join(files) + "\n")
+            rc = main(argv)
+        finally:
+            sys.stdin = old_stdin
+        if not explain_to:
+            print(Path(out).read_text(encoding="utf-8"), file=sys.stderr)
     return rc
 
 
