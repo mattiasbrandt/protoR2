@@ -69,7 +69,13 @@ rather than guessed from the directory name:
 - A spec sheet is read only by the wiring-card and product drift checks,
   which run on every event, so it needs no class of its own.
 
-Three switches narrow a run, each with its reason in the output:
+The GitHub lookups the `changes` job needs (base copies, the merge check)
+live here too, behind `gh_api`, so tests answer them from recorded
+responses (test/test_tools/fixtures/ci_changes_merges.json) and
+`--replay-push <sha>` reruns a past merge locally. docs/factory.md "What
+GitHub does that we rely on" lists the behaviour they assume.
+
+Two switches narrow a run, each with its reason in the output:
 `--draft` holds the board builds until the pull request is marked ready;
 `--covered CLASSES --covered-by TEXT` turns off classes an earlier run
 already passed on the identical tree (a merge to main whose tree its pull
@@ -83,8 +89,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 
 CLASSES = ("boards", "native", "analysis", "web", "tools")
@@ -156,6 +165,100 @@ def packages_edit(base: dict[str, str] | None, root: Path) -> tuple[tuple[str, .
     if old is None or new is None or old != new:
         return on
     return ("web", "tools"), "Node packages changed, esbuild did not: no board build reads them"
+
+
+# --- GitHub lookups -----------------------------------------------------------
+# Everything the `changes` job asks GitHub, in one place so a test can answer
+# it from recorded responses and `--replay-push` can run it locally. Every
+# function returns None (or nothing) on any failure, and the caller then keeps
+# the classes on: a lookup that fails can only make a run heavier.
+
+def gh_api(path: str, raw: bool = False) -> str | None:
+    """`gh api <path>`'s output, or None when the call fails."""
+    cmd = ["gh", "api", path] + (["-H", "Accept: application/vnd.github.raw"] if raw else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _json(text: str | None):
+    try:
+        return json.loads(text) if text else None
+    except ValueError:
+        return None
+
+
+def run_classes(jobs: dict) -> set[str]:
+    """The classes a Verification run passed: `boards` when both board jobs
+    succeeded, and each classed step of `checks` that succeeded."""
+    steps = {"Native tests": "native", "Static analysis": "analysis",
+             "Web logic tests": "web", "Tooling tests": "tools"}
+    out: set[str] = set()
+    all_jobs = jobs.get("jobs") or []
+    boards = [j.get("conclusion") for j in all_jobs if j.get("name") in ("artoo", "firebeetle2")]
+    if len(boards) == 2 and all(c == "success" for c in boards):
+        out.add("boards")
+    for job in all_jobs:
+        if job.get("name") != "checks":
+            continue
+        for step in job.get("steps") or []:
+            if step.get("conclusion") != "success":
+                continue
+            for label, name in steps.items():
+                if label in (step.get("name") or ""):
+                    out.add(name)
+    return out
+
+
+def merge_coverage(repo: str, sha: str, before: str, api=gh_api) -> tuple[set[str], str] | None:
+    """The classes a merge to main need not run again, and what passed them.
+
+    A pull request's run tested the PR merged into main as main was then,
+    which is the head's own tree only when the head already contained that
+    main. main only grows, so it is enough that the head contains `before`,
+    main just before this push (GitHub empties a merged PR's
+    `pull_requests[].base` on its runs, so the run itself cannot say; #522).
+    All must hold: main's tree is the head's tree, the head contains
+    `before`, and the class passed in that run. None when any fails."""
+    if not before or not before.strip("0"):
+        return None
+    commit = _json(api(f"repos/{repo}/git/commits/{sha}"))
+    pulls = _json(api(f"repos/{repo}/commits/{sha}/pulls"))
+    if not commit or not isinstance(pulls, list):
+        return None
+    merged = [p for p in pulls if p.get("merged_at")]
+    if not merged:
+        return None
+    number, head = merged[0]["number"], merged[0]["head"]["sha"]
+    head_commit = _json(api(f"repos/{repo}/git/commits/{head}"))
+    if not head_commit or head_commit.get("tree", {}).get("sha") != commit.get("tree", {}).get("sha"):
+        return None
+    runs = _json(api(f"repos/{repo}/actions/workflows/verification.yml/runs"
+                     f"?head_sha={head}&event=pull_request&status=success&per_page=1"))
+    run = ((runs or {}).get("workflow_runs") or [None])[0]
+    if not run:
+        return None
+    compare = _json(api(f"repos/{repo}/compare/{before}...{head}"))
+    if not compare or compare.get("status") not in ("ahead", "identical"):
+        return None
+    classes = run_classes(_json(api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")) or {})
+    if not classes:
+        return None
+    return classes, f"#{number}'s run (https://github.com/{repo}/actions/runs/{run['id']})"
+
+
+def fetch_bases(repo: str, ref: str, paths: list[str], api=gh_api) -> None:
+    """Fill BASE_WORKFLOW and BASE_PACKAGES from `ref`, each only when the
+    change touches it. A failed fetch leaves it None (classes stay on)."""
+    global BASE_WORKFLOW, BASE_PACKAGES
+    if WORKFLOW in paths and BASE_WORKFLOW is None:
+        BASE_WORKFLOW = api(f"repos/{repo}/contents/{WORKFLOW}?ref={ref}", raw=True)
+    if any(p in PACKAGE_FILES for p in paths) and BASE_PACKAGES is None:
+        got = {n: api(f"repos/{repo}/contents/{n}?ref={ref}", raw=True) for n in PACKAGE_FILES}
+        if all(v is not None for v in got.values()):
+            BASE_PACKAGES = got  # type: ignore[assignment]
 
 
 def workflow_parts(text: str) -> dict[str, str] | None:
@@ -396,6 +499,15 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"{WORKFLOW} at the range's base, to compare job by job")
     parser.add_argument("--base-packages", metavar="DIR",
                         help="a directory holding package.json and package-lock.json at the range's base")
+    parser.add_argument("--repo", help="owner/name, for the GitHub lookups below")
+    parser.add_argument("--base-ref", metavar="REF",
+                        help="fetch the base copies of verification.yml and the package files from REF")
+    parser.add_argument("--push-sha", metavar="SHA",
+                        help="a push to main: hold the classes its PR's run passed on this exact tree")
+    parser.add_argument("--push-before", metavar="SHA", help="the push's `before`")
+    parser.add_argument("--replay-push", metavar="SHA",
+                        help="classify a past push to main locally, as the changes job did: files "
+                             "since the release tag, base copies and the merge check from GitHub")
     parser.add_argument("--draft", action="store_true",
                         help="a draft pull request: hold the board builds until it is ready")
     parser.add_argument("--covered", default="", metavar="CLASSES",
@@ -420,11 +532,21 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         parser.error(f"--covered names unknown classes: {', '.join(sorted(unknown))}")
 
+    if args.replay_push:
+        return replay_push(args.replay_push, args.repo, args.explain)
+
     if args.all is not None:
         verdict = {name: True for name in CLASSES}
         reasons = "".join(f"- `{name}`: ran ({args.all})\n" for name in CLASSES)
     else:
         paths = list(dict.fromkeys(line.strip() for line in sys.stdin if line.strip()))
+        if paths and args.repo and args.base_ref:
+            fetch_bases(args.repo, args.base_ref, paths)
+        if paths and args.repo and args.push_sha:
+            got = merge_coverage(args.repo, args.push_sha, args.push_before or "")
+            if got:
+                covered |= got[0]
+                args.covered_by = got[1]
         if paths:
             verdict, why = decide(paths)
             off: dict[str, str] = {}
@@ -445,6 +567,39 @@ def main(argv: list[str] | None = None) -> int:
     if args.explain:
         with open(args.explain, "w", encoding="utf-8") as out:
             out.write(reasons)
+    return 0
+
+
+def replay_push(sha: str, repo: str | None, explain_to: str | None) -> int:
+    """Classify a past push to main the way the `changes` job did."""
+    repo = repo or (subprocess.run(["gh", "repo", "view", "--json", "nameWithOwner", "-q",
+                                    ".nameWithOwner"], capture_output=True, text=True).stdout.strip())
+    commit = _json(gh_api(f"repos/{repo}/commits/{sha}"))
+    if not commit:
+        sys.exit(f"cannot read {sha} in {repo}")
+    sha = commit["sha"]
+    before = (commit.get("parents") or [{}])[0].get("sha", "")
+    tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*", f"{sha}^"],
+                         capture_output=True, text=True).stdout.strip()
+    if not tag:
+        sys.exit("no release tag before that commit in the local clone (git fetch --tags)")
+    compare = _json(gh_api(f"repos/{repo}/compare/{tag}...{sha}"))
+    if not compare:
+        sys.exit(f"cannot compare {tag}...{sha}")
+    files = [x for f in compare.get("files", []) for x in (f["filename"], f.get("previous_filename")) if x]
+    print(f"push {sha[:8]}, before {before[:8]}, {len(files)} files since {tag}", file=sys.stderr)
+    out = explain_to or tempfile.mkstemp(suffix=".md")[1]
+    argv = ["--repo", repo, "--base-ref", tag, "--push-sha", sha, "--push-before", before,
+            "--explain", out]
+    old_stdin = sys.stdin
+    try:
+        import io
+        sys.stdin = io.StringIO("\n".join(files) + "\n")
+        main(argv)
+    finally:
+        sys.stdin = old_stdin
+    if not explain_to:
+        print(open(out, encoding="utf-8").read(), file=sys.stderr)
     return 0
 
 

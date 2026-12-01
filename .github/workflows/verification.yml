@@ -188,59 +188,16 @@ jobs:
           esac
           extra=()
           [ "$DRAFT" = true ] && extra+=(--draft)
-          # This file at the range's base, so an edit to the `changes` job
-          # alone need not run every job. A failed fetch leaves it out, and
-          # then an edit here runs everything.
+          # The copies at the range's base (verification.yml, the Node package
+          # files) and, on a push to main, the check that its pull request's
+          # green run already tested this exact tree: tools/ci_changes.py asks
+          # GitHub itself, and any lookup that fails keeps the classes on.
+          # `python3 tools/ci_changes.py --replay-push <sha>` runs the same
+          # code locally against a past merge.
           wf_base=${PR_BASE:-${base:-}}
-          # The Node package files at the same base: a bump that leaves
-          # esbuild alone builds no board. Both files or neither.
-          if grep -qxE 'package(-lock)?\.json' "$files" && [ -n "$wf_base" ]; then
-            pkgs="$RUNNER_TEMP/base-packages"
-            mkdir -p "$pkgs"
-            if gh api "repos/$REPO/contents/package.json?ref=$wf_base" \
-                 -H 'Accept: application/vnd.github.raw' > "$pkgs/package.json" 2>/dev/null &&
-               gh api "repos/$REPO/contents/package-lock.json?ref=$wf_base" \
-                 -H 'Accept: application/vnd.github.raw' > "$pkgs/package-lock.json" 2>/dev/null; then
-              extra+=(--base-packages "$pkgs")
-            fi
-          fi
-          if grep -qx '.github/workflows/verification.yml' "$files" && [ -n "$wf_base" ] &&
-             gh api "repos/$REPO/contents/.github/workflows/verification.yml?ref=$wf_base" \
-               -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/base-verification.yml" 2>/dev/null; then
-            extra+=(--base-workflow "$RUNNER_TEMP/base-verification.yml")
-          fi
-          # A merge to main whose tree is the one its pull request's green run
-          # tested need not test it again. That run tested the pull request
-          # merged into main as main was then, which is the head's own tree
-          # only when the head already contained that main. main only grows,
-          # so it is enough that the head contains `before`, main just before
-          # this push (GitHub drops a merged pull request's base from its
-          # runs, so the run cannot say). All three must hold: main's tree is
-          # the head's tree, `before` is an ancestor of the head, and the
-          # class passed in that run. Any lookup that fails leaves it on.
+          [ -n "$wf_base" ] && extra+=(--repo "$REPO" --base-ref "$wf_base")
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
-            tree=$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha 2>/dev/null) || tree=""
-            read -r n head < <(gh api "repos/$REPO/commits/$SHA/pulls" \
-              --jq '[.[] | select(.merged_at != null)][0] // empty | "\(.number) \(.head.sha)"' 2>/dev/null) || true
-            if [ -n "$tree" ] && [ -n "${head:-}" ] &&
-               [ "$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha 2>/dev/null)" = "$tree" ]; then
-              run_id=$(gh api "repos/$REPO/actions/workflows/verification.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" \
-                --jq '.workflow_runs[0].id // empty' 2>/dev/null) || run_id=""
-              if [ -n "${run_id:-}" ] && [ -n "${BEFORE//0/}" ] &&
-                 status=$(gh api "repos/$REPO/compare/$BEFORE...$head" --jq .status 2>/dev/null) &&
-                 { [ "$status" = ahead ] || [ "$status" = identical ]; }; then
-                covered=$(gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" --jq '
-                  [ (if ([.jobs[] | select(.name == "artoo" or .name == "firebeetle2") | .conclusion]
-                         | length == 2 and all(. == "success")) then "boards" else empty end),
-                    (.jobs[] | select(.name == "checks") | .steps[] | select(.conclusion == "success") | .name
-                      | if test("Native tests") then "native" elif test("Static analysis") then "analysis"
-                        elif test("Web logic tests") then "web" elif test("Tooling tests") then "tools"
-                        else empty end)
-                  ] | join(",")' 2>/dev/null) || covered=""
-                [ -n "$covered" ] && extra+=(--covered "$covered"
-                  --covered-by "#$n's run (https://github.com/$REPO/actions/runs/$run_id)")
-              fi
-            fi
+            extra+=(--repo "$REPO" --push-sha "$SHA" --push-before "$BEFORE")
           fi
           python3 tools/ci_changes.py "${extra[@]}" --explain "$reasons" < "$files" >> "$GITHUB_OUTPUT"
           emit
