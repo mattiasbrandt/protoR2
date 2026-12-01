@@ -109,6 +109,8 @@ jobs:
           sparse-checkout: |
             tools/
             platformio.ini
+            package.json
+            package-lock.json
             .github/workflows/verification.yml
           sparse-checkout-cone-mode: false
           fetch-depth: ${{ (github.event_name != 'push' || github.ref != 'refs/heads/main') && 1 || 0 }}
@@ -190,6 +192,18 @@ jobs:
           # alone need not run every job. A failed fetch leaves it out, and
           # then an edit here runs everything.
           wf_base=${PR_BASE:-${base:-}}
+          # The Node package files at the same base: a bump that leaves
+          # esbuild alone builds no board. Both files or neither.
+          if grep -qxE 'package(-lock)?\.json' "$files" && [ -n "$wf_base" ]; then
+            pkgs="$RUNNER_TEMP/base-packages"
+            mkdir -p "$pkgs"
+            if gh api "repos/$REPO/contents/package.json?ref=$wf_base" \
+                 -H 'Accept: application/vnd.github.raw' > "$pkgs/package.json" 2>/dev/null &&
+               gh api "repos/$REPO/contents/package-lock.json?ref=$wf_base" \
+                 -H 'Accept: application/vnd.github.raw' > "$pkgs/package-lock.json" 2>/dev/null; then
+              extra+=(--base-packages "$pkgs")
+            fi
+          fi
           if grep -qx '.github/workflows/verification.yml' "$files" && [ -n "$wf_base" ] &&
              gh api "repos/$REPO/contents/.github/workflows/verification.yml?ref=$wf_base" \
                -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/base-verification.yml" 2>/dev/null; then

@@ -60,8 +60,11 @@ rather than guessed from the directory name:
   which runs on every event and so is exercised by the run itself; then it
   turns on the tooling tests alone. The set-up inputs turn on the
   jobs that consume them: `Makefile` the tooling tests (no board job runs
-  make), `package.json` and its lock the boards, web and tooling tests
-  (esbuild minifies the image), `tools/requirements.txt` boards and tooling. Any other
+  make), `package.json` and its lock the web and tooling tests, plus the
+  boards when esbuild changed (it minifies the image; nothing else in them
+  reaches a board build). That needs `--base-packages`, the two files at the
+  range's base; without them a package change builds the boards too.
+  `tools/requirements.txt` turns on boards and tooling. Any other
   workflow turns on `tools` alone, and the rest of `.github/` nothing.
 - A spec sheet is read only by the wiring-card and product drift checks,
   which run on every event, so it needs no class of its own.
@@ -103,6 +106,56 @@ _REACH: set[str] | None | bool = False  # False: not computed yet
 # (--base-workflow). None: unknown, so an edit to it runs everything.
 BASE_WORKFLOW: str | None = None
 WORKFLOW = ".github/workflows/verification.yml"
+
+
+# package.json and package-lock.json at the range's base, when the caller
+# supplies them (--base-packages). None: unknown, so a change to either keeps
+# the board builds on.
+BASE_PACKAGES: dict[str, str] | None = None
+PACKAGE_FILES = ("package.json", "package-lock.json")
+
+
+def esbuild_pins(package_json: str, lock: str) -> dict[str, object] | None:
+    """Everything that decides which esbuild a build runs: its entry in
+    package.json, and every `node_modules/esbuild` plus every
+    `node_modules/@esbuild/*` platform package in the lock, nested copies
+    included (version, resolved URL, integrity). None when
+    either file is not JSON in the expected shape."""
+    import json
+    try:
+        pkg, lck = json.loads(package_json), json.loads(lock)
+        packages = lck["packages"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(pkg, dict) or not isinstance(packages, dict):
+        return None
+    pins: dict[str, object] = {
+        f"package.json {section}": (pkg.get(section) or {}).get("esbuild")
+        for section in ("dependencies", "devDependencies", "optionalDependencies")
+    }
+    for key, entry in packages.items():
+        # Nested copies too (`node_modules/x/node_modules/esbuild`): a
+        # dependency that pins its own esbuild changes what a build may run.
+        if key.endswith("node_modules/esbuild") or "node_modules/@esbuild/" in key:
+            pins[key] = {k: entry.get(k) for k in ("version", "resolved", "integrity")}
+    return pins
+
+
+def packages_edit(base: dict[str, str] | None, root: Path) -> tuple[tuple[str, ...], str]:
+    """What a change to the Node package files needs. esbuild minifies the web
+    image every board build ships; nothing else in them reaches a board build."""
+    on = ("boards", "web", "tools"), "Node packages: esbuild for the image, the web suite"
+    if base is None:
+        return on
+    try:
+        head = {name: (root / name).read_text(encoding="utf-8") for name in PACKAGE_FILES}
+    except OSError:
+        return on
+    old = esbuild_pins(base.get("package.json", ""), base.get("package-lock.json", ""))
+    new = esbuild_pins(head["package.json"], head["package-lock.json"])
+    if old is None or new is None or old != new:
+        return on
+    return ("web", "tools"), "Node packages changed, esbuild did not: no board build reads them"
 
 
 def workflow_parts(text: str) -> dict[str, str] | None:
@@ -219,9 +272,8 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
     if path == "Makefile":
         # No board job runs make; the tooling tests and the always-on rows do.
         return ("tools",), "make targets the tooling tests and drift checks run"
-    if path in {"package.json", "package-lock.json"}:
-        # esbuild minifies the web image every board build ships.
-        return ("boards", "web", "tools"), "Node packages: esbuild for the image, the web suite"
+    if path in PACKAGE_FILES:
+        return packages_edit(BASE_PACKAGES, Path(__file__).resolve().parents[1])
     if path == "tools/requirements.txt":
         return ("boards", "tools"), "Python packages the build scripts and tools import"
     # Other workflows define no Verification job. test_release_workflows.py
@@ -342,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="also write the Markdown reasons to FILE")
     parser.add_argument("--base-workflow", metavar="FILE",
                         help=f"{WORKFLOW} at the range's base, to compare job by job")
+    parser.add_argument("--base-packages", metavar="DIR",
+                        help="a directory holding package.json and package-lock.json at the range's base")
     parser.add_argument("--draft", action="store_true",
                         help="a draft pull request: hold the board builds until it is ready")
     parser.add_argument("--covered", default="", metavar="CLASSES",
@@ -349,7 +403,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--covered-by", default="an earlier run", metavar="TEXT",
                         help="what passed them, for the reasons")
     args = parser.parse_args(argv)
-    global BASE_WORKFLOW
+    global BASE_WORKFLOW, BASE_PACKAGES
+    if args.base_packages:
+        try:
+            BASE_PACKAGES = {name: (Path(args.base_packages) / name).read_text(encoding="utf-8")
+                             for name in PACKAGE_FILES}
+        except OSError:
+            BASE_PACKAGES = None
     if args.base_workflow:
         try:
             BASE_WORKFLOW = Path(args.base_workflow).read_text(encoding="utf-8")
