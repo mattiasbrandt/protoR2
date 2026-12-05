@@ -471,11 +471,13 @@ void setup() {
     const ComponentPartEntry* bootServoMember = componentResolveMember(
         COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, bootCfg.system.body_servo_member);
     configCacheSetActiveBodyServoMember(bootServoMember != nullptr ? bootServoMember->value : 0);
-    // The Foot Drive backend DriveTask calls, bound here for the same reasons
-    // as the sound module: once, before any task exists, so every reader takes
-    // the pointer without a lock. No Foot Drive member is stored yet, so this
-    // boot runs the family's default, the hoverboard.
-    driveBindFootDriveMember(componentCategoryDefaultMember(COMPONENT_CATEGORY_FOOT_DRIVE));
+    // The Foot Drive backend DriveTask calls (#543), bound here for the same
+    // reasons as the sound module: once, before any task exists, from the value
+    // stored at boot, so every reader takes the pointer without a lock and a
+    // member saved while running takes effect at the next boot (ADR 0027). A
+    // stored value this image cannot drive -- a Flipsky Mini V6 MK5 on a board without
+    // its gate -- resolves to the hoverboard.
+    driveBindFootDriveMember(bootCfg.system.foot_drive_member);
     RcInputStartupPlan rcPlan = rcInputStepStartupPlan(activeRc);
 
     // Layer 4: Task Watchdog Timer.

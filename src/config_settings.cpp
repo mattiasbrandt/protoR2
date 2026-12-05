@@ -98,7 +98,7 @@ const ConfigSetting kConfigSettings[] = {
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
-    // steer itself. A mixing backend (Flipsky VESC, #543/#544, not in this firmware yet)
+    // steer itself. A mixing backend (Flipsky Mini V6 MK5, #543/#544, not in this firmware yet)
     // reads them from the cache every tick; a hoverboard ignores them.
     PA_BOOL("footReverseLeft", "drive.footReverseLeft", "ft_rev_l", Immediate, Drive, DriveConfig,
             footReverseLeft, false),
@@ -160,6 +160,17 @@ const ConfigSetting kConfigSettings[] = {
     PA_RANGE("pcaAddress", "components.bodyServo.pcaAddress", "pca_addr", AtReboot, System,
              SystemConfig, pca_address, PCA9685_ADDRESS_FIRST, PCA9685_ADDRESS_LAST,
              PCA9685_ADDRESS_DEFAULT),
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The Foot Drive (#543): the hoverboard or a Flipsky Mini V6 MK5, on an image that
+    // carries both. Bound once at start, as the sound module is (ADR 0042), so
+    // DriveTask runs one backend for the whole boot. Declared only where the
+    // Flipsky Mini V6 MK5 is built: elsewhere the hoverboard is the only Foot Drive, so
+    // there is nothing to choose and no Setting (GLOSSARY.md "Component Member"),
+    // and a POST naming it is refused as a Setting this droid does not take.
+    PA_MEMBER("footDriveMember", "components.footDrive.member", "ftd_member", AtReboot, System,
+              SystemConfig, foot_drive_member, COMPONENT_CATEGORY_FOOT_DRIVE,
+              "is not a foot drive this firmware can drive"),
+#endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST
     // takes it back there (`wired`), so it has no path here; the form name is

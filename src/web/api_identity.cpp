@@ -24,6 +24,7 @@
 #include "config_store.h"
 #include "config_cache.h"
 #include "config_write_lock.h"  // identitySetWriteWindow() lives here
+#include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "logging.h"
 #include "web_request.h"
 
@@ -114,6 +115,15 @@ void handleComponentsGet(WebRequest& req) {
                                          configCacheReadActiveSoundMember());
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER,
                                          configCacheReadActiveBodyServoMember());
+    // The Foot Drive's is the backend DriveTask was bound to at boot (#543),
+    // pinned only where the family has a member setting in this image: on
+    // artoo-esp32 the hoverboard is the only Foot Drive and nothing is chosen.
+    const ComponentCategoryEntry* footDrive = componentCategory(COMPONENT_CATEGORY_FOOT_DRIVE);
+    const ComponentPartEntry* footDriveMember = driveActiveFootDriveMember().part;
+    if (footDrive != nullptr && componentCategoryMemberKey(*footDrive) != nullptr &&
+        footDriveMember != nullptr) {
+        componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_FOOT_DRIVE, footDriveMember->value);
+    }
     // The radio member drives nothing on the controller, so there is no boot
     // latch to report: the saved choice is the active one. No radio fitted
     // pins none, which reads as active_member null.

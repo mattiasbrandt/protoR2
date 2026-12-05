@@ -27,11 +27,15 @@
 //   id          the stable token the JSON payload reports it under
 //   name        the operator-visible category name
 //   member_key  the NVS key holding this family's Component Member, or nullptr
-//               where the family has no member setting. A member setting
-//               exists ONLY where identity reports more than one selectable
-//               member (GLOSSARY.md "Component Member"); the invariant is
-//               asserted in test/test_native/test_component_registry, not
-//               trusted to whoever edits this file.
+//               where the family has no member setting on any image. A member
+//               setting exists ONLY where identity reports more than one
+//               selectable member (GLOSSARY.md "Component Member"), and that
+//               count is per image: a family whose second member is behind a
+//               Board Capability Gate declares its key here, and
+//               componentCategoryMemberKey() reports it only on an image that
+//               carries both. The invariant is asserted in
+//               test/test_native/test_component_registry, not trusted to
+//               whoever edits this file.
 //
 // -----------------------------------------------------------------------------
 // PA_COMPONENT_PART(value, id, name, category, protocol, status,
@@ -116,7 +120,13 @@ PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_RADIO_CONTROLLER,      "radio_controlle
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, "body_servo_controller", "Body servo controller", "srv_member")
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_ROTATION,         "dome_rotation",         "Dome Rotation",         nullptr)
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_CONTROLLER,       "dome_controller",       "Dome Controller",       nullptr)
-PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_FOOT_DRIVE,            "foot_drive",            "Foot Drive",            nullptr)
+// Foot Drive has a member setting where the image carries more than one
+// Foot Drive: firebeetle2, where the Flipsky Mini V6 MK5 is built beside the
+// hoverboard (#543). "ftd_member" is its NVS key, the footDriveMember
+// Setting (src/config_settings.cpp), declared only on such an image; on
+// artoo-esp32 the hoverboard is the only member and identity reports no key
+// (componentCategoryMemberKey()).
+PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_FOOT_DRIVE,            "foot_drive",            "Foot Drive",            "ftd_member")
 // Sound carries more than one selectable member, so it has a Component Member
 // setting. "snd_member" is its NVS key
 // (the soundMember Setting, src/config_settings.cpp); 10 characters, clear of
@@ -210,11 +220,11 @@ PA_COMPONENT_PART(14, "teeces",           "Teeces",           COMPONENT_CATEGORY
 // a Sabertooth or a VESC reports back over the seam is #304's open follow-up,
 // and a bit on either row would answer it here.
 // -----------------------------------------------------------------------------
-PA_COMPONENT_PART(15, "hoverboard",           "Hoverboard, hacked firmware", COMPONENT_CATEGORY_FOOT_DRIVE, "hoverboard_gen2_uart", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID,
+PA_COMPONENT_PART(15, "hoverboard",      "Hoverboard, hacked firmware", COMPONENT_CATEGORY_FOOT_DRIVE, "hoverboard_gen2_uart", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID,
                   DRIVE_CAP_REPORTS_FEEDBACK,
                   "PA_CAP_DRIVE_BACKEND_HOVERBOARD", PA_CAP_DRIVE_BACKEND_HOVERBOARD)
-PA_COMPONENT_PART(16, "sabertooth_2x25",      "Sabertooth 2x25",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
-PA_COMPONENT_PART(17, "flipsky_mini_v6_vesc", "Flipsky Mini V6 VESC",        COMPONENT_CATEGORY_FOOT_DRIVE, "vesc_uart",            COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(16, "sabertooth_2x25", "Sabertooth 2x25",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(17, "flipsky_vesc",    "Flipsky Mini V6 VESC",        COMPONENT_CATEGORY_FOOT_DRIVE, "rc_pwm",               COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC", PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC)
 
 // -----------------------------------------------------------------------------
 // Sound -- the sound module, and the only Component Family with more than one

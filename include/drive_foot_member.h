@@ -32,7 +32,7 @@
 struct ActiveFootDriveMember {
     // The Component Registry row the stored value resolved to, or nullptr
     // before setup() binds. componentResolveMember() substitutes the build
-    // default for a value this image cannot drive -- a Flipsky VESC stored on a
+    // default for a value this image cannot drive -- a Flipsky Mini V6 MK5 stored on a
     // board without its Board Capability Gate included -- so after binding this
     // is nullptr only where the image carries no selectable Foot Drive at all,
     // which the static_assert in src/tasks/drive_foot_member.cpp makes

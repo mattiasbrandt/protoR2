@@ -185,7 +185,7 @@ void test_identity_manifest_fits_fixed_budget_and_overflow_fails() {
 // (#426) spent 26 of those, leaving 24 on firebeetle2 (25 on the artoo-esp32,
 // whose cap is one digit). protoR2link's baud and protocol (#369) cost 35,
 // so the bound went to 576 B, leaving 53, and the per-file byte cap (#439)
-// cost 35 more, leaving 18. The Flipsky VESC drive gate (#543) cost 42, so the
+// cost 35 more, leaving 18. The Flipsky Mini V6 MK5 drive gate (#543) cost 42, so the
 // bound went to 640 B, leaving 40. Assert the worst case directly: the
 // next manifest row must not be able to overflow at 32 characters while a
 // short name still fits.

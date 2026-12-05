@@ -174,8 +174,9 @@ void appendCategoryJson(JsonSliceWriter& writer, const ComponentCategoryEntry& c
     writer.append(number);
 
     writer.append(",\"member_key\":");
-    if (category.memberKey != nullptr) {
-        writer.appendJsonString(category.memberKey);
+    const char* memberKey = componentCategoryMemberKey(category);
+    if (memberKey != nullptr) {
+        writer.appendJsonString(memberKey);
     } else {
         writer.append("null");
     }

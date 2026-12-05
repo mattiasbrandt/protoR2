@@ -85,6 +85,7 @@
 #include "console_config_fields.h"  // kComponentToggleFields[] - Component Toggle name<->field
                                      // table (#226; see its own header for why this is
                                      // hand-written C++ rather than registry-generated)
+#include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "drive_arbiter.h"     // driveArbiterSubmit(), DriveSource - the zero-frame release
                                // disable-web-control already submits (src/web/api_drive.cpp),
                                // and (#222) drive.action.move's own submission
@@ -1412,6 +1413,8 @@ static void consoleExecuteRcApiGetBindableActions(uint32_t requestId,
 // memberKey, because each brings its own accessor: Sound's and the body servo
 // controller's are boot-latched, the Radio Controller's is the saved choice (nothing on the controller runs
 // on the radio), resolved the way GET /api/identity/components resolves it.
+// The Foot Drive's is the backend DriveTask was bound to at boot, reported only
+// on an image where the family has a member setting (componentCategoryMemberKey()).
 // Reusing one family's accessor for another would report its member under the
 // wrong family's name.
 //
@@ -1436,11 +1439,15 @@ static void consoleExecuteSystemApiGetComponents(uint32_t requestId,
                 active = componentPartByValue(configCacheReadActiveBodyServoMember());
             } else if (cat.id == COMPONENT_CATEGORY_RADIO_CONTROLLER) {
                 active = componentResolveRadio(configCacheReadRcMember());
+            } else if (cat.id == COMPONENT_CATEGORY_FOOT_DRIVE &&
+                       componentCategoryMemberKey(cat) != nullptr) {
+                active = driveActiveFootDriveMember().part;
             }
+            const char* memberKey = componentCategoryMemberKey(cat);
             snprintf(itemBuf, sizeof(itemBuf),
                      "category:%s name:%s selectable:%u memberKey:%s activeMember:%s", cat.token,
                      cat.name, (unsigned)componentCategorySelectableCount(cat.id),
-                     cat.memberKey != nullptr ? cat.memberKey : "-",
+                     memberKey != nullptr ? memberKey : "-",
                      active != nullptr ? active->id : "-");
             sink->onRecordItem(requestId, itemBuf);
         }

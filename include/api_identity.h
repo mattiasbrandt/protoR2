@@ -29,7 +29,7 @@ bool formatIdentityJson(char* buf, size_t bufSize, const char* droidName, bool m
 // One fixed upper bound shared by the handler and its native contract test.
 // Manifest additions that outgrow it fail serialization instead of allocating.
 // 576 since protoR2link's baud and protocol joined its Board Lane (#369): 35 B
-// against the 24 B the 512 B bound had left. 640 since the Flipsky VESC drive
+// against the 24 B the 512 B bound had left. 640 since the Flipsky Mini V6 MK5 drive
 // gate joined the capabilities (#543): 42 B against the 18 B 576 had left. The
 // arithmetic is at the handler (src/web/api_identity.cpp); the buffer is on the
 // httpd task's 8 KB stack.

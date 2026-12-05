@@ -24,7 +24,7 @@ const REPORTS_FEEDBACK = 0x01;
 // the other Foot Drive rows are roadmap and carry nothing.
 const lineup = (fittedId, capabilities) => ({
   categories: [{ id: "foot_drive", name: "Foot Drive", selectable: 1, member_key: null, active_member: null }],
-  parts: ["hoverboard", "sabertooth_2x25", "flipsky_mini_v6_vesc"].map((id) => ({
+  parts: ["hoverboard", "sabertooth_2x25", "flipsky_vesc"].map((id) => ({
     id,
     category: "foot_drive",
     status: id === fittedId ? "supported" : "roadmap",

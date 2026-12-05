@@ -238,14 +238,19 @@ this one runs to roughly 5.5 KB; it is sent chunked.
     - `id`, `name`: the stable token and the operator-visible category name
     - `selectable`: how many of its members this image can drive
     - `member_key`: the setting that names which member is fitted, or `null`
-      where the family has no member setting. Always present, whatever
-      `selectable` says.
+      where the family has no member setting on this image. Always present,
+      whatever `selectable` says. A family has a member setting only where this
+      image can drive more than one of its members: the Foot Drive has one on
+      `firebeetle2`, where the Flipsky Mini V6 MK5 is built beside the hoverboard, and
+      none on `artoo_esp32`.
     - `active_member`: the member in use, or `null` where the family has no
       member setting or none is fitted. For Sound and the Body servo
       controller it is the member the controller has been running since its
       last boot: a member change is staged at reboot, so it can differ from
       the saved choice `GET /api/config` reports under
-      `components.audio.member` or `components.bodyServo.member`. For the
+      `components.audio.member` or `components.bodyServo.member`. The Foot
+      Drive's, where it has a member setting, is the one DriveTask has run
+      since the last boot (`components.footDrive.member`). For the
       Radio Controller there is no boot
       latch, and it is the saved choice.
   - `parts`: one entry per product, each carrying
@@ -2050,6 +2055,10 @@ Returns current config snapshot.
   while a change waits for a restart; and `pcaAddress`, the PCA9685's I2C
   address as a number (64 is `0x40`). With the PCA9685 chosen its sixteen
   Outputs are rows on `GET /api/servo/outputs` (`pca:0`..`pca:15`), never here.
+- `components.footDrive`: the Foot Drive (#543), on `firebeetle2` only -
+  `member`, the saved choice (`hoverboard`, the default, or `flipsky_vesc`),
+  and `activeMember`, the one DriveTask has run since the last boot. Absent on
+  `artoo_esp32`, where the hoverboard is the only Foot Drive.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2103,7 +2112,7 @@ Updates supported config fields and persists to NVS.
 
 - Supported form fields include:
 - drive: `speedLimitMax(0..600)`, `speedPresetSlow(0..600)`, `speedPresetNormal(0..600)`, `speedPresetTurbo(0..600)`, `webDriveTimeoutMs(100..5000)`, `stationary(bool)`
-- drive (Foot Mixer, bool, default `false`): `footReverseLeft`, `footReverseRight`, `footSwap`. For a Foot Drive whose two foot controllers cannot mix speed and steer themselves (Flipsky VESC): the droid sends `speed + steer` to the left foot and `speed - steer` to the right, each held to the speed limit, then swaps the two when `footSwap` is set, then reverses the left and right outputs as set. Swap comes first, so `footReverseLeft` always acts on what ends up on the left. A mixing Foot Drive backend (Flipsky VESC, #543/#544, not in this firmware yet) reads them on every drive frame; a hoverboard mixes for itself and ignores all three.
+- drive (Foot Mixer, bool, default `false`): `footReverseLeft`, `footReverseRight`, `footSwap`. For a Foot Drive whose two foot controllers cannot mix speed and steer themselves (Flipsky Mini V6 MK5): the droid sends `speed + steer` to the left foot and `speed - steer` to the right, each held to the speed limit, then swaps the two when `footSwap` is set, then reverses the left and right outputs as set. Swap comes first, so `footReverseLeft` always acts on what ends up on the left. A mixing Foot Drive backend (Flipsky Mini V6 MK5, #543/#544, not in this firmware yet) reads them on every drive frame; a hoverboard mixes for itself and ignores all three.
 - servo: `cadenceFloorMs(50..5000)` — the Cadence Floor: the least time, in ms, between two body Outputs the droid starts itself (back to centre, the power-up pass, a pose, a Gesture, a flutter's legs). Steps an author wrote keep their own timing. The default, 450, is the dome's measured figure; nobody has measured the body's. Takes effect from the next move. The Console's `servo.config.cadence-floor` sets the same value. GET also reads `servo.cadenceFloorSource`: `dome` while the value is the dome's figure, `builder` once another has been set. It is a reading, ignored on POST.
 - system: `logLevel(1..4|error|warning|info|debug)` — 1 Error, 2 Warning, 3 Info, 4 Debug; the words are taken as well as the numbers, at every door (the Console's `system.config.log-level` takes the same), and GET always reads the number. Emission changes immediately; the log ring's depth follows the saved level at the next reboot.
 - rc: `rcInputMode(standard_pwm|single_sbus|dual_sbus|elrs|not_fitted)` (`elrs`: ELRS is roadmap, so a request that would change the mode to `elrs` is refused (400, `rcInputMode elrs is not read by this firmware yet`); a droid that stored it earlier keeps it, may state it again, and its RC path behaves as with no receiver. `not_fitted`: no Radio Controller at all, a droid driven from the web alone; storing it also clears `rcMember` and sets `enableRcCh1`..`enableRcCh6` false, each unless the same request states it, and the RC path starts nothing, so the SBUS boot lock and the two radio failsafe layers stand down), `rcMember` (the RC Radio: a Radio Controller registry id), `sbusTimeoutMs(50..1000)`, `sbusRecvCh2(bool)`
@@ -2129,6 +2138,16 @@ Updates supported config fields and persists to NVS.
   Choosing `pca9685` **adds** the expander's sixteen Outputs, `pca:0`..`pca:15`,
   beside the board's own, which keep working (#444). Saved immediately, **takes
   effect at the next reboot**. Configuration writes it.
+- components (Component Member): `footDriveMember` — the Foot Drive, a Component
+  Registry part id from the `foot_drive` category: `hoverboard` (the default)
+  or `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs on R/C pulse, one per foot, mixed
+  by the Foot Mixer). Declared on `firebeetle2` only: on `artoo_esp32` the
+  hoverboard is the only Foot Drive, and the field is refused as one this
+  droid does not take. Anything else is `400`
+  `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
+  Saved immediately, **takes effect at the next reboot**: DriveTask runs one
+  Foot Drive for the whole boot, and a stored value an image cannot drive boots
+  the hoverboard.
 - `pcaAddress(64..127)` — the PCA9685's I2C address (`0x40`..`0x7F`, base
   `0x40` plus its address jumpers); default 64 (`0x40`). Takes effect at the
   next reboot. `112`..`115` (`0x70`..`0x73`) are refused, `400` with `field`

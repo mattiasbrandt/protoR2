@@ -274,6 +274,14 @@ struct SystemConfig {
     // are kept clear by decision - configApply() refuses them, and so does
     // pca9685Begin(). Read once at start.
     uint8_t pca_address;
+    // Which Foot Drive is fitted (#543): a Component Registry part `value` in
+    // the Foot Drive family, resolved through componentResolveMember() like
+    // sound_member, so a value this image cannot drive boots the hoverboard.
+    // Only an image that carries more than one Foot Drive declares its Setting
+    // (src/config_settings.cpp); elsewhere it stays 0 and resolves to the
+    // hoverboard. Read once at start (ADR 0027). It sits in the byte of padding
+    // after pca_address, so ConfigSnapshot does not grow.
+    uint8_t foot_drive_member;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which

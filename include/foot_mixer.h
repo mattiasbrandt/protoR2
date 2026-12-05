@@ -2,7 +2,7 @@
 // include/foot_mixer.h
 //
 // The Foot Mixer (#541): one resolved (speed, steer) pair into one command per
-// foot, for a Foot Drive whose controller cannot mix them itself - a Flipsky VESC's
+// foot, for a Foot Drive whose controller cannot mix them itself - a Flipsky Mini V6 MK5's
 // two ESCs, over R/C PWM or VESC UART. Pure logic, header-only: no hardware,
 // no FreeRTOS, no heap, so a backend may call it on the Core 1 real-time path
 // every tick.
@@ -39,7 +39,7 @@
 #include "config.h"  // SPEED_LIMIT_MAX - the DriveTask speed cap, never exceeded
 
 // The builder's three Foot Mixer Settings (src/config_settings.cpp, Drive
-// section). A mixing Foot Drive backend (Flipsky VESC, #543/#544, not in this firmware
+// section). A mixing Foot Drive backend (Flipsky Mini V6 MK5, #543/#544, not in this firmware
 // yet) reads them from the config cache each tick; a hoverboard ignores them.
 struct FootMixSettings {
     bool reverseLeft;   // negate the left output
