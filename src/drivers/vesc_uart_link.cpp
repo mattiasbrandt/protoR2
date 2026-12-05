@@ -138,6 +138,11 @@ void onAppconfReply(VescUartLink* link, const uint8_t* payload, size_t len) {
                           ? VescAppconfVerdict::Ok
                           : VescAppconfVerdict::Coasts;
     } else {
+        // An Unreadable reply carries no controller id this codec can read
+        // (the layout after the signature is another firmware's), so it
+        // cannot be checked against the ESC asked: it is taken as that
+        // ESC's. Only a reply later than the quiet window could be the other
+        // ESC's (kVescReadReplyTimeoutMs).
         esc.appconf = VescAppconfVerdict::Unreadable;
     }
     esc.appconfSignature = signature;

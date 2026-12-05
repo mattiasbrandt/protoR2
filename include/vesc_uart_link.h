@@ -99,8 +99,10 @@ inline constexpr size_t kVescForwardedDutyFrameLen =
 // 115200 baud (an estimate, not measured on an ESC; ESC 2's comes back over
 // CAN first). A read that times out is followed by a quiet window of the same length
 // before the next request, in which anything that arrives is dropped: a
-// telemetry reply carries no CAN id, so this is what keeps a late reply from
-// one ESC from being read as the other's. A reply later than twice this is
+// telemetry reply carries no CAN id, and neither does an app config reply
+// with an unknown signature (its layout is another firmware's), so this is
+// what keeps a late reply from one ESC from being read as the other's. A
+// reply later than twice this is
 // the one case it does not cover, and its cost is one reading put on the
 // wrong foot until the next one replaces it.
 inline constexpr uint32_t kVescReadReplyTimeoutMs = 200;
