@@ -181,8 +181,8 @@ void driveTask(void* pvParameters) {
         // Foot Kill Line (include/foot_kill_line.h): after the frame, so the
         // line first goes high only once the drive path has sent one. A latch
         // drops it within one tick, the same bound the zero frame has. Only
-        // this loop ever writes it high -- the
-        // drive-disabled idle path above never reaches here.
+        // this loop ever writes it high: the drive-disabled idle path above
+        // never reaches here, so with drive disabled the line stays low.
         footKillLineDrive(estopLatched);
 #endif
 

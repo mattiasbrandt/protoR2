@@ -320,9 +320,9 @@ constexpr uint8_t PIN_I2C_SDA = 7;   // I2C data, board default
 
 // Foot Kill Line (#533, #542): one shared wire to both Flipsky Mini V6 MK5
 // foot ESCs, LOW until the drive path is up and while the Latching Estop is
-// latched (include/foot_kill_line.h). GPIO52 was the board's one free GPIO,
-// so it is driven only when that member is bound, and only builds with
-// PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC touch it. It also held docs/pin_map.md's
+// latched (include/foot_kill_line.h). Driven only when that member is the
+// bound Foot Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// touch it. GPIO52 was the board's one free GPIO and docs/pin_map.md's
 // battery-sense fallback reservation: the two now conflict. LDO caution
 // (VDD_IO_6), like GPIO 49-51.
 constexpr uint8_t PIN_FOOT_KILL = 52;  // ADC2_CHANNEL3, A7, LDO caution (VDD_IO_6)
