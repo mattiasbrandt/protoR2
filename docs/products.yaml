@@ -1842,8 +1842,14 @@ products:
       battery voltage, FET temperature, per-wheel RPM and current map onto existing
       fields; motor temperature, the fault code, and its timeout and kill-switch
       state have none. Over PPM it reports nothing and its presence cannot be
-      detected. The row's capability word is 0 pending #304's follow-up; the
-      answer differs by protocol.
+      detected. The row's capability word is 0, the R/C PWM answer, because the
+      answer differs by protocol and a row carries one: the VESC UART backend
+      declares feedback in its own profile (#547), and the browser, which reads
+      the word, does not show those readings yet. Wheel RPM is the ESC's
+      electrical RPM over the motor's pole pairs, a builder Setting (default 15,
+      a hoverboard hub motor), since the ESC's own count is in its motor config,
+      which protoR2 does not read. Over UART the kill switch's state is read
+      from status bit 21 and logged on each change.
 
       Kill switch and the estop chain (#533): KILL_SW_MODE is the only stop the
       ESC itself enforces, independent of the serial link, and the nearest thing in
