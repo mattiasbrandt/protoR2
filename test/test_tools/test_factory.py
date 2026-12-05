@@ -1,5 +1,6 @@
 """The factory's deterministic gates and guards (tools/factory.py)."""
 
+import io
 import json
 import sys
 import unittest
@@ -335,6 +336,56 @@ class Guard(unittest.TestCase):
         self.assertEqual(f.marked_since(cs, f.BOT, f.REVIEW_MARK, since), 0)
         self.assertEqual(f.marked_since(cs, f.BOT, f.REWORK_MARK, since), 1)
         self.assertEqual(f.marked_since(cs, f.BOT, "", since), 3)
+
+
+class ReviewStop(unittest.TestCase):
+    SINCE = "2026-12-05T22:03:41Z"
+
+    def run_hook(self, comments=(), active=False):
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"stop_hook_active": active}))), \
+                mock.patch.object(sys, "stdout", io.StringIO()) as out, \
+                mock.patch.object(f, "comments_of", return_value=comments) as read:
+            rc = f.main(["--repo", "o/r", "review-stop", "--number", "548", "--since", self.SINCE])
+        self.assertEqual(rc, 0)
+        return json.loads(out.getvalue()), read
+
+    def test_silent_review_gets_one_chance_to_post(self):
+        decision, read = self.run_hook()
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("gh pr comment 548", decision["reason"])
+        read.assert_called_once_with("o/r", 548)
+        decision, read = self.run_hook(active=True)
+        self.assertNotIn("decision", decision)
+        read.assert_not_called()
+
+    def test_completed_review_can_stop(self):
+        review = c(f.BOT, "<!-- factory:review sha=abcdef0 findings=0 fix=0 -->\nNo findings.",
+                   "2026-12-05T22:04:00Z")
+        decision, _ = self.run_hook([review])
+        self.assertNotIn("decision", decision)
+
+    def test_only_a_fresh_bot_review_with_findings_counts(self):
+        for review in (
+                c(f.BOT, "<!-- factory:review findings=0 -->", "2026-12-05T22:03:00Z"),
+                c(OP, "<!-- factory:review findings=0 -->", "2026-12-05T22:04:00Z"),
+                c(f.BOT, "<!-- factory:review -->", "2026-12-05T22:04:00Z")):
+            with self.subTest(review=review):
+                decision, _ = self.run_hook([review])
+                self.assertEqual(decision["decision"], "block")
+
+    def test_github_failure_is_reported_to_the_continuation(self):
+        # Exercise the real gh() failure path, which raises SystemExit.
+        with mock.patch.object(sys, "stdin", io.StringIO('{"stop_hook_active": false}')), \
+                mock.patch.object(sys, "stdout", io.StringIO()) as out, \
+                mock.patch.object(sys, "stderr", io.StringIO()) as err, \
+                mock.patch.object(f.subprocess, "run", return_value=mock.Mock(
+                    returncode=1, stdout="", stderr="network failure")):
+            self.assertEqual(f.main(["--repo", "o/r", "review-stop", "--number", "548",
+                                     "--since", self.SINCE]), 0)
+        decision = json.loads(out.getvalue())
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("GitHub", decision["reason"])
+        self.assertIn("network failure", err.getvalue())
 
 
 if __name__ == "__main__":
