@@ -101,9 +101,13 @@
             {
               "caller": "driveTask",
               "table": "kHoverboardDriveBackend"
+            },
+            {
+              "caller": "driveTask",
+              "table": "kFlipskyVescPwmDriveBackend"
             }
           ],
-          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links one, the hoverboard.",
+          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links two, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM.",
           "chain_bytes": 4912,
           "stack_bytes": 6144,
           "note": "Deepest route: driveTask -> driveBackendBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1072 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B.",
@@ -560,9 +564,13 @@
             {
               "caller": "reactionTask",
               "table": "kHoverboardDriveBackend"
+            },
+            {
+              "caller": "reactionTask",
+              "table": "kFlipskyVescPwmDriveBackend"
             }
           ],
-          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer; every row this image links is stitched as a callee. This image links one, the hoverboard.",
+          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer; every row this image links is stitched as a callee. This image links two, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM.",
           "chain_bytes": 3024,
           "stack_bytes": 4096,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B.",

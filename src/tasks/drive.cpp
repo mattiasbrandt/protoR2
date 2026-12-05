@@ -73,9 +73,16 @@ void driveTask(void* pvParameters) {
     const DriveBackend& backend = *driveActiveFootDriveMember().backend;
     const DriveBackendProfile& profile = *backend.profile;
     backend.begin(driveSerial);
-    PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d RX=%d",
-                profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
-                (unsigned long)profile.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    // A baud of 0 is a backend that speaks no serial (an R/C pulse per foot):
+    // its begin() left the UART closed, so naming one here would be false.
+    if (profile.baud != 0) {
+        PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d RX=%d",
+                    profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
+                    (unsigned long)profile.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    } else {
+        PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, no UART, GPIO %d and %d",
+                    profile.id, profile.protocol, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    }
 
     const TickType_t period = pdMS_TO_TICKS(DRIVE_FRAME_PERIOD_MS);  // 20 ms at 50 Hz
     TickType_t lastWakeTime = xTaskGetTickCount();  // Initialize for vTaskDelayUntil
@@ -166,8 +173,8 @@ void driveTask(void* pvParameters) {
 
         // Read drive backend feedback  --  non-blocking, drains available bytes.
         // Feedback is not universal, so this asks the profile rather than the
-        // controller: a backend that cannot report is compiled out of the
-        // block entirely instead of polling a wire nothing answers on.
+        // controller: a backend that cannot report skips the block every tick
+        // instead of polling a wire nothing answers on.
         // If no valid reading arrives within kFeedbackStaleMs, mark feedback
         // invalid so the UI does not display stale readings indefinitely.
         static constexpr uint32_t kFeedbackStaleMs = 5000;
