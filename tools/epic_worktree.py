@@ -39,6 +39,15 @@ fetches first and brings the local <base> level before it creates anything:
   * that worktree is dirty, or the two have diverged: refuse, and print the
     exact command, rather than merge into someone's work in progress.
 
+A BASE ORIGIN DOES NOT HAVE
+---------------------------
+`gh issue develop --base` branches on the server, so a `<base>` that was never
+pushed fails there with "could not find branch" - after this script used to
+print "using the local tip" as if that were fine. Now it stops before creating
+anything and exits 2, with one line saying to push `<base>` first. That push is
+the operator's approval (below), so the refusal is the place to ask for it.
+`--dry-run` reports the same refusal.
+
 WHAT IT DOES NOT DO
 -------------------
 It does not push `<base>` itself. That is the one act that would remove the
@@ -51,7 +60,8 @@ USAGE
                                    [--path ../wt-<issue>] [--no-push] [--dry-run]
     python3 tools/epic_worktree.py --check <path> --base <branch>
 
-Exit codes: 0 = the worktree is on the base tip; 1 = it is not, or a step failed.
+Exit codes: 0 = the worktree is on the base tip; 1 = it is not, or a step failed;
+2 = origin has no <base>, nothing created.
 """
 
 from __future__ import annotations
@@ -64,6 +74,16 @@ from pathlib import Path
 
 class StepFailed(RuntimeError):
     """A git or gh step exited non-zero; the message carries its output."""
+
+
+class BaseNotOnOrigin(RuntimeError):
+    """origin has no <base>, so `gh issue develop --base` cannot branch from it."""
+
+    def __init__(self, base: str):
+        super().__init__(
+            f"origin has no {base}: push {base} first (pushing an integration branch "
+            f"is the operator's approval, AGENTS.md \"Push and remote policy\"); nothing created"
+        )
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> str:
@@ -116,11 +136,25 @@ def checked_out_in(base: str, cwd: Path | None = None) -> Path | None:
     return None
 
 
+def origin_lacks(base: str, cwd: Path | None = None) -> bool:
+    """True only when origin answers and has no branch <base>.
+
+    `git ls-remote --exit-code` exits 2 for "no matching ref"; any other
+    failure (a network error) is not evidence the branch is absent.
+    """
+    proc = subprocess.run(
+        ["git", "ls-remote", "--exit-code", "--heads", "origin", f"refs/heads/{base}"],
+        cwd=str(cwd) if cwd else None, capture_output=True, text=True,
+    )
+    return proc.returncode == 2
+
+
 def sync_base(base: str, cwd: Path | None = None, dry_run: bool = False) -> tuple[bool, str]:
     """Fetch origin/<base> and fast-forward the local <base> onto it when it is ahead.
 
     Returns (ok, the line that says what happened). Not ok means the worktree
     must not be created: the base it would start from is not the epic's tip.
+    Raises BaseNotOnOrigin when origin has no <base>.
     """
     remote_ref = f"origin/{base}"
     fetch = subprocess.run(
@@ -128,13 +162,17 @@ def sync_base(base: str, cwd: Path | None = None, dry_run: bool = False) -> tupl
         cwd=str(cwd) if cwd else None, capture_output=True, text=True,
     )
     if fetch.returncode != 0:
-        # A base never pushed is ordinary; anything else is worth reading, but
-        # the local tip is still a base the script can stand on.
+        if origin_lacks(base, cwd=cwd):
+            raise BaseNotOnOrigin(base)
+        # Anything else (a network error) is worth reading, but the local tip
+        # is still a base the script can stand on.
         detail = (fetch.stdout + fetch.stderr).strip().splitlines()
         return True, f"fetch origin {base} failed ({detail[-1] if detail else 'no output'}); using the local tip"
     counts = left_right(base, remote_ref, cwd=cwd)
     if counts is None:
-        return True, f"origin has no {base}; using the local tip"
+        if origin_lacks(base, cwd=cwd):
+            raise BaseNotOnOrigin(base)
+        return True, f"no origin/{base} ref after the fetch; using the local tip"
     local_only, remote_only = counts
     if remote_only == 0:
         return True, f"origin/{base} has nothing {base} lacks"
@@ -286,6 +324,9 @@ def main(argv: list[str] | None = None) -> int:
     except StepFailed as exc:
         print(f"[epic-worktree] {exc}", file=sys.stderr)
         return 1
+    except BaseNotOnOrigin as exc:
+        print(f"[epic-worktree] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
