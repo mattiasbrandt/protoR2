@@ -32,7 +32,7 @@ Encoded 400x300 WebP, dark ground `#0c1525`, at most 8 KiB
 | `teeces.webp` | Teeces | roadmap | Operator-supplied photograph of a Teeces rear logic display. EXIF: Adobe Photoshop Lightroom Classic 13.5.1, 2025-01-14. | Third-party photograph of the board, used to identify it. |
 | `hoverboard.webp` | Hoverboard, hacked firmware | supported | Operator-supplied catalogue photograph of a complete Swagtron hoverboard, not of the salvaged dual-motor board protoR2 actually talks to. Kept because it is the product a builder recognises on a bench. | Manufacturer product image, used to identify the donor vehicle. |
 | `sabertooth_2x25.webp` | Sabertooth 2x25 | roadmap | Operator-supplied product photograph of a Dimension Engineering Sabertooth 2x25. | Manufacturer product image, used to identify the controller. |
-| `flipsky_vesc.webp` | Flipsky Mini V6 VESC | supported | Operator-supplied product photograph of a Flipsky Mini V6. | Manufacturer product image, used to identify the controller. |
+| `flipsky_vesc.webp` | Flipsky Mini V6 MK5 | supported | Operator-supplied product photograph of a Flipsky Mini V6. | Manufacturer product image, used to identify the controller. |
 | `dy_sv5w.webp` | DY-SV5W | supported | Operator-supplied product photograph of a DY-SV5W. | Manufacturer product image, used to identify the module. |
 | `mp3_trigger.webp` | MP3 Trigger | supported | Operator-supplied product photograph of a SparkFun MP3 Trigger. | Manufacturer product image, used to identify the module. |
 | `chirp.webp` | CHIRP Audio Trigger | supported | Operator-supplied 3D render of the CHIRP Audio Trigger Rev B (silkscreen 5C17V, dated 20260101). | Project render of the module this firmware already drives. |

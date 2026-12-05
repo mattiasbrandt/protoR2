@@ -1759,7 +1759,7 @@ products:
 
   - value: 17
     id: flipsky_vesc
-    name: Flipsky Mini V6 VESC
+    name: Flipsky Mini V6 MK5
     family: foot_drive
     protocol: rc_pwm
     status: supported
