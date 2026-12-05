@@ -20,6 +20,8 @@
 #include "config.h"               // SPEED_*, SBUS_TIMEOUT_MS, WEB_DRIVE_TIMEOUT_MS, PA_LOG_LEVEL*
 #include "dome_bearing.h"         // DomeTurnDirection - the dome's calibration words
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
+#include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
+#include "vesc_uart_link.h"       // kVescEsc2CanIdFind - the ESC 2 id that means "find it"
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
@@ -61,6 +63,10 @@ constexpr SettingWords kEasingWords = {SERVO_EASE_NONE, SERVO_EASE_COUNT, easing
 constexpr SettingWords kBootWords = {SERVO_BOOT_LIMP, SERVO_BOOT_COUNT, bootName};
 constexpr SettingWords kDomeTurnDirectionWords = {DOME_TURN_DIR_UNSET, DOME_TURN_DIR_COUNT,
                                                domeTurnDirectionName};
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+constexpr SettingWords kFootDriveProtocolWords = {(uint8_t)FootDriveProtocol::RcPwm,
+                                                  kFootDriveProtocolCount, footDriveProtocolName};
+#endif
 
 // -----------------------------------------------------------------------------
 // Settings of the droid
@@ -176,6 +182,17 @@ const ConfigSetting kConfigSettings[] = {
     PA_MEMBER("footDriveMember", "components.footDrive.member", "ftd_member", AtReboot, System,
               SystemConfig, foot_drive_member, COMPONENT_CATEGORY_FOOT_DRIVE,
               "is not a foot drive this firmware can drive"),
+    // Which wire the Flipsky Mini V6 MK5 is driven over (#544): an R/C pulse
+    // per foot, or VESC UART to ESC 1 with ESC 2 behind it on CAN. A protocol,
+    // not a second member (include/drive_foot_member.h), bound with the member
+    // at start; the hoverboard ignores it. And ESC 2's CAN id over VESC UART,
+    // read when DriveTask starts: 255 finds it with COMM_PING_CAN, any other
+    // value is the builder's override (include/vesc_uart_link.h).
+    PA_WORDS("footDriveProtocol", "components.footDrive.protocol", "ftd_proto", AtReboot, System,
+             SystemConfig, foot_drive_protocol, kFootDriveProtocolWords,
+             (uint8_t)FootDriveProtocol::RcPwm),
+    PA_RANGE("footDriveEsc2CanId", "components.footDrive.esc2CanId", "ftd_esc2_id", AtReboot, System,
+             SystemConfig, vesc_esc2_can_id, 0, kVescEsc2CanIdFind, kVescEsc2CanIdFind),
 #endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST

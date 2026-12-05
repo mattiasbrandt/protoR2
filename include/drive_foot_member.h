@@ -27,6 +27,32 @@
 #include "drive_backend.h"
 
 // -----------------------------------------------------------------------------
+// FootDriveProtocol  --  which Component Protocol a Foot Drive member that
+// speaks more than one is driven over (#544).
+//
+// The Flipsky Mini V6 MK5 is one product reached two ways: an R/C pulse per
+// foot, or VESC UART to ESC 1 with ESC 2 behind it on CAN. A protocol choice
+// changes the driver, not the product (GLOSSARY.md "Component Protocol"), so
+// it is not a second registry row: it is the components.footDrive.protocol
+// Setting, boot-latched like the member. A member with one backend, the
+// hoverboard, ignores it. The value's word is the protocol id the backend's
+// profile carries, so the Setting, the profile and the log say one word.
+// -----------------------------------------------------------------------------
+enum class FootDriveProtocol : uint8_t {
+    RcPwm = 0,     // "rc_pwm", the default: the protocol built first (#543)
+    VescUart = 1,  // "vesc_uart" (#544)
+};
+inline constexpr uint8_t kFootDriveProtocolCount = 2;
+
+// The protocol id a stored value names, or nullptr for a value no protocol
+// has. thread-safe: yes (pure).
+constexpr const char* footDriveProtocolName(uint8_t value) {
+    return value == (uint8_t)FootDriveProtocol::RcPwm      ? "rc_pwm"
+           : value == (uint8_t)FootDriveProtocol::VescUart ? "vesc_uart"
+                                                           : nullptr;
+}
+
+// -----------------------------------------------------------------------------
 // ActiveFootDriveMember  --  what this boot runs the Foot Drive family on.
 // -----------------------------------------------------------------------------
 struct ActiveFootDriveMember {
@@ -43,13 +69,16 @@ struct ActiveFootDriveMember {
     const DriveBackend* backend;
 };
 
-// Bind the Foot Drive member for this boot. `storedMemberValue` is the
-// boot-latched member setup() resolved, never the live config value: a member
-// saved while the droid is running takes effect at the next boot, exactly as a
-// Component Toggle does (ADR 0027, ADR 0042).
+// Bind the Foot Drive member for this boot. `storedMemberValue` and
+// `storedProtocol` are the values stored at boot, never the live config
+// values: a member or protocol saved while the droid is running takes effect
+// at the next boot, exactly as a Component Toggle does (ADR 0027, ADR 0042).
+// `storedProtocol` picks among the member's backends by protocol id; a value
+// none of them speaks -- any value, for a member with one backend -- binds the
+// member's first backend, its default.
 //
 // Called once, from setup(), before any task is created.
-void driveBindFootDriveMember(uint8_t storedMemberValue);
+void driveBindFootDriveMember(uint8_t storedMemberValue, uint8_t storedProtocol);
 
 // What setup() bound. Safe to read without a lock from any task: the binding
 // is written once, before any task exists, and never moves again.
