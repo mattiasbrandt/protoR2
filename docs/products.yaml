@@ -1761,63 +1761,63 @@ products:
     included: 0
     sheet: flipsky-vesc-foot-drive.md
     notes: |
-      Which protocol #310 is about is an operator decision, not a detail. #303
-      recorded this product's Component Protocol as VESC UART (vesc_uart); every
-      astromech build that runs a Flipsky does it by R/C servo PWM, one pin per
-      foot, mixed in software, and none speaks VESC UART. The choice changes the
-      board budget, the capability bits, and whether the part is a driver's worth
-      of work or two LEDC outputs.
+      The Flipsky VESC (GLOSSARY.md). Built from the spec. Not yet run on a
+      droid: the support is written from the VESC 6.02 firmware source, and the
+      operator owns no Flipsky Mini V6 MK5 to run it on (#538). It ships
+      Supported, not Tested, once its drivers land; a builder's report is what
+      sets confirmed_on_droid (#531).
 
-      Which product the entry names is also open (#310): the literal Mini V6 is
-      the MK5 (USD 67, firmware 6.02); the part builders call a "mini V6" is the
-      Mini FSESC6.7 PRO (USD 57, firmware 5.2). One driver serves both; the entry,
-      the price, the builder docs and the VESC Tool version differ. Flipsky tells
-      6.7 PRO owners not to update, so a driver must not need anything added after
-      firmware 5.2.
+      Product (operator, 2026-12-05, #531): the Flipsky Mini V6 MK5 only
+      (USD 67, firmware 6.02, hardware name 60_MK5, the Trampa VESC 6 hwconf),
+      on firebeetle2 only. The Mini FSESC6.7 PRO, the part builders have long
+      called a "mini V6", is out of scope: it ships firmware 5.2, Flipsky tells
+      owners not to update it, and the kill switch and telemetry status bit 21
+      need firmware >= 5.03. The Dual FSESC6.7 Plus is out of scope too.
+
+      Protocol (#531): both. Every astromech build that runs a Flipsky does it by
+      R/C servo PWM, one pin per foot, mixed in software, and none speaks VESC
+      UART, so R/C PWM comes first and VESC UART second. A builder picks the
+      Foot Drive in the Component Picker at runtime; the hoverboard stays the
+      default. #303 recorded the Component Protocol as VESC UART (vesc_uart),
+      which this row still carries.
 
       The seam (include/drive_backend.h) holds, with one amendment. Its
       driveBackendBegin() says "A backend that programs a hardware timeout of its
-      own does it here." A VESC backend cannot: the timeout lives in the app
-      config and no serial command sets it. begin() can only read the app config
-      (COMM_GET_APPCONF) and report what it found, or not look. A starved VESC
-      releases the motor after timeout_msec (1000 ms by default) unless the builder
-      set a brake current, so its profile must not declare Stops.
+      own does it here." No serial command sets a VESC's timeout on its own: it
+      lives in the app config. From firmware 6.00, COMM_SET_APPCONF_NO_STORE
+      rewrites the whole config for one boot without writing flash, but the blob
+      is signed and tied to the firmware version. protoR2 never writes the ESC's
+      config (#536): begin() reads timeout_msec and timeout_brake_current
+      (COMM_GET_APPCONF) and warns on the 1000 ms / 0 A defaults. A starved VESC
+      releases the motor after timeout_msec unless the builder set a brake
+      current, so its profile must not declare Stops.
 
       The frame does not fit today's seam buffer: one COMM_SET_DUTY is 10 bytes on
       the wire, above DRIVE_BACKEND_FRAME_MAX_BYTES (8), and a COMM_FORWARD_CAN to
       a second ESC is longer again.
 
-      Units. DriveOutput's speed and steer are the hoverboard's units, clamped to
-      SPEED_LIMIT_MAX (600 of its +/-1000). A VESC takes duty, amps or ERPM, and
-      the mapping is a driver decision with a safety consequence, not a scale
-      factor:
-      - duty: honest and open loop, so 600/1000 is 60 % duty; torque falls off at
-        low speed, where a droid needs it;
-      - current: torque control; a lifted foot spins up to the ERPM limit, the
-        wrong default for a droid that gets picked up;
-      - ERPM: closed loop and the best behaved, once the builder's motor model in
-        VESC Tool is right.
-      The clamp stays above the driver, which maps a clamped number. Which one is
-      right needs a motor on the ESC, not a document.
+      Units: duty on both protocols (#532). DriveOutput's speed and steer are the
+      hoverboard's units, clamped to SPEED_LIMIT_MAX (600 of its +/-1000); the
+      UART driver always sends COMM_SET_DUTY, and the guide tells PWM builders to
+      set the PPM control type to duty. Duty is honest and open loop, so
+      600/1000 is 60 % duty; expected, unverified: torque falls off at low speed,
+      where a droid needs it. The alternatives were current (a lifted foot spins
+      up to the ERPM limit) and ERPM (it needs the builder's motor model right).
+      The clamp stays above the driver, which maps a clamped number.
 
-      Mixing. driveArbiterResolve() gives one (speed, steer) pair; two independent
-      VESCs each need their own value. #304's follow-up asked whether mixing sits
-      above or below the seam and did not answer. The evidence favours below, in
-      the driver: the one Flipsky droid code mixes in software, the arbiter stays
-      pure decision logic, and a second per-wheel contract would double the seam.
-      A Dual FSESC6.7 Plus (two motors, one board) keeps the (speed, steer) shape
-      exactly.
+      Mixing: below the seam, in the Foot Mixer both Flipsky VESC drivers share
+      (#534, #541). driveArbiterResolve() still gives one (speed, steer) pair; the
+      seam is unchanged, and the builder settings reverse either foot and swap
+      sides. The Dual FSESC6.7 Plus does not keep the (speed, steer) shape: it is
+      two MCUs on internal CAN, and one user report says its master ran a command
+      on itself instead of forwarding it.
 
-      Two ESCs and the board budget:
-      - two UARTs: artoo-esp32 has no spare; firebeetle2 has UART4 unclaimed, one
-        not two;
-      - one UART plus COMM_FORWARD_CAN: a CAN wire between the ESCs and a CAN id
-        each;
-      - a Dual FSESC6.7 Plus: one board, one UART, USD 153.
-      Neither board can be wired for two serial VESCs today. Under ADR 0029's
-      "replace, never append", a serial VESC foot drive on firebeetle2 means one
-      UART, so CAN forwarding or a dual controller. R/C PPM needs two GPIOs and two
-      LEDC channels instead.
+      Two ESCs and the board budget (#535, #537): both protocols replace the
+      hoverboard and free UART1 on GPIO20/21. Over UART, UART1 reaches ESC 1 and a
+      CAN cable reaches ESC 2 by COMM_FORWARD_CAN, one request in flight; ESC 2's
+      id is found by COMM_PING_CAN, a builder setting overrides it, and no id or
+      two ids refuse to drive. A forwarded setpoint resets ESC 2's timeout too.
+      R/C PWM needs two GPIOs and LEDC channels 6-7 instead.
 
       The zero-frame rule stays, for a stronger reason: the ESC lets go one second
       after the host goes quiet, so the 50 Hz cadence is what keeps it held, and
@@ -1833,36 +1833,38 @@ products:
       detected. The row's capability word is 0 pending #304's follow-up; the
       answer differs by protocol.
 
-      Kill switch and the estop chain (open): KILL_SW_MODE is the only stop the
+      Kill switch and the estop chain (#533): KILL_SW_MODE is the only stop the
       ESC itself enforces, independent of the serial link, and the nearest thing in
-      the Foot Drive family to a Latching Estop in hardware. It costs a GPIO per ESC
-      and one VESC Tool setting. Decide before designing the harness, because it is
-      a wire.
+      the Foot Drive family to a Latching Estop in hardware (firmware >= 5.03). It
+      is optional: one GPIO52 line to both ESCs, kill-when-low on ADC2, held low
+      by estop and at boot. GPIO52 is firebeetle2's only free pin, so the line
+      conflicts with the battery-sense fallback.
 
       FAULT_CODE_BOOTING_FROM_WATCHDOG_RESET is the ESC's own version of ADR 0031's
       rule; treat it as the firmware treats its own TWDT reset.
 
-      The library's receive path is not usable here. SolidGeek/VescUart busy-waits
-      up to 100 ms per unanswered read: five drive ticks, and 30 in a row exceed the
-      3 s TWDT. The plan is a byte-at-a-time receive state machine fed from a
-      non-blocking drain, mirroring packet_process_byte(); the framing is about 40
-      lines.
+      No library's receive path is usable here. SolidGeek/VescUart busy-waits up
+      to 100 ms per unanswered read: five drive ticks, and 30 in a row exceed the
+      3 s TWDT. gitcnd/VescUartLite was read in full and is not adoptable (it
+      reads past its 70-byte ring on a COMM_GET_VALUES reply). protoR2 frames the
+      packets itself (#540).
 
       Costs to state plainly:
       - the largest provisioning step of any Foot Drive product: motor detection,
         pole count, current limits, app_to_use (APP_UART, or APP_PPM_UART /
         APP_ADC_UART, documented beside the baud), the timeout and its brake
         current, the kill switch, all in VESC Tool before the droid moves;
-      - VESC Tool must match the firmware (5.2 for a 6.7 PRO, 6.02 for an MK5);
+      - VESC Tool must match the firmware (6.02 for the Flipsky Mini V6 MK5);
       - a 4S (14 V) minimum pack, which may not be the droid's battery;
-      - one UART per ESC, CAN, or a dual controller;
+      - over UART, a CAN cable between the two ESCs and a CAN id each;
       - a driver that must not block on a request/response protocol;
       - the timeout stays the builder's setting, not the firmware's.
 
       No documented astromech build uses a V6 (the one filmed brushless R2 uses a
-      Flipsky 4.2), so every integration claim above is reasoned from the protocol
-      and this project's drive path. The product has not run on this project's
-      hardware.
+      Flipsky FSESC 4.20, confirmed by two sources), so every integration claim
+      above is reasoned from the protocol and this project's drive path, and every
+      claim about real-motor behaviour is expected, unverified. The product has
+      not run on this project's hardware.
 
   # ---------------------------------------------------------------------------
   # Sound
