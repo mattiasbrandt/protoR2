@@ -72,7 +72,8 @@
 // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC declares that the board's drive lane can be
 // wired to two Flipsky Mini V6 MK5 foot ESCs instead of a hoverboard (#531, #537): on
 // firebeetle2 the lane's GPIO 20/21 carry one R/C pulse per foot on LEDC
-// channels 6 and 7, which no other output claims. The hoverboard stays the
+// channels 6 and 7, which no other output claims, or UART1 to the first ESC
+// over VESC UART (#544, the Foot Drive protocol Setting). The hoverboard stays the
 // default Foot Drive member; which one runs is the Foot Drive Component Member,
 // chosen at reboot (ADR 0027, ADR 0042). artoo-esp32 is not a target
 // (operator, 2026-12-05, #531), so it links no Flipsky Mini V6 MK5 code at all.

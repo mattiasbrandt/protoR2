@@ -76,6 +76,13 @@ uint32_t configCacheSbusTimeoutMs();
 // them every tick (#541, #543), which is what keeps each Setting Immediate,
 // without a second whole ConfigSnapshot on DriveTask's stack.
 void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax);
+// configCacheVescEsc2CanId: components.footDrive.esc2CanId, the second Flipsky
+// Mini V6 MK5's CAN id as the builder set it, or kVescEsc2CanIdFind
+// (include/vesc_uart_link.h) to find it. The VESC UART backend reads it once,
+// when DriveTask starts it, so a saved value takes effect at the next boot
+// (#544). A narrow read, so that start costs no ConfigSnapshot on DriveTask's
+// stack.
+uint8_t configCacheVescEsc2CanId();
 #endif
 // configCacheCadenceFloorMs: the Cadence Floor in use, in ms - the stored
 // Setting, and never zero (sequenceCadenceFloorInUse(),

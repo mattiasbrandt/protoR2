@@ -282,6 +282,16 @@ struct SystemConfig {
     // hoverboard. Read once at start (ADR 0027). It sits in the byte of padding
     // after pca_address, so ConfigSnapshot does not grow.
     uint8_t foot_drive_member;
+    // Which Component Protocol a Foot Drive member that speaks more than one
+    // is driven over (#544): a FootDriveProtocol value
+    // (include/drive_foot_member.h), rc_pwm (0) or vesc_uart (1). Only the
+    // Flipsky Mini V6 MK5 has two; the hoverboard ignores it. Read once at
+    // start, with the member.
+    uint8_t foot_drive_protocol;
+    // The second Flipsky Mini V6 MK5's CAN id over VESC UART (#544): 0..254 is
+    // the builder's override, 255 (kVescEsc2CanIdFind) finds it with
+    // COMM_PING_CAN at start. Read once at start.
+    uint8_t vesc_esc2_can_id;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -413,7 +423,14 @@ struct ConfigSnapshot {
 // reversing, two uint16_t, 34 -> 38 B. Measured off a host build of this
 // header, and every chain re-walked with tools/check_task_stack_chains.py on
 // both chips before this number moved.
-static_assert(sizeof(ConfigSnapshot) == 936,
+//
+// #544 grew it to 940 B: SystemConfig.foot_drive_protocol and
+// vesc_esc2_can_id, the Flipsky Mini V6 MK5's protocol and ESC 2's CAN id. Two
+// bytes, and SystemConfig had no hole left (foot_drive_member took the last),
+// so it grew 556 -> 558 B and ConfigSnapshot, 4-byte aligned, by four.
+// Measured off a host build of this header, and every chain re-walked with
+// tools/check_task_stack_chains.py on both chips before this number moved.
+static_assert(sizeof(ConfigSnapshot) == 940,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
 

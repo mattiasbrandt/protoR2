@@ -477,8 +477,9 @@ void setup() {
     // stored at boot, so every reader takes the pointer without a lock and a
     // member saved while running takes effect at the next boot (ADR 0027). A
     // stored value this image cannot drive -- a Flipsky Mini V6 MK5 on a board without
-    // its gate -- resolves to the hoverboard.
-    driveBindFootDriveMember(bootCfg.system.foot_drive_member);
+    // its gate -- resolves to the hoverboard. The protocol is bound with it:
+    // the Flipsky Mini V6 MK5's R/C pulse or VESC UART (#544).
+    driveBindFootDriveMember(bootCfg.system.foot_drive_member, bootCfg.system.foot_drive_protocol);
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     // The kill line follows the member just bound, so it is claimed here and
     // not earlier; it is held low from here until DriveTask's first frame, and

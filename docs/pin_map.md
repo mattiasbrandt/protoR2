@@ -362,8 +362,8 @@ The other connectors, with their silkscreen labels:
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive |
-| 21 | main field, row `21` | Foot Drive RX (UART1) | UART1 | A1 | Spec sheet "Recommended allocation"; ADC1_CHANNEL5; the right foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive |
+| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
+| 21 | main field, row `21` | Foot Drive RX (UART1) | UART1 | A1 | Spec sheet "Recommended allocation"; ADC1_CHANNEL5; the right foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
 | 22 | main field, row `22` | protoR2link TX (UART2) | UART2 | A2 | Spec sheet "Recommended allocation"; ADC1_CHANNEL6 |
 | 23 | main field, row `23` | protoR2link RX (UART2) | UART2 | A3 | Spec sheet "Recommended allocation"; ADC1_CHANNEL7; protoR2link owns it from boot |
 | 7 | `I2C` block, pin `7/D` | I2C SDA | I2C | T2 | Board default SDA; P2 unimpeachable |

@@ -182,12 +182,14 @@ void test_the_speed_cap_holds_on_the_pulse_below_the_seam() {
 // The member stored before the reboot is the one bound after it. Natively the
 // image is artoo-esp32's, whose one selectable Foot Drive is the hoverboard;
 // on firebeetle2 the Flipsky Mini V6 MK5's row is bound by the same lookup,
-// which drive_foot_member.cpp's static_assert holds to the registry.
+// which drive_foot_member.cpp's static_assert holds to the registry. A
+// stored Foot Drive protocol the member does not speak changes nothing: the
+// hoverboard has one backend whatever the Setting says (#544).
 void test_the_stored_foot_drive_member_is_the_one_bound_at_boot() {
     const ComponentPartEntry* hoverboard = componentPartById(kHoverboardRegistryId);
     TEST_ASSERT_NOT_NULL(hoverboard);
 
-    driveBindFootDriveMember(hoverboard->value);
+    driveBindFootDriveMember(hoverboard->value, (uint8_t)FootDriveProtocol::VescUart);
 
     TEST_ASSERT_EQUAL_PTR(hoverboard, driveActiveFootDriveMember().part);
     TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
@@ -200,7 +202,7 @@ void test_the_hoverboard_stays_the_default_foot_drive() {
     TEST_ASSERT_EQUAL_UINT8(hoverboard->value,
                             componentCategoryDefaultMember(COMPONENT_CATEGORY_FOOT_DRIVE));
 
-    driveBindFootDriveMember(COMPONENT_MEMBER_NONE);
+    driveBindFootDriveMember(COMPONENT_MEMBER_NONE, (uint8_t)FootDriveProtocol::RcPwm);
 
     TEST_ASSERT_EQUAL_PTR(hoverboard, driveActiveFootDriveMember().part);
     TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
@@ -215,7 +217,7 @@ void test_a_flipsky_selection_without_the_gate_is_refused() {
     TEST_ASSERT_NOT_NULL(flipsky);
     TEST_ASSERT_FALSE(componentPartIsSelectable(*flipsky));
 
-    driveBindFootDriveMember(flipsky->value);
+    driveBindFootDriveMember(flipsky->value, (uint8_t)FootDriveProtocol::VescUart);
 
     TEST_ASSERT_EQUAL_STRING(kHoverboardRegistryId, driveActiveFootDriveMember().part->id);
     TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
