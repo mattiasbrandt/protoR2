@@ -59,7 +59,12 @@ serial port, Section 8.3).
 - **Both protocols:** R/C PWM, and VESC UART with the second ESC reached by
   `COMM_FORWARD_CAN`. Both command **duty** (#532).
 - **Picking it:** the builder picks this Foot Drive in the Component Picker at
-  runtime. The hoverboard stays the default.
+  runtime. The hoverboard stays the default. Which of the two protocols it is
+  driven over is a Setting read at boot, R/C PWM unless changed (#544).
+- **The second ESC over UART:** ESC 1 is the left foot on the drive UART and
+  ESC 2 the right, behind it on CAN. ESC 2's CAN id is found at start with
+  `COMM_PING_CAN` unless a Setting names it; no id, or more than one, refuses
+  to drive and logs why (#544).
 - **Mixing:** below the drive seam, in the Foot Mixer both drivers share (#534).
 - **ESC timeout:** protoR2 reads `timeout_msec` and `timeout_brake_current` and
   warns on the 1000 ms / 0 A defaults. It never writes the ESC's config (#536).

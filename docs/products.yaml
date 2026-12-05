@@ -1788,8 +1788,10 @@ products:
       Foot Drive in the Component Picker at runtime; the hoverboard stays the
       default. #303 recorded the Component Protocol as VESC UART (vesc_uart). A
       row carries one protocol, and this one carries rc_pwm, the protocol built
-      first (#543): one R/C pulse per foot on the drive lane's two pins. How the
-      same member also carries vesc_uart is #544's to add.
+      first (#543): one R/C pulse per foot on the drive lane's two pins. The
+      same member also speaks vesc_uart (#544): which of the two a droid runs
+      is the components.footDrive.protocol Setting, read at boot, not a second
+      row, because a protocol choice changes the driver and not the product.
 
       The seam (include/drive_backend.h) holds, with one amendment. Its
       begin() call says "A backend that programs a hardware timeout of its
@@ -1802,9 +1804,9 @@ products:
       releases the motor after timeout_msec unless the builder set a brake
       current, so its profile must not declare Stops.
 
-      The frame does not fit today's seam buffer: one COMM_SET_DUTY is 10 bytes on
-      the wire, above DRIVE_BACKEND_FRAME_MAX_BYTES (8), and a COMM_FORWARD_CAN to
-      a second ESC is longer again.
+      The frame did not fit the seam's buffer: one COMM_SET_DUTY is 10 bytes on
+      the wire and a COMM_FORWARD_CAN of it to the second ESC is 12, so #544
+      raised DRIVE_BACKEND_FRAME_MAX_BYTES from 8 to 12.
 
       Units: duty on both protocols (#532). DriveOutput's speed and steer are the
       hoverboard's units, clamped to SPEED_LIMIT_MAX (600 of its +/-1000); the
