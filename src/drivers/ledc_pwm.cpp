@@ -32,6 +32,10 @@ static uint8_t s_configuredMask = 0;
 // read-modify-writing one byte could drop the other's bit. Each mask has one
 // writer. Written once per foot, before DriveTask's first send.
 static uint8_t s_footConfiguredMask = 0;
+
+// ledcPwmInit() completed: the timer the foot channels share is running. Only
+// the foot attach asks (ledcPwmReady()); written once in setup().
+static bool s_ready = false;
 #endif
 
 // Whether a write may go to `channel`: a servo or dome channel in the init
@@ -143,6 +147,9 @@ bool ledcPwmInit(uint8_t enabledMask) {
 
     ESP_LOGI(TAG, "LEDC PWM initialized: %d channels @ %dHz", (int)configuredCount,
              LEDC_FREQUENCY_HZ);
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    s_ready = true;
+#endif
     return true;
 }
 
@@ -187,6 +194,10 @@ bool ledcPwmAttachFoot(uint8_t channel, uint16_t pulseUs) {
         ESP_LOGE(TAG, "Channel %d is not a foot channel", channel);
         return false;
     }
+    if (!s_ready) {
+        ESP_LOGE(TAG, "Foot channel %d not attached: LEDC init did not complete", channel);
+        return false;
+    }
 
     ledc_channel_config_t channelConfig = {};
     channelConfig.gpio_num = kChannelGpio[channel];
@@ -204,6 +215,10 @@ bool ledcPwmAttachFoot(uint8_t channel, uint16_t pulseUs) {
     }
     s_footConfiguredMask = (uint8_t)(s_footConfiguredMask | (1 << channel));
     return true;
+}
+
+bool ledcPwmReady() {
+    return s_ready;
 }
 
 #endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC

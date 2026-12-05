@@ -220,8 +220,15 @@ bool ledcPwmSetPulseWidth(uint8_t channel, uint16_t pulseUs);
 // its stop is that neutral pulse, held. Called once by the Flipsky Mini V6 MK5
 // drive backend's begin(), on DriveTask, after ledcPwmInit() configured the
 // timer in setup(); like ledcPwmAttach() it allocates nothing there. Returns
-// false with a log if the channel is not a foot channel or LEDC refuses.
+// false with a log if the channel is not a foot channel, if ledcPwmInit() has
+// not completed (ledcPwmReady()), or if LEDC refuses.
 bool ledcPwmAttachFoot(uint8_t channel, uint16_t pulseUs);
+
+// Whether ledcPwmInit() ran to the end and the shared timer is configured.
+// Set once in setup(), before any task exists, and never cleared, so DriveTask
+// reads it without a lock. A foot attach refuses without it: a channel bound
+// to a timer that never ran would put no pulse on the pin, with nothing logged.
+bool ledcPwmReady();
 #endif
 
 // Take the pulse off a channel (ADR 0043, #364): duty 0, so the pin sits low
