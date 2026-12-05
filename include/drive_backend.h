@@ -9,7 +9,7 @@
 //   - the DriveTask speed cap and the failsafe zeroing  (driveArbiterResolve())
 //   - the latching estop                                (include/failsafe_gate.h)
 //   - the 50 Hz zero-frame continuity guarantee         (the unconditional
-//                                                        driveBackendSend() in
+//                                                        DriveBackend::send() in
 //                                                        src/tasks/drive.cpp)
 //
 // Those four are AGENTS.md safety invariants. A seam that let any of them
@@ -30,6 +30,12 @@
 // generic emitter cannot pick a cadence without asking the backend. None of
 // these far ends can be trusted to stop the wheels in time on its own, which
 // is why zero-frame continuity sits above the seam and is unconditional.
+//
+// WHICH BACKEND RUNS is a runtime choice, not a build's (#543): every backend
+// this image carries is linked, each as one DriveBackend row below, and the
+// Foot Drive Component Member picks one at boot (include/drive_foot_member.h,
+// ADR 0027, ADR 0042). Only the row DriveTask calls changes; the tick, the cap
+// and the estop above it do not.
 // =============================================================================
 #pragma once
 
@@ -71,6 +77,84 @@ constexpr bool driveBackendReportsFeedback(const char* registryId) {
     return (componentPartCapabilities(registryId) & DRIVE_CAP_REPORTS_FEEDBACK) != 0;
 }
 
+// Longest wire frame any backend in the catalogue emits. Sized here so the
+// caller's buffer is a fixed stack allocation on the Core 1 real-time path.
+constexpr size_t DRIVE_BACKEND_FRAME_MAX_BYTES = 8;
+
+// Drive telemetry a backend can report back. Not universal: a backend whose
+// profile says reportsFeedback == false never fills one in.
+struct DriveFeedback {
+    int16_t batteryRaw;    // V x 100
+    int16_t boardTempRaw;  // degC x 10
+    int16_t speedR;        // right wheel, RPM
+    int16_t speedL;        // left wheel, RPM
+    int16_t currentL;      // left wheel current x 100 = A (0 where unreported)
+    int16_t currentR;      // right wheel current x 100 = A (0 where unreported)
+};
+
+// Whether this backend's feedback frames carry a motor current. A frame that
+// does not still fills DriveFeedback.currentL/R - with 0 - so a reader that
+// needs to tell "no current drawn" from "no current reported" asks here.
+enum class DriveCurrentReport : uint8_t {
+    Unknown = 0,  // no feedback frame decoded since begin
+    Reported,
+    NotReported,
+};
+
+// -----------------------------------------------------------------------------
+// DriveBackend -- one linked backend: its profile and the four calls DriveTask
+// and the reaction readers make on it. A row is constant and lives in flash;
+// which row runs is bound once in setup() (include/drive_foot_member.h).
+// -----------------------------------------------------------------------------
+struct DriveBackend {
+    const DriveBackendProfile* profile;
+
+    // currentReport()
+    // thread-safe: any task. It reads decode state DriveTask owns without a
+    // lock, and may: the answer is two flags, each a single byte the decoder
+    // sets on the first good frame and then leaves. The worst a reader can see
+    // is that one frame's answer half-written, for one read, and a current that
+    // is not reported reads 0 either way. Nothing is added to DriveTask's loop
+    // for it.
+    DriveCurrentReport (*currentReport)();
+
+#ifdef ARDUINO_ARCH_ESP32
+    // begin()
+    // Opens whatever the backend drives on the drive lane and resets whatever
+    // decode state it keeps. Called once by DriveTask, before the first send. A
+    // backend that programs a hardware timeout of its own does it here. A
+    // backend that does not speak serial leaves `uart` closed: the lane's pins
+    // are then its own.
+    void (*begin)(HardwareSerial& uart);
+
+    // send()
+    // Emit one command. Called every tick by DriveTask, including the zero
+    // frames -- suppressing a frame is not a backend's decision to make.
+    // thread-safe: must only be called from the task that owns the drive lane.
+    void (*send)(HardwareSerial& uart, int16_t speed, int16_t steer);
+
+    // pollFeedback()
+    // Non-blocking; drains whatever the backend has to say and reports true
+    // when a complete reading was decoded. Always false where the profile
+    // declares no feedback, and DriveTask does not call it there.
+    // thread-safe: must only be called from the task that owns the drive lane.
+    bool (*pollFeedback)(HardwareSerial& uart, DriveFeedback* out);
+#endif
+};
+
+// The generic tick is fixed and the backend declares what it needs; this is
+// the guard that stops the two drifting apart. A backend that declares a
+// deadline shorter than the emitter's tick is a build error, not a droid that
+// misses its own deadline on the bench. Every linked profile is held to it,
+// because any of them can be the one a droid boots on.
+constexpr bool driveBackendFedInTime(const DriveBackendProfile& profile) {
+    return DRIVE_FRAME_PERIOD_MS <= profile.continuityDeadlineMs;
+}
+
+#if !PA_CAP_DRIVE_BACKEND_HOVERBOARD && !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+  #error "no Board Capability Gate selects a drive backend: add a row and select it here"
+#endif
+
 #if PA_CAP_DRIVE_BACKEND_HOVERBOARD
 // The hoverboard's Component Registry id, named once so the profile's id and
 // the row its feedback bit is read from cannot be two different spellings.
@@ -87,7 +171,7 @@ static_assert(componentPartExists(kHoverboardRegistryId),
 // wheels in one tick instead of after that window. Drifts is the honest class
 // for both firmwares: the held window is motion nobody commanded. That is why
 // zero-frame continuity is unconditional above this line.
-inline constexpr DriveBackendProfile kDriveBackend = {
+inline constexpr DriveBackendProfile kHoverboardDriveProfile = {
     .id = kHoverboardRegistryId,
     .protocol = "hoverboard_gen2x",
     .baud = 115200,
@@ -95,80 +179,66 @@ inline constexpr DriveBackendProfile kDriveBackend = {
     .starvation = DriveStarvation::Drifts,
     .reportsFeedback = driveBackendReportsFeedback(kHoverboardRegistryId),
 };
-#else
-  #error "no Board Capability Gate selects a drive backend: add a row and select it here"
-#endif
-
-// The generic tick is fixed and the backend declares what it needs; this is
-// the guard that stops the two drifting apart. A backend that declares a
-// deadline shorter than the emitter's tick is a build error, not a droid that
-// misses its own deadline on the bench.
-static_assert(DRIVE_FRAME_PERIOD_MS <= kDriveBackend.continuityDeadlineMs,
-    "the generic drive tick is slower than this backend's continuity deadline:"
+static_assert(driveBackendFedInTime(kHoverboardDriveProfile),
+    "the generic drive tick is slower than the hoverboard's continuity deadline:"
     " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
 
-// Longest wire frame any backend in the catalogue emits. Sized here so the
-// caller's buffer is a fixed stack allocation on the Core 1 real-time path.
-constexpr size_t DRIVE_BACKEND_FRAME_MAX_BYTES = 8;
-
-// Drive telemetry a backend can report back. Not universal: a backend whose
-// profile says reportsFeedback == false never fills one in.
-struct DriveFeedback {
-    int16_t batteryRaw;    // V x 100
-    int16_t boardTempRaw;  // degC x 10
-    int16_t speedR;        // right wheel, RPM
-    int16_t speedL;        // left wheel, RPM
-    int16_t currentL;      // left wheel current x 100 = A (0 where unreported)
-    int16_t currentR;      // right wheel current x 100 = A (0 where unreported)
-};
+// Defined in src/drivers/drive_backend_hoverboard.cpp.
+extern const DriveBackend kHoverboardDriveBackend;
 
 // -----------------------------------------------------------------------------
-// driveBackendEncode()
-// Pure step: encode one resolved command into the backend's wire frame.
-// This is where the seam's (speed, steer) argument order meets whatever order
-// the wire uses, and it is separated from the write for exactly that reason --
+// hoverboardDriveEncode()
+// Pure step: encode one resolved command into the hoverboard's wire frame.
+// This is where the seam's (speed, steer) argument order meets the wire's
+// (steer, speed), and it is separated from the write for exactly that reason --
 // a transposition here swaps throttle and steering on a real droid, and it is
 // invisible in a build.
 // Returns the frame length, or 0 if bufSize cannot hold a whole frame. Never
 // writes a partial frame.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
-size_t driveBackendEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t steer);
+size_t hoverboardDriveEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t steer);
+#endif  // PA_CAP_DRIVE_BACKEND_HOVERBOARD
 
-// Whether this backend's feedback frames carry a motor current. A frame that
-// does not still fills DriveFeedback.currentL/R - with 0 - so a reader that
-// needs to tell "no current drawn" from "no current reported" asks here.
-enum class DriveCurrentReport : uint8_t {
-    Unknown = 0,  // no feedback frame decoded since begin
-    Reported,
-    NotReported,
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// The Flipsky Mini V6 MK5's Component Registry id, named once for the same
+// reason as the hoverboard's.
+inline constexpr char kFlipskyVescRegistryId[] = "flipsky_vesc";
+static_assert(componentPartExists(kFlipskyVescRegistryId),
+              "the drive backend cites a product id no Component Registry row declares");
+
+// Two Flipsky Mini V6 MK5 ESCs, one per foot, each fed a standard R/C servo
+// pulse on one drive lane pin (src/drivers/drive_backend_flipsky_vesc_pwm.cpp,
+// #543). No serial: the baud is 0 and the drive UART is never opened, so the
+// lane's two pins are the pulses'. The ESC reports nothing back over a pulse
+// (docs/spec-sheets/flipsky-vesc-foot-drive.md, "R/C PPM"), which the
+// registry row's capability word already says.
+//
+// Starvation, from the spec sheet ("The motor timeout stops nothing", "R/C
+// PPM"): when its pulses stop, the ESC holds the last command for its
+// timeout_msec, 1000 ms by default, and then applies timeout_brake_current,
+// 0.0 A by default - which releases the motor, so the droid coasts. Neither is
+// protoR2's to set (#536). Drifts is the honest class, and the held second is
+// why a pulse every tick, zero frames included, is what lets a zero command
+// reach the feet in one tick.
+//
+// One thing the deadline does not cover, said here because it is not the
+// UART backends' shape: LEDC repeats the last pulse on its own. If DriveTask
+// itself stalls, the feet keep the last command it wrote, not a starved ESC's
+// timeout, until the task watchdog resets the controller (WATCHDOG_TIMEOUT_S)
+// and the pins go quiet. The TWDT bounds it; nothing on this side shortens it.
+inline constexpr DriveBackendProfile kFlipskyVescPwmDriveProfile = {
+    .id = kFlipskyVescRegistryId,
+    .protocol = componentPartProtocol(kFlipskyVescRegistryId),
+    .baud = 0,
+    .continuityDeadlineMs = 20,
+    .starvation = DriveStarvation::Drifts,
+    .reportsFeedback = driveBackendReportsFeedback(kFlipskyVescRegistryId),
 };
+static_assert(driveBackendFedInTime(kFlipskyVescPwmDriveProfile),
+    "the generic drive tick is slower than the Flipsky Mini V6 MK5's continuity deadline:"
+    " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
 
-// driveBackendCurrentReport()
-// thread-safe: any task. It reads decode state DriveTask owns without a lock,
-// and may: the answer is two flags, each a single byte the decoder sets on the
-// first good frame and then leaves. The worst a reader can see is that one
-// frame's answer half-written, for one read, and a current that is not
-// reported reads 0 either way. Nothing is added to DriveTask's loop for it.
-DriveCurrentReport driveBackendCurrentReport();
-
-#ifdef ARDUINO_ARCH_ESP32
-// driveBackendBegin()
-// Opens the drive lane at the backend's own baud and resets whatever decode
-// state it keeps. Call once, before the first send. A backend that programs a
-// hardware timeout of its own does it here.
-void driveBackendBegin(HardwareSerial& uart);
-
-// driveBackendSend()
-// Emit one command frame. Called every tick by DriveTask, including the zero
-// frames -- suppressing a frame is not a backend's decision to make.
-// thread-safe: must only be called from the task that owns the serial port.
-void driveBackendSend(HardwareSerial& uart, int16_t speed, int16_t steer);
-
-// driveBackendPollFeedback()
-// Non-blocking; drains whatever the backend has to say and reports true when a
-// complete reading was decoded. Always false where the profile declares no
-// feedback.
-// thread-safe: must only be called from the task that owns the serial port.
-bool driveBackendPollFeedback(HardwareSerial& uart, DriveFeedback* out);
-#endif
+// Defined in src/drivers/drive_backend_flipsky_vesc_pwm.cpp.
+extern const DriveBackend kFlipskyVescPwmDriveBackend;
+#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC

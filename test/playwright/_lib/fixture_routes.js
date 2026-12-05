@@ -208,6 +208,17 @@ const domePulseToShare = (pulseUs, neutralUs, minUs, maxUs, smallestUs) => {
   return 0;
 };
 
+// The fixture droid's Board Capability Gates: an artoo_esp32's
+// (include/config.h). The identity it reports and the registry rows it reads
+// as included are both answered from here, so the two cannot disagree.
+const ARTOO_BOARD_CAPABILITIES = {
+  PA_CAP_NATIVE_WIFI: true,
+  PA_CAP_HOSTED_WIFI: false,
+  PA_CAP_DRIVE_BACKEND_HOVERBOARD: true,
+  PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: false,
+  PA_CAP_DEDICATED_AUDIO_UART: false,
+};
+
 // The Component Registry, read from the one file the firmware builds it from.
 const readRegistry = () => {
   const source = fs.readFileSync(path.join(REPO, 'include', 'component_registry.inc'), 'utf8');
@@ -223,14 +234,14 @@ const readRegistry = () => {
     const status = match[6].toLowerCase();
     const tail = match[7];
     // The last argument is `included`: a literal, the board test, or a
-    // capability macro that is 1 on the artoo_esp32 build.
+    // capability macro, read as the artoo_esp32 declares it.
     const includedExpr = tail.slice(tail.lastIndexOf(',') + 1).trim();
     let included;
     if (includedExpr === '1') included = true;
     else if (includedExpr === '0') included = false;
     else if (includedExpr.includes('PA_BOARD_ARTOO_ESP32')) included = true;
     else if (includedExpr.includes('PA_BOARD_FIREBEETLE2')) included = false;
-    else if (includedExpr.startsWith('PA_CAP_')) included = true;
+    else if (includedExpr in ARTOO_BOARD_CAPABILITIES) included = ARTOO_BOARD_CAPABILITIES[includedExpr];
     else throw new Error(`component_registry.inc: cannot read "included" for ${match[2]}: ${includedExpr}`);
     // The first argument after `status` is `confirmed_on_droid`, one of two
     // words (include/component_registry.inc column notes).
@@ -430,12 +441,7 @@ const identityOf = (droid) => {
     board: 'artoo_esp32',
     learned_sequence_cap: 5,
     learned_sequence_max_bytes: 12288,
-    board_capabilities: {
-      PA_CAP_NATIVE_WIFI: true,
-      PA_CAP_HOSTED_WIFI: false,
-      PA_CAP_DRIVE_BACKEND_HOVERBOARD: true,
-      PA_CAP_DEDICATED_AUDIO_UART: false,
-    },
+    board_capabilities: { ...ARTOO_BOARD_CAPABILITIES },
     board_lanes: {
       drive: { uart: 1, tx: 16, rx: 17 },
       audio: { uart: 2, tx: 26, rx: 35 },

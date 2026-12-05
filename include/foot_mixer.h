@@ -2,7 +2,7 @@
 // include/foot_mixer.h
 //
 // The Foot Mixer (#541): one resolved (speed, steer) pair into one command per
-// foot, for a Foot Drive whose controller cannot mix them itself - an MK5's
+// foot, for a Foot Drive whose controller cannot mix them itself - a Flipsky Mini V6 MK5's
 // two ESCs, over R/C PWM or VESC UART. Pure logic, header-only: no hardware,
 // no FreeRTOS, no heap, so a backend may call it on the Core 1 real-time path
 // every tick.
@@ -39,8 +39,9 @@
 #include "config.h"  // SPEED_LIMIT_MAX - the DriveTask speed cap, never exceeded
 
 // The builder's three Foot Mixer Settings (src/config_settings.cpp, Drive
-// section). A mixing Foot Drive backend (MK5, #543/#544, not in this firmware
-// yet) reads them from the config cache each tick; a hoverboard ignores them.
+// section, declared only where PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC is 1). The
+// Flipsky Mini V6 MK5 backend reads them from the config cache each tick
+// (configCacheReadFootMix(), #543); a hoverboard ignores them.
 struct FootMixSettings {
     bool reverseLeft;   // negate the left output
     bool reverseRight;  // negate the right output
@@ -66,8 +67,10 @@ inline int32_t footMixBound(int16_t speedLimitMax) {
 // -----------------------------------------------------------------------------
 // footMix()
 // The rule above. Summed in 32 bits, so no input pair can wrap before the
-// saturation. `speedLimitMax` is the limit the arbiter resolved this tick with
-// (DriveArbiterConfig::speedLimitMax).
+// saturation. `speedLimitMax` is the live drive.speedLimitMax, which the
+// calling backend reads from the config cache each tick (configCacheReadFootMix()).
+// It may be one tick newer than the limit the arbiter clamped speed and steer
+// with, and footMixBound() holds it to SPEED_LIMIT_MAX either way.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
 inline FootMix footMix(int16_t speed, int16_t steer, int16_t speedLimitMax,

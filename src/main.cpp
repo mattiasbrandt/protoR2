@@ -16,6 +16,7 @@
 
 #include "audio_dollar_parser.h"
 #include "audio_sound_member.h"
+#include "drive_foot_member.h"
 #include "audio_task.h"
 #include "aux_led.h"
 #include "config_store.h"
@@ -470,6 +471,13 @@ void setup() {
     const ComponentPartEntry* bootServoMember = componentResolveMember(
         COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, bootCfg.system.body_servo_member);
     configCacheSetActiveBodyServoMember(bootServoMember != nullptr ? bootServoMember->value : 0);
+    // The Foot Drive backend DriveTask calls (#543), bound here for the same
+    // reasons as the sound module: once, before any task exists, from the value
+    // stored at boot, so every reader takes the pointer without a lock and a
+    // member saved while running takes effect at the next boot (ADR 0027). A
+    // stored value this image cannot drive -- a Flipsky Mini V6 MK5 on a board without
+    // its gate -- resolves to the hoverboard.
+    driveBindFootDriveMember(bootCfg.system.foot_drive_member);
     RcInputStartupPlan rcPlan = rcInputStepStartupPlan(activeRc);
 
     // Layer 4: Task Watchdog Timer.

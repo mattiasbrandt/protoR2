@@ -26,7 +26,8 @@
 #   name        the operator-visible family name
 #   member_key  the NVS key of its Component Member Setting, or null where it
 #               has none (one exists only where more than one member is
-#               selectable)
+#               selectable, which is counted per image: a key here is reported
+#               only on an image that carries more than one)
 #   comment     prose above the family's row in the registry, or absent
 #   section     the banner above the family's products in the registry
 #
@@ -142,7 +143,14 @@ families:
   - id: foot_drive
     enumerator: COMPONENT_CATEGORY_FOOT_DRIVE
     name: Foot Drive
-    member_key: null
+    member_key: ftd_member
+    comment: |
+      Foot Drive has a member setting where the image carries more than one
+      Foot Drive: firebeetle2, where the Flipsky Mini V6 MK5 is built beside the
+      hoverboard (#543). "ftd_member" is its NVS key, the footDriveMember
+      Setting (src/config_settings.cpp), declared only on such an image; on
+      artoo-esp32 the hoverboard is the only member and identity reports no key
+      (componentCategoryMemberKey()).
     section: |
       Foot Drive -- what drives the feet.
 
@@ -1750,15 +1758,15 @@ products:
       The product has not run on this project's hardware.
 
   - value: 17
-    id: flipsky_mini_v6_vesc
-    name: Flipsky Mini V6 VESC
+    id: flipsky_vesc
+    name: Flipsky Mini V6 MK5
     family: foot_drive
-    protocol: vesc_uart
-    status: roadmap
+    protocol: rc_pwm
+    status: supported
     confirmed_on_droid: false
     capabilities: []
-    gate: null
-    included: 0
+    gate: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    included: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     sheet: flipsky-vesc-foot-drive.md
     notes: |
       The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a
@@ -1778,11 +1786,13 @@ products:
       R/C servo PWM, one pin per foot, mixed in software, and none speaks VESC
       UART, so R/C PWM comes first and VESC UART second. A builder picks the
       Foot Drive in the Component Picker at runtime; the hoverboard stays the
-      default. #303 recorded the Component Protocol as VESC UART (vesc_uart),
-      which this row still carries.
+      default. #303 recorded the Component Protocol as VESC UART (vesc_uart). A
+      row carries one protocol, and this one carries rc_pwm, the protocol built
+      first (#543): one R/C pulse per foot on the drive lane's two pins. How the
+      same member also carries vesc_uart is #544's to add.
 
       The seam (include/drive_backend.h) holds, with one amendment. Its
-      driveBackendBegin() says "A backend that programs a hardware timeout of its
+      begin() call says "A backend that programs a hardware timeout of its
       own does it here." No serial command sets a VESC's timeout on its own: it
       lives in the app config. From firmware 6.00, COMM_SET_APPCONF_NO_STORE
       rewrites the whole config for one boot without writing flash, but the blob
