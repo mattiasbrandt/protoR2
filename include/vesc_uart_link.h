@@ -70,8 +70,9 @@ struct VescUartPort {
 inline constexpr uint8_t kVescEsc2CanIdFind = 255;
 
 // The motor pole pairs Setting's range and default (components.footDrive.polePairs,
-// src/config_settings.cpp). 15 is a hoverboard hub motor's. VESC Tool takes
-// up to 128 poles, 64 pairs.
+// src/config_settings.cpp). 15 is the usual count for a hoverboard hub motor
+// (expected, unverified: no motor was counted for this). 64 pairs is a
+// generous ceiling, not a VESC limit read from its source.
 inline constexpr uint8_t kVescPolePairsMin = 1;
 inline constexpr uint8_t kVescPolePairsMax = 64;
 inline constexpr uint8_t kVescPolePairsDefault = 15;
@@ -93,9 +94,10 @@ inline constexpr size_t kVescForwardedDutyFrameLen =
     kVescShortFrameOverhead + 2 + kVescSetDutyPayloadLen;
 
 // How long a read (app config or telemetry) waits for its reply. ESC 1
-// answers from its command thread at once; the longest reply, ESC 2's app
-// config forwarded back over CAN, is about 300 bytes, under 30 ms at 115200
-// baud. A read that times out is followed by a quiet window of the same length
+// answers from its command thread at once; the longest reply, an app config,
+// is a long (start byte 3) frame of a few hundred bytes, a few tens of ms at
+// 115200 baud (an estimate, not measured on an ESC; ESC 2's comes back over
+// CAN first). A read that times out is followed by a quiet window of the same length
 // before the next request, in which anything that arrives is dropped: a
 // telemetry reply carries no CAN id, so this is what keeps a late reply from
 // one ESC from being read as the other's. A reply later than twice this is
@@ -222,7 +224,10 @@ size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t can
 //   - which wheel: the Foot Mixer's settings (include/foot_mixer.h) put a foot
 //     on an ESC, so they are undone here the same way. footSwap means ESC 1
 //     carries the right foot; a reversed output means that ESC turns backwards
-//     for a forward foot, so its RPM and current are negated.
+//     for a forward foot, so its RPM and current are negated. The RPM sign is
+//     the motor's direction; that the current's sign follows it too
+//     (torque in the motor's frame, not motoring versus braking) is expected,
+//     unverified. Every reader today uses magnitudes only.
 //   - battery: ESC 1's input voltage, V x 10 on the wire and V x 100 in
 //     DriveFeedback. Both ESCs are on one pack, and ESC 1 is the one on the
 //     wire.

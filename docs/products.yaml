@@ -1799,8 +1799,9 @@ products:
       lives in the app config. From firmware 6.00, COMM_SET_APPCONF_NO_STORE
       rewrites the whole config for one boot without writing flash, but the blob
       is signed and tied to the firmware version. protoR2 never writes the ESC's
-      config (#536): begin() reads timeout_msec and timeout_brake_current
-      (COMM_GET_APPCONF) and warns on the 1000 ms / 0 A defaults. A starved VESC
+      config (#536): once both ESCs are driven, the UART link reads
+      timeout_msec and timeout_brake_current (COMM_GET_APPCONF) and warns on a
+      0 A brake current or a timeout of 0 (#547). A starved VESC
       releases the motor after timeout_msec unless the builder set a brake
       current, so its profile must not declare Stops.
 

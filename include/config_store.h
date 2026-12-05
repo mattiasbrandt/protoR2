@@ -438,9 +438,9 @@ struct ConfigSnapshot {
 // Measured off a host build of this header, and every chain re-walked with
 // tools/check_task_stack_chains.py on both chips before this number moved.
 //
-// #547's SystemConfig.vesc_pole_pairs took the byte of padding #544 left at
-// SystemConfig's end (558 -> 560 B with it), so ConfigSnapshot stayed at 940.
-// Measured off a host build of this header.
+// #547 added SystemConfig.vesc_pole_pairs: SystemConfig grew 558 -> 560 B,
+// and ConfigSnapshot's own alignment padding took the two bytes, so it stayed
+// at 940. Measured off a host build of this header.
 static_assert(sizeof(ConfigSnapshot) == 940,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");

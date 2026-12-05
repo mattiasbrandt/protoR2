@@ -11,7 +11,9 @@
 // row's word rather than restating it (include/drive_backend.h), and the Foot
 // Drive page reads the same word off GET /api/identity/components, so the
 // firmware, the lineup and the browser cannot disagree about what a Foot Drive
-// reports.
+// reports. The one exception is a member with two protocols that answer
+// differently: the Flipsky Mini V6 MK5's VESC UART profile reports where its
+// R/C PWM profile and this word do not (#547, include/drive_backend.h).
 //
 // Its own header rather than a line in include/drive_backend.h because the
 // dependency runs both ways: the registry needs these names to expand its

@@ -194,9 +194,10 @@ const ConfigSetting kConfigSettings[] = {
     PA_RANGE("footDriveEsc2CanId", "components.footDrive.esc2CanId", "ftd_esc2_id", AtReboot, System,
              SystemConfig, vesc_esc2_can_id, 0, kVescEsc2CanIdFind, kVescEsc2CanIdFind),
     // The motors' pole pairs over VESC UART (#547), which turn the ESCs'
-    // electrical RPM into wheel RPM. 15 is a hoverboard hub motor's (30
-    // magnets), the motor a droid moving from a hoverboard Foot Drive keeps;
-    // any other motor's count is the builder's to enter, as in VESC Tool.
+    // electrical RPM into wheel RPM. 15 is the usual hoverboard hub motor
+    // count (expected, unverified), the motor a droid moving from a hoverboard
+    // Foot Drive may keep; any other motor's count is the builder's to enter,
+    // as in VESC Tool.
     // Immediate: the backend reads it with each telemetry reading.
     PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
              SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),

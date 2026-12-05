@@ -73,6 +73,9 @@ struct DriveBackendProfile {
 // back. Read from the row's own capability word rather than written into the
 // profile, so the firmware's answer and the one GET /api/identity/components
 // gives the browser are the same declaration and cannot drift apart (ADR 0042).
+// The Flipsky Mini V6 MK5's VESC UART profile is the one row that does not
+// read it, because its answer is the protocol's and not the product's; its
+// static_assert below holds the two apart only while the word says 0 (#547).
 constexpr bool driveBackendReportsFeedback(const char* registryId) {
     return (componentPartCapabilities(registryId) & DRIVE_CAP_REPORTS_FEEDBACK) != 0;
 }
