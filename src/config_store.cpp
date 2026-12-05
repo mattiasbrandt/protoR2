@@ -775,6 +775,17 @@ uint32_t configCacheSbusTimeoutMs() {
     return timeoutMs;
 }
 
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax) {
+    taskENTER_CRITICAL(&configCacheMux);
+    settings->reverseLeft = configCache.drive.footReverseLeft;
+    settings->reverseRight = configCache.drive.footReverseRight;
+    settings->swap = configCache.drive.footSwap;
+    *speedLimitMax = configCache.drive.speedLimitMax;
+    taskEXIT_CRITICAL(&configCacheMux);
+}
+#endif
+
 uint32_t configCacheCadenceFloorMs() {
     taskENTER_CRITICAL(&configCacheMux);
     const uint32_t storedMs = configCache.system.cadence_floor_ms;

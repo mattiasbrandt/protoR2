@@ -199,3 +199,46 @@ extern const DriveBackend kHoverboardDriveBackend;
 // -----------------------------------------------------------------------------
 size_t hoverboardDriveEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t steer);
 #endif  // PA_CAP_DRIVE_BACKEND_HOVERBOARD
+
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// The Flipsky Mini V6 MK5's Component Registry id, named once for the same
+// reason as the hoverboard's.
+inline constexpr char kFlipskyVescRegistryId[] = "flipsky_vesc";
+static_assert(componentPartExists(kFlipskyVescRegistryId),
+              "the drive backend cites a product id no Component Registry row declares");
+
+// Two Flipsky Mini V6 MK5 ESCs, one per foot, each fed a standard R/C servo
+// pulse on one drive lane pin (src/drivers/drive_backend_flipsky_vesc_pwm.cpp,
+// #543). No serial: the baud is 0 and the drive UART is never opened, so the
+// lane's two pins are the pulses'. The ESC reports nothing back over a pulse
+// (docs/spec-sheets/flipsky-vesc-foot-drive.md, "R/C PPM"), which the
+// registry row's capability word already says.
+//
+// Starvation, from the spec sheet ("The motor timeout stops nothing", "R/C
+// PPM"): when its pulses stop, the ESC holds the last command for its
+// timeout_msec, 1000 ms by default, and then applies timeout_brake_current,
+// 0.0 A by default - which releases the motor, so the droid coasts. Neither is
+// protoR2's to set (#536). Drifts is the honest class, and the held second is
+// why a pulse every tick, zero frames included, is what lets a zero command
+// reach the feet in one tick.
+//
+// One thing the deadline does not cover, said here because it is not the
+// UART backends' shape: LEDC repeats the last pulse on its own. If DriveTask
+// itself stalls, the feet keep the last command it wrote, not a starved ESC's
+// timeout, until the task watchdog resets the controller (WATCHDOG_TIMEOUT_S)
+// and the pins go quiet. The TWDT bounds it; nothing on this side shortens it.
+inline constexpr DriveBackendProfile kFlipskyVescPwmDriveProfile = {
+    .id = kFlipskyVescRegistryId,
+    .protocol = componentPartProtocol(kFlipskyVescRegistryId),
+    .baud = 0,
+    .continuityDeadlineMs = 20,
+    .starvation = DriveStarvation::Drifts,
+    .reportsFeedback = driveBackendReportsFeedback(kFlipskyVescRegistryId),
+};
+static_assert(driveBackendFedInTime(kFlipskyVescPwmDriveProfile),
+    "the generic drive tick is slower than the Flipsky Mini V6 MK5's continuity deadline:"
+    " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
+
+// Defined in src/drivers/drive_backend_flipsky_vesc_pwm.cpp.
+extern const DriveBackend kFlipskyVescPwmDriveBackend;
+#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC

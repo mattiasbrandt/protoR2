@@ -3,7 +3,9 @@
 //
 // LEDC PWM driver implementation for servo and ESC control.
 // Configures ESP32 LEDC timer 0 at 50Hz/16-bit and drives 6 channels:
-//   ARM1, ARM2 (servos), DOME (ESC), AUX1-3 (spare servos).
+//   ARM1, ARM2 (servos), DOME (ESC), AUX1-3 (spare servos),
+// and two more, FOOT_LEFT and FOOT_RIGHT, where the board can carry a Flipsky
+// Mini V6 MK5 Foot Drive (include/ledc_pwm.h).
 //
 // Pure-math helpers (pulseUsToDuty, clampPulseWidth) are inline in ledc_pwm.h
 // so native unit tests can exercise them without pulling in ESP32 LEDC headers.
@@ -23,20 +25,47 @@ static const char* TAG = "ledc_pwm";
 // Set at init time; channels outside this mask fail silently (return false, no log).
 static uint8_t s_configuredMask = 0;
 
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// The foot channels this boot has attached, kept apart from s_configuredMask
+// on purpose: DriveTask attaches a foot while ServoTask may attach a servo
+// channel for a Find by Moving run (ledcPwmAttach()), and two tasks each
+// read-modify-writing one byte could drop the other's bit. Each mask has one
+// writer. Written once per foot, before DriveTask's first send.
+static uint8_t s_footConfiguredMask = 0;
+#endif
+
+// Whether a write may go to `channel`: a servo or dome channel in the init
+// mask, or a foot channel its backend has attached.
+static bool channelConfigured(uint8_t channel) {
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    if (channel == LEDC_CH_FOOT_LEFT || channel == LEDC_CH_FOOT_RIGHT) {
+        return (s_footConfiguredMask & (1 << channel)) != 0;
+    }
+#endif
+    return (s_configuredMask & (1 << channel)) != 0;
+}
+
 // ESP32 LEDC peripheral constants  --  kept here, not in the header, so the
 // header stays free of ESP32-specific types and is includable on native.
 #define PA_LEDC_TIMER LEDC_TIMER_0
 #define PA_LEDC_MODE LEDC_LOW_SPEED_MODE
 #define PA_LEDC_RESOLUTION LEDC_RESOLUTION  // 16-bit on classic ESP32 (Artoo PCB target)
 
-// GPIO pin for each channel  --  indexed by LedcChannel enum value (0-5).
-static const uint8_t kChannelGpio[LEDC_CH_MAX] = {
+// GPIO pin for each channel  --  indexed by LedcChannel enum value (0-5, and
+// 6-7 where the foot channels exist).
+static const uint8_t kChannelGpio[LEDC_CH_COUNT] = {
     PIN_ARM1_SERVO,  // LEDC_CH_ARM1 = 0
     PIN_ARM2_SERVO,  // LEDC_CH_ARM2 = 1
     PIN_DOME_ESC,    // LEDC_CH_DOME = 2
     PIN_ARM3_SERVO,  // LEDC_CH_AUX1 = 3
     PIN_ARM4_SERVO,  // LEDC_CH_AUX2 = 4
     PIN_ARM5_SERVO,  // LEDC_CH_AUX3 = 5
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The drive lane's two pins: free whenever the hoverboard is not the Foot
+    // Drive bound at boot, because then nothing opens the drive UART on them.
+    PIN_DRIVE_TX,    // LEDC_CH_FOOT_LEFT = 6
+    PIN_DRIVE_RX,    // LEDC_CH_FOOT_RIGHT = 7
+#endif
 };
 
 // -----------------------------------------------------------------------------
@@ -147,6 +176,38 @@ bool ledcPwmAttach(uint8_t channel) {
     return true;
 }
 
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// -----------------------------------------------------------------------------
+// ledcPwmAttachFoot()
+// One foot channel configured with its first pulse already on it: see
+// include/ledc_pwm.h.
+// -----------------------------------------------------------------------------
+bool ledcPwmAttachFoot(uint8_t channel, uint16_t pulseUs) {
+    if (channel != LEDC_CH_FOOT_LEFT && channel != LEDC_CH_FOOT_RIGHT) {
+        ESP_LOGE(TAG, "Channel %d is not a foot channel", channel);
+        return false;
+    }
+
+    ledc_channel_config_t channelConfig = {};
+    channelConfig.gpio_num = kChannelGpio[channel];
+    channelConfig.speed_mode = PA_LEDC_MODE;
+    channelConfig.channel = (ledc_channel_t)channel;
+    channelConfig.intr_type = LEDC_INTR_DISABLE;
+    channelConfig.timer_sel = PA_LEDC_TIMER;
+    channelConfig.duty = pulseUsToDuty(clampPulseWidth(channel, pulseUs));
+    channelConfig.hpoint = 0;
+
+    const esp_err_t err = ledc_channel_config(&channelConfig);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Foot channel %d attach failed: %d", channel, err);
+        return false;
+    }
+    s_footConfiguredMask = (uint8_t)(s_footConfiguredMask | (1 << channel));
+    return true;
+}
+
+#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+
 // -----------------------------------------------------------------------------
 // ledcPwmSetPulseWidth()
 // Set pulse width for a specific channel in microseconds.
@@ -155,11 +216,11 @@ bool ledcPwmAttach(uint8_t channel) {
 // Returns false with error log if LEDC write fails.
 // -----------------------------------------------------------------------------
 bool ledcPwmSetPulseWidth(uint8_t channel, uint16_t pulseUs) {
-    if (channel >= LEDC_CH_MAX) {
+    if (channel >= LEDC_CH_COUNT) {
         return false;
     }
 
-    if (!(s_configuredMask & (1 << channel))) {
+    if (!channelConfigured(channel)) {
         return false;
     }
 

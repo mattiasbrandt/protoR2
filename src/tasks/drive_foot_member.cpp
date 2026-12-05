@@ -26,7 +26,7 @@ static const FootDriveMemberBackend kFootDriveMemberBackends[] = {
     {kHoverboardRegistryId, &kHoverboardDriveBackend},
 #endif
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-    {kFlipskyVescPwmRegistryId, &kFlipskyVescPwmDriveBackend},
+    {kFlipskyVescRegistryId, &kFlipskyVescPwmDriveBackend},
 #endif
 };
 

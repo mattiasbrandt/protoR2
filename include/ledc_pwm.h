@@ -34,15 +34,29 @@
 // Pure-math helpers (pulseUsToDuty, clampPulseWidth) are inline so they can
 // be exercised by native unit tests without pulling in ESP32 LEDC headers.
 //
+// Where the board can be wired for a Flipsky Mini V6 MK5 Foot Drive
+// (PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC, firebeetle2 only), two more channels
+// carry one R/C pulse per foot on the drive lane's pins (#543, #537):
+//   - FOOT_LEFT  (PIN_DRIVE_TX, GPIO 20)  --  the left foot's ESC
+//   - FOOT_RIGHT (PIN_DRIVE_RX, GPIO 21)  --  the right foot's ESC
+// They are not servo channels and LEDC_CH_MAX does not count them: no servo
+// address, mask, attach or release reaches them. Only the Flipsky Mini V6 MK5
+// drive backend attaches them (ledcPwmAttachFoot()), and only when it is the
+// Foot Drive bound at boot, so the hoverboard's UART and these pulses never
+// share the pins.
+//
 // Thread safety: no internal locking  --  each channel has one writer, and the
 // caller provides synchronization. ServoTask writes the servo channels;
 // DomeRotationTask writes the DOME channel, through the Dome ESC backend
 // (src/drivers/dome_rotation_backend_rc_pwm.cpp). The DOME channel's
-// start-up pulse is written from setup(), before that task runs.
+// start-up pulse is written from setup(), before that task runs. DriveTask
+// writes the two foot channels, through the Foot Drive backend.
 // =============================================================================
 #pragma once
 
 #include <stdint.h>
+
+#include "config.h"  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC -- whether the foot channels exist
 
 // Firmware-only: ESP32 LEDC hardware constants.
 //
@@ -83,8 +97,16 @@
 
 // -----------------------------------------------------------------------------
 // LEDC Channel assignments
-// ARM1=0, ARM2=1, DOME=2, AUX1=3, AUX2=4, AUX3=5
-// Matches ESP32 LEDC channel numbers 0-5 on timer 0.
+// ARM1=0, ARM2=1, DOME=2, AUX1=3, AUX2=4, AUX3=5, and FOOT_LEFT=6,
+// FOOT_RIGHT=7 where the board can carry a Flipsky Mini V6 MK5.
+// Matches ESP32 LEDC channel numbers on timer 0, which every channel shares
+// at 50 Hz.
+//
+// LEDC_CH_MAX is the end of the servo and Dome ESC channels, and every check
+// that bounds a servo address or a servo mask stops there, on purpose: a foot
+// channel is never a servo Output. LEDC_CH_COUNT is the end of every channel
+// this driver writes, the foot channels included; it equals LEDC_CH_MAX on a
+// board without them, so nothing about such a board's tables changes.
 // -----------------------------------------------------------------------------
 enum LedcChannel : uint8_t {
     LEDC_CH_ARM1 = 0,
@@ -93,7 +115,14 @@ enum LedcChannel : uint8_t {
     LEDC_CH_AUX1 = 3,
     LEDC_CH_AUX2 = 4,
     LEDC_CH_AUX3 = 5,
-    LEDC_CH_MAX = 6
+    LEDC_CH_MAX = 6,
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    LEDC_CH_FOOT_LEFT = 6,
+    LEDC_CH_FOOT_RIGHT = 7,
+    LEDC_CH_COUNT = 8,
+#else
+    LEDC_CH_COUNT = 6,
+#endif
 };
 
 // Channel configuration: GPIO pin, min/max pulse widths
@@ -119,29 +148,38 @@ inline uint32_t pulseUsToDuty(uint16_t pulseUs) {
 // clampPulseWidth()  --  pure math, inline for native testability
 // Clamp pulse width to valid range for the given channel type.
 //   - Servo channels (ARM1, ARM2, AUX1-3): 500-2500us
-//   - ESC channel (DOME): 1000-2000us
+//   - ESC channels (DOME, and FOOT_LEFT / FOOT_RIGHT where they exist):
+//     1000-2000us
 // Returns SERVO_PULSE_NEUTRAL_US if channel index is out of range.
 // -----------------------------------------------------------------------------
 inline uint16_t clampPulseWidth(uint8_t channel, uint16_t pulseUs) {
     // Per-channel min/max table (mirrors kChannelConfig in ledc_pwm.cpp)
-    static const uint16_t kMinUs[LEDC_CH_MAX] = {
+    static const uint16_t kMinUs[LEDC_CH_COUNT] = {
         SERVO_PULSE_MIN_US,  // ARM1
         SERVO_PULSE_MIN_US,  // ARM2
         ESC_PULSE_MIN_US,    // DOME
         SERVO_PULSE_MIN_US,  // AUX1
         SERVO_PULSE_MIN_US,  // AUX2
         SERVO_PULSE_MIN_US,  // AUX3
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        ESC_PULSE_MIN_US,    // FOOT_LEFT
+        ESC_PULSE_MIN_US,    // FOOT_RIGHT
+#endif
     };
-    static const uint16_t kMaxUs[LEDC_CH_MAX] = {
+    static const uint16_t kMaxUs[LEDC_CH_COUNT] = {
         SERVO_PULSE_MAX_US,  // ARM1
         SERVO_PULSE_MAX_US,  // ARM2
         ESC_PULSE_MAX_US,    // DOME
         SERVO_PULSE_MAX_US,  // AUX1
         SERVO_PULSE_MAX_US,  // AUX2
         SERVO_PULSE_MAX_US,  // AUX3
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        ESC_PULSE_MAX_US,    // FOOT_LEFT
+        ESC_PULSE_MAX_US,    // FOOT_RIGHT
+#endif
     };
 
-    if (channel >= LEDC_CH_MAX) {
+    if (channel >= LEDC_CH_COUNT) {
         return SERVO_PULSE_NEUTRAL_US;
     }
     if (pulseUs < kMinUs[channel]) {
@@ -170,8 +208,21 @@ bool ledcPwmInit(uint8_t enabledMask);
 
 // Set pulse width for a specific channel in microseconds.
 // Pulse width is automatically clamped to safe range for the channel type.
+// Takes a foot channel too, once ledcPwmAttachFoot() has configured it.
 // Returns true on success, false if channel invalid or LEDC write fails.
 bool ledcPwmSetPulseWidth(uint8_t channel, uint16_t pulseUs);
+
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// Configure one foot channel on its drive lane pin with `pulseUs` already on
+// it, so the line goes from idle straight to a pulse the ESC reads as neutral
+// and never carries a moment of 0 % duty, which an R/C ESC reads as a lost
+// receiver rather than a stop. A foot channel is never released afterwards:
+// its stop is that neutral pulse, held. Called once by the Flipsky Mini V6 MK5
+// drive backend's begin(), on DriveTask, after ledcPwmInit() configured the
+// timer in setup(); like ledcPwmAttach() it allocates nothing there. Returns
+// false with a log if the channel is not a foot channel or LEDC refuses.
+bool ledcPwmAttachFoot(uint8_t channel, uint16_t pulseUs);
+#endif
 
 // Take the pulse off a channel (ADR 0043, #364): duty 0, so the pin sits low
 // for the whole period and the servo sees no pulse at all -- it goes limp

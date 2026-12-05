@@ -17,6 +17,7 @@
 #include <stddef.h>
 
 #include "config_store.h"  // For type definitions (ConfigSnapshot, DomeConfig, etc.)
+#include "foot_mixer.h"    // FootMixSettings - what configCacheReadFootMix() fills
 #include "rc_input_active_config.h"
 #include "servo_motion_ramp.h"  // ServoMotionProfile - what a move is planned from
 #include "wifi_boot_decision.h"  // For WifiBootPosture (#189)
@@ -69,6 +70,13 @@ void configCacheReadRcAxes(uint8_t mode, RcBindingConfig* driveSpeed, RcBindingC
 // configCacheSbusTimeoutMs: drive.sbusTimeoutMs, the RC signal watchdog's
 // timeout.
 uint32_t configCacheSbusTimeoutMs();
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// configCacheReadFootMix: the three Foot Mixer Settings and drive.speedLimitMax,
+// read together under one lock. The Flipsky Mini V6 MK5 drive backend reads
+// them every tick (#541, #543), which is what keeps each Setting Immediate,
+// without a second whole ConfigSnapshot on DriveTask's stack.
+void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax);
+#endif
 // configCacheCadenceFloorMs: the Cadence Floor in use, in ms - the stored
 // Setting, and never zero (sequenceCadenceFloorInUse(),
 // include/sequence_bulk_centre.h).
