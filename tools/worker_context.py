@@ -29,17 +29,18 @@ import sys
 
 _CTX_WORD = re.compile(r"\bctx\b")
 _CTX_PCT = re.compile(r"\bctx (\d{1,3})%")
+_MODEL = re.compile(r"\b(?:Fable|Opus|Sonnet|Haiku) \d")
 
 
 def context_percent(text: str) -> int | None:
-    """The percentage on the newest line that names ctx, else None.
+    """The percentage on the newest status line, else None.
 
-    The newest such line is the status line, which sits at the bottom of the
-    pane; an older line (scrollback, a chat message) never stands in for a
-    status line that is cut short.
+    The status line is the one carrying the model and the ctx token. A chat
+    line that mentions "ctx NN%" is not it, and never stands in for a status
+    line that a narrow pane cut short.
     """
     for line in reversed(text.splitlines()):
-        if _CTX_WORD.search(line):
+        if _MODEL.search(line) and _CTX_WORD.search(line):
             m = _CTX_PCT.search(line)
             return int(m.group(1)) if m else None
     return None

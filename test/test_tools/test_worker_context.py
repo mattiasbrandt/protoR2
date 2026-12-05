@@ -54,6 +54,12 @@ class ContextPercent(unittest.TestCase):
     def test_a_cut_short_status_line_is_unreadable_not_an_older_line(self):
         self.assertIsNone(worker_context.context_percent(NARROW))
 
+    def test_a_chat_line_with_a_percentage_is_not_the_status_line(self):
+        chat_only = "● The operator saw ctx 91% on #543 earlier.\n❯\u00a0\n"
+        self.assertIsNone(worker_context.context_percent(chat_only))
+        # Below the status line too: a redraw can leave chat text under it.
+        self.assertEqual(worker_context.context_percent(FULL + "● ctx 91% was #543\n"), 35)
+
     def test_no_status_line_is_unreadable(self):
         self.assertIsNone(worker_context.context_percent("❯ \n"))
 
