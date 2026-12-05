@@ -46,7 +46,11 @@ files are never reported. Checks:
     visible in the block)
 11. no fenced pathspec (--fenced, comma-separated, repeatable) in the diff
 12. the tooling test suite (test/test_tools/, includes the gate's own unit
-    tests) passes — the evidence producer is not exempt from prove-it-works
+    tests) passes — the evidence producer is not exempt from prove-it-works.
+    When it fails, the failing test ids are re-run on the merge base in a
+    throwaway worktree; if every one fails there too, the row reads
+    `RED BASE: <ids> fail on <merge-base>`. It still fails: the label names
+    the cause, it does not waive it
 13. no added line, in any file, names the glossary by the name it had before
     50c74203 (OLD_GLOSSARY_RE); it is GLOSSARY.md
 14. build budget (artoo_esp32, tools/build_budgets.json): flash and static RAM
@@ -550,11 +554,26 @@ def run_web_tests(
 _BASE_WORKTREES: set[Path] = set()
 
 
-def remove_base_worktrees() -> None:
+def remove_base_worktrees(repo: Path = ROOT) -> None:
     for worktree in sorted(_BASE_WORKTREES):
-        run(["git", "worktree", "remove", "--force", str(worktree)])
+        run(["git", "worktree", "remove", "--force", str(worktree)], cwd=repo)
+        # A failed `worktree add` leaves only the mkdtemp directory, which
+        # `worktree remove` does not know; take it too.
+        shutil.rmtree(worktree, ignore_errors=True)
         _BASE_WORKTREES.discard(worktree)
-    run(["git", "worktree", "prune"])
+    run(["git", "worktree", "prune"], cwd=repo)
+
+
+@contextlib.contextmanager
+def base_worktree(base_sha: str, repo: Path = ROOT):
+    """A detached throwaway worktree at base_sha, removed on the way out."""
+    worktree = Path(tempfile.mkdtemp(prefix="slice-verify-base-"))
+    _BASE_WORKTREES.add(worktree)
+    try:
+        git(["worktree", "add", "--detach", str(worktree), base_sha], cwd=repo)
+        yield worktree
+    finally:
+        remove_base_worktrees(repo)
 
 
 def base_totals(
@@ -574,10 +593,7 @@ def base_totals(
     if ("native" in totals or not need_native) and "web" in totals:
         return totals, notes
     info(f"running base suites at {base_sha[:12]} (temporary worktree)...")
-    worktree = Path(tempfile.mkdtemp(prefix="slice-verify-base-"))
-    _BASE_WORKTREES.add(worktree)
-    try:
-        git(["worktree", "add", "--detach", str(worktree), base_sha])
+    with base_worktree(base_sha) as worktree:
         if need_native and "native" not in totals:
             code, summary, output = run_native_tests(worktree)
             if code != 0 or summary is None:
@@ -594,8 +610,6 @@ def base_totals(
                 notes["web"].extend(output.splitlines()[-10:])
             else:
                 totals["web"] = counts["tests"]
-    finally:
-        remove_base_worktrees()
     cached = {name: value for name, value in totals.items() if value is not None}
     if cached:
         # Re-read: another worktree's gate may have written while this one ran.
@@ -930,6 +944,92 @@ def check_command_exit(
         notes.append(f"{' '.join(cmd)} failed; tail:")
         notes.extend((proc.stdout + proc.stderr).splitlines()[-10:])
     return CheckResult(label, f"exit {proc.returncode}", proc.returncode == 0, notes)
+
+
+# `make test-tools` runs unittest discovery over these, in this order, then
+# each test/test_tools/*.js with node; make stops at the first that fails.
+SELF_TEST_DIRS = ("test/test_tools", "tests/hooks")
+_UNITTEST_FAILURE_RE = re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)]*)\)", re.M)
+_NODE_RUN_RE = re.compile(r"^node (test/test_tools/\S+\.js)$", re.M)
+
+
+def failing_self_test_ids(output: str) -> list[str]:
+    """The ids `make test-tools` reported failing, in a form that re-runs them.
+
+    Unittest ids are dotted (`test_mod.Class.test_x`); a module that failed to
+    import is its module name. A node failure is the last `node <file>` line,
+    because make stops on it.
+    """
+    ids: list[str] = []
+    for name, where in _UNITTEST_FAILURE_RE.findall(output):
+        if where.startswith("unittest.loader._Failed"):
+            test_id = name
+        elif where.endswith(f".{name}"):
+            test_id = where
+        else:
+            test_id = f"{where}.{name}"
+        if test_id not in ids:
+            ids.append(test_id)
+    if not ids:
+        nodes = _NODE_RUN_RE.findall(output)
+        if nodes:
+            ids.append(nodes[-1])
+    return ids
+
+
+def fails_in(worktree: Path, test_id: str) -> bool:
+    """Whether one self-test id fails in worktree. A test absent there does not."""
+    if test_id.endswith(".js"):
+        if not (worktree / test_id).is_file():
+            return False
+        return run(["node", test_id], cwd=worktree, timeout=240).returncode != 0
+    module = test_id.split(".")[0]
+    for directory in SELF_TEST_DIRS:
+        if (worktree / directory / f"{module}.py").is_file():
+            proc = run([sys.executable, "-m", "unittest", "-q", "-b", test_id],
+                       cwd=worktree / directory, timeout=240)
+            return proc.returncode != 0
+    return False
+
+
+def red_base_ids(base_sha: str, test_ids: list[str], repo: Path = ROOT) -> list[str]:
+    """The ids among test_ids that also fail at base_sha."""
+    info(f"re-running {len(test_ids)} failing self-test(s) at {base_sha[:12]} (temporary worktree)...")
+    with base_worktree(base_sha, repo) as worktree:
+        return [test_id for test_id in test_ids if fails_in(worktree, test_id)]
+
+
+def check_self_tests(base_sha: str) -> CheckResult:
+    """`make test-tools`, with a failure on a red base named as one.
+
+    `make test-tools`, not a bare unittest discovery: the target also runs
+    each test/test_tools/*.js with node, which discovery never sees (#466). It
+    is the same command CI runs. The Python half alone takes about 80 s here,
+    so the timeout leaves room for both. The ids are read from the whole
+    output: a FAIL line sits above its traceback, out of the printed tail.
+    """
+    cmd = ["make", "test-tools"]
+    info(f"running {' '.join(cmd)}...")
+    proc = run(cmd, timeout=240)
+    output = proc.stdout + proc.stderr
+    result = CheckResult("gate self-tests", f"exit {proc.returncode}", proc.returncode == 0, [])
+    if result.passed:
+        return result
+    result.notes.append(f"{' '.join(cmd)} failed; tail:")
+    result.notes.extend(output.splitlines()[-10:])
+    test_ids = failing_self_test_ids(output)
+    on_base = red_base_ids(base_sha, test_ids) if test_ids else []
+    return red_base_result(result, test_ids, on_base, base_sha)
+
+
+def red_base_result(result: CheckResult, test_ids: list[str], on_base: list[str],
+                    base_sha: str) -> CheckResult:
+    """Relabel a failed self-tests row whose every failing id fails on the base too."""
+    if test_ids and on_base == test_ids:
+        result.detail = f"RED BASE: {' '.join(test_ids)} fail on {base_sha[:12]}"
+    elif on_base:
+        result.notes.append(f"also failing on {base_sha[:12]}: {' '.join(on_base)}")
+    return result
 
 
 def always_created_tasks(chip: str, recipes: dict) -> list[tuple[str, int]]:
@@ -1406,11 +1506,7 @@ def main() -> int:
         # runs each test/test_tools/*.js with node, which discovery never sees
         # (#466). It is the same command CI runs. The Python half alone takes
         # about 80 s here, so the timeout leaves room for both.
-        stage("self-tests", lambda: check_command_exit(
-            "gate self-tests",
-            ["make", "test-tools"],
-            timeout=240,
-        )),
+        stage("self-tests", lambda: check_self_tests(base_sha)),
         paused_skip("native tests") if product_suites_paused else (
             skipped("native tests") if web_only else stage("native", lambda: check_native_tests(
                 base.get("native"),

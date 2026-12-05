@@ -626,5 +626,81 @@ class OldGlossaryNameCheckReadsProse(unittest.TestCase):
         self.assertFalse(self.fails("CONTEXT_HANDOFF_RE = re.compile("))
 
 
+class RedBaseSelfTests(unittest.TestCase):
+    """A failing self-tests row names a red base (retro #531, 2026-12-05)."""
+
+    # `python3 -m unittest discover -q -b` output, Python 3.14, captured.
+    OUTPUT = """\
+======================================================================
+ERROR: test_broken (unittest.loader._FailedTest.test_broken)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_broken
+
+======================================================================
+ERROR: test_b (test_m.C.test_b)
+----------------------------------------------------------------------
+RuntimeError: x
+
+======================================================================
+FAIL: test_a (test_m.C.test_a)
+----------------------------------------------------------------------
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+FAILED (failures=1, errors=2)
+"""
+
+    def test_failing_ids_are_read_in_a_form_that_reruns_them(self):
+        self.assertEqual(slice_verify.failing_self_test_ids(self.OUTPUT),
+                         ["test_broken", "test_m.C.test_b", "test_m.C.test_a"])
+
+    def test_a_node_failure_is_the_last_node_file_make_ran(self):
+        out = "node test/test_tools/a.js\nnode test/test_tools/b.js\nnot ok 1\nmake: *** [Makefile:148] Error 1\n"
+        self.assertEqual(slice_verify.failing_self_test_ids(out), ["test/test_tools/b.js"])
+
+    def result(self):
+        return slice_verify.CheckResult("gate self-tests", "exit 2", False, ["tail"])
+
+    def test_every_id_failing_on_the_base_is_labelled_red_base_and_still_fails(self):
+        r = slice_verify.red_base_result(self.result(), ["m.C.a", "m.C.b"], ["m.C.a", "m.C.b"], "a" * 40)
+        self.assertEqual(r.detail, "RED BASE: m.C.a m.C.b fail on aaaaaaaaaaaa")
+        self.assertFalse(r.passed)
+
+    def test_some_ids_failing_on_the_base_is_a_plain_fail_with_a_note(self):
+        r = slice_verify.red_base_result(self.result(), ["m.C.a", "m.C.b"], ["m.C.a"], "a" * 40)
+        self.assertEqual(r.detail, "exit 2")
+        self.assertIn("also failing on aaaaaaaaaaaa: m.C.a", r.notes)
+
+    def test_none_failing_on_the_base_leaves_the_row_alone(self):
+        r = slice_verify.red_base_result(self.result(), ["m.C.a"], [], "a" * 40)
+        self.assertEqual((r.detail, r.notes), ("exit 2", ["tail"]))
+
+    def test_rerun_on_the_base_in_a_throwaway_worktree_against_real_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            tests = repo / "test" / "test_tools"
+            tests.mkdir(parents=True)
+            (tests / "test_red.py").write_text(
+                "import unittest\n"
+                "class C(unittest.TestCase):\n"
+                "    def test_x(self):\n        self.fail('red on the base')\n"
+                "    def test_y(self):\n        pass\n"
+            )
+            git = lambda *a: subprocess.run(  # noqa: E731
+                ["git", "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            # test_new exists only on the slice, so it cannot fail on the base.
+            ids = ["test_red.C.test_x", "test_red.C.test_y", "test_new.C.test_z"]
+            self.assertEqual(slice_verify.red_base_ids(base, ids, repo), ["test_red.C.test_x"])
+            self.assertEqual(len(git("worktree", "list").splitlines()), 1)
+            self.assertEqual(slice_verify._BASE_WORKTREES, set())
+
+
 if __name__ == "__main__":
     unittest.main()
