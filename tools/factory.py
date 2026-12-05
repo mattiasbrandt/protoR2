@@ -13,6 +13,7 @@ Subcommands, each called by one workflow step:
     triage-apply    claude-triage.yml: apply the one label and comment
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
+    review-stop     claude-review.yml: one continuation when the review is missing
     file-failure    factory-failure.yml: file a failed run on one open issue
     implement-gate  claude-implement.yml: refuse or claim a ticket
     implement-check claude-implement.yml: a PR exists; firmware or none hands off
@@ -562,6 +563,37 @@ def cmd_guard(a) -> int:
     return 0
 
 
+def cmd_review_stop(a) -> int:
+    """Claude Stop hook: recover a silent finish once, then leave the outer
+    guard to fail the run if the continuation still posted no review.
+    https://code.claude.com/docs/en/hooks#stop
+    """
+    event = json.load(sys.stdin)
+    if event.get("stop_hook_active"):
+        print("{}")
+        return 0
+    try:
+        comments = [c for c in comments_of(a.repo, a.number) if review_meta(c)[1] is not None]
+        missing = marked_since(comments, BOT, REVIEW_MARK, a.since) == 0
+        problem = "No marked review comment was posted during this run."
+    except (SystemExit, json.JSONDecodeError) as e:
+        # gh() exits on transport/API failure; keep stdout valid hook JSON
+        # while preserving the real error on stderr.
+        print(f"review-stop: {e}", file=sys.stderr)
+        missing = True
+        problem = "Could not verify the review comment on GitHub; see the hook error."
+    if missing:
+        print(json.dumps({"decision": "block", "reason": (
+            f"{problem} Finish the review and post it with gh pr comment {a.number} "
+            f"--repo {a.repo}, using the factory:review marker and counts from the prompt. "
+            "If you cannot finish, number the blocker as a [decide] finding and include it in N; "
+            "do not claim a clean review. "
+            "This is the only completion reminder; the workflow guard still requires the comment.")}))
+    else:
+        print("{}")
+    return 0
+
+
 def cmd_file_failure(a) -> int:
     run = gh_json("api", f"repos/{a.repo}/actions/runs/{a.run_id}")
     r = subprocess.run(["gh", "run", "view", str(a.run_id), "--repo", a.repo, "--log-failed"],
@@ -778,6 +810,9 @@ def main(argv=None) -> int:
     s.add_argument("--require-findings", action="store_true",
                    help="count only review comments whose marker carries findings=<n>")
     s.set_defaults(fn=cmd_guard)
+
+    s = sub.add_parser("review-stop"); s.add_argument("--number", type=int, required=True)
+    s.add_argument("--since", required=True); s.set_defaults(fn=cmd_review_stop)
 
     s = sub.add_parser("implement-gate"); s.add_argument("--issue", type=int, required=True)
     s.set_defaults(fn=cmd_implement_gate)

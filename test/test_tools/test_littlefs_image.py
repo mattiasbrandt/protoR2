@@ -94,7 +94,7 @@ class PlatformBuilderAgreement(unittest.TestCase):
 
     def test_every_installed_platform_builder_matches(self):
         if not PLATFORM_BUILDERS:
-            self.skipTest("no espressif32 platform is installed under ~/.platformio*")
+            self.skipTest("no pinned espressif32 platform is installed")
         for path in PLATFORM_BUILDERS:
             with self.subTest(path):
                 mount, drift = IMAGE["read_platform_builder"](Path(path).read_text(encoding="utf-8"))
@@ -103,7 +103,7 @@ class PlatformBuilderAgreement(unittest.TestCase):
 
     def test_a_changed_parameter_or_attribute_is_named(self):
         if not PLATFORM_BUILDERS:
-            self.skipTest("no espressif32 platform is installed under ~/.platformio*")
+            self.skipTest("no pinned espressif32 platform is installed")
         source = Path(PLATFORM_BUILDERS[0]).read_text(encoding="utf-8")
         changed = source.replace("lookahead_size=32", "lookahead_size=64").replace(
             "mtime.to_bytes(4, 'little')", "mtime.to_bytes(8, 'little')"

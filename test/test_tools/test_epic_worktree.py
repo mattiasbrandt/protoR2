@@ -9,6 +9,9 @@ every run so the divergence stays visible instead of becoming background noise.
 Run via `make test-tools` or `python3 -m unittest discover -s test/test_tools`.
 """
 
+import contextlib
+import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -158,6 +161,41 @@ class SyncBaseAgainstRealGit(unittest.TestCase):
         self.assertTrue(ok, line)
         self.assertIn("dry run", line)
         self.assertEqual(self.git(self.mine, "rev-parse", "epic/x"), before)
+
+    def test_a_base_origin_does_not_have_stops_before_anything_is_created(self):
+        # gh issue develop --base fails server-side on such a base, after the
+        # tool used to print "using the local tip".
+        self.git(self.mine, "branch", "epic/unpushed")
+        with self.assertRaises(epic_worktree.BaseNotOnOrigin) as caught:
+            epic_worktree.sync_base("epic/unpushed", cwd=self.mine)
+        self.assertIn("push epic/unpushed first", str(caught.exception))
+
+        calls = []
+        real_run = epic_worktree.run
+
+        def watched(cmd, *a, **kw):
+            calls.append(cmd)
+            if cmd[0] == "gh":
+                raise AssertionError("gh reached past the refusal")
+            return real_run(cmd, *a, **kw)
+
+        here = os.getcwd()
+        os.chdir(self.mine)
+        epic_worktree.run = watched
+        try:
+            for extra in (["--dry-run"], []):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = epic_worktree.main(["9", "--base", "epic/unpushed", "--name", "feat/9-x",
+                                               "--path", "../wt-9", *extra])
+                self.assertEqual(code, 2, extra)
+                self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+                self.assertIn("push epic/unpushed first", err.getvalue())
+        finally:
+            epic_worktree.run = real_run
+            os.chdir(here)
+        self.assertFalse(any(c[:2] == ["git", "worktree"] and "add" in c for c in calls), calls)
+        self.assertFalse((self.mine.parent / "wt-9").exists())
 
 
 class Cli(unittest.TestCase):

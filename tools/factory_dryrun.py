@@ -196,6 +196,8 @@ def cmd_claude(a) -> int:
     w = claude_step(Path(a.workflow))
     prompt = fill(w["prompt"], ctx)
     args = parse_args_line(fill(w.get("claude_args", ""), ctx))
+    if w.get("settings"):
+        args.extend(["--settings", fill(w["settings"], ctx)])
     clone = make_clone(out, ref)
     (out / "prompt.txt").write_text(prompt)
     local = sh("claude", "--version").split()[0]
