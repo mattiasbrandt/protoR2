@@ -27,6 +27,7 @@
 #include "drive_backend.h"
 #include "drive_foot_member.h"
 #include "failsafe_gate.h"
+#include "foot_kill_line.h"
 #include "logging.h"
 #include "robot_state.h"
 
@@ -127,6 +128,11 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        // The Latching Estop (ESTOP or WATCHDOG_RESET), read in the same
+        // section, for the Foot Kill Line below.
+        const bool estopLatched = robotState.estop;
+#endif
         taskEXIT_CRITICAL(&robotStateMux);
 
         int16_t speed = driveOut.speed;
@@ -170,6 +176,15 @@ void driveTask(void* pvParameters) {
         // it is starved. Even a zero-speed frame goes out every cycle
         // (DriveArbiter has already zeroed speed/steer when failsafe is active).
         backend.send(driveSerial, speed, steer);
+
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        // Foot Kill Line (include/foot_kill_line.h): after the frame, so the
+        // line first goes high only once the drive path has sent one. A latch
+        // drops it within one tick, the same bound the zero frame has. Only
+        // this loop ever writes it high -- the
+        // drive-disabled idle path above never reaches here.
+        footKillLineDrive(estopLatched);
+#endif
 
         // Read drive backend feedback  --  non-blocking, drains available bytes.
         // Feedback is not universal, so this asks the profile rather than the

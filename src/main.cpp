@@ -17,6 +17,7 @@
 #include "audio_dollar_parser.h"
 #include "audio_sound_member.h"
 #include "drive_foot_member.h"
+#include "foot_kill_line.h"
 #include "audio_task.h"
 #include "aux_led.h"
 #include "config_store.h"
@@ -478,6 +479,12 @@ void setup() {
     // stored value this image cannot drive -- a Flipsky Mini V6 MK5 on a board without
     // its gate -- resolves to the hoverboard.
     driveBindFootDriveMember(bootCfg.system.foot_drive_member);
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The kill line follows the member just bound, so it is claimed here and
+    // not earlier; it is held low from here until DriveTask's first frame, and
+    // stays low for good if DriveTask never reaches its loop (drive disabled).
+    footKillLineBegin();
+#endif
     RcInputStartupPlan rcPlan = rcInputStepStartupPlan(activeRc);
 
     // Layer 4: Task Watchdog Timer.
