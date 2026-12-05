@@ -33,12 +33,12 @@ namespace {
 
 void sendIdentityResponse(WebRequest& req, const SystemConfig& system) {
     // Fixed buffer for identity JSON serialization including the manifest.
-    // IDENTITY_JSON_MAX_BYTES = 576 B; usable JSON is 575 B (1 byte for NUL).
+    // IDENTITY_JSON_MAX_BYTES = 640 B; usable JSON is 639 B (1 byte for NUL).
     // Worst case is a 32-char droid name (DROID_NAME_MAX_LEN), mdnsUseName false,
     // and every manifest value false (false is 5 chars, true is 4). With today's
-    // manifest -- 4 capabilities, 3 flags, 3 Board Lanes (protoR2link's with its
+    // manifest -- 5 capabilities, 3 flags, 3 Board Lanes (protoR2link's with its
     // baud and protocol), the Learned Sequence cap and its per-file byte cap --
-    // that worst case is 557 B of JSON on firebeetle2, leaving 575 - 557 = 18 B
+    // that worst case is 599 B of JSON on firebeetle2, leaving 639 - 599 = 40 B
     // of headroom; the artoo-esp32 is one byte shorter, its cap being one digit
     // (5) where firebeetle2's is two (10). The byte cap is five digits on both
     // (12288, 24576), so ,"learned_sequence_max_bytes":NNNNN costs 35 B on

@@ -68,15 +68,25 @@
 // that -- audio RX sharing the dome controller through domeUartAcquire(), and
 // audio TX being a software bit-bang because there is no spare TX -- is gated
 // on this capability rather than repeated per call site (#254).
+//
+// PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC declares that the board's drive lane can be
+// wired to two Flipsky VESC foot ESCs instead of a hoverboard (#531, #537): on
+// firebeetle2 the lane's GPIO 20/21 carry one R/C pulse per foot on LEDC
+// channels 6 and 7, which no other output claims. The hoverboard stays the
+// default Foot Drive member; which one runs is the Foot Drive Component Member,
+// chosen at reboot (ADR 0027, ADR 0042). artoo-esp32 is not a target
+// (operator, 2026-12-05, #531), so it links no Flipsky VESC code at all.
 #if PA_BOARD == PA_BOARD_ARTOO_ESP32
   #define PA_CAP_NATIVE_WIFI 1
   #define PA_CAP_HOSTED_WIFI 0
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
+  #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller
 #elif PA_BOARD == PA_BOARD_FIREBEETLE2
   #define PA_CAP_NATIVE_WIFI 0
   #define PA_CAP_HOSTED_WIFI 1  // Declared here before its consumers (#188, #189) to gate the capability early
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
+  #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 1
   #define PA_CAP_DEDICATED_AUDIO_UART 1  // 5 HP UARTs: audio gets UART_PORT_AUDIO to itself
 #else
   #error "PA_BOARD value not recognized in capability selection"
