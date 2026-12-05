@@ -67,8 +67,10 @@ inline int32_t footMixBound(int16_t speedLimitMax) {
 // -----------------------------------------------------------------------------
 // footMix()
 // The rule above. Summed in 32 bits, so no input pair can wrap before the
-// saturation. `speedLimitMax` is the limit the arbiter resolved this tick with
-// (DriveArbiterConfig::speedLimitMax).
+// saturation. `speedLimitMax` is the live drive.speedLimitMax, which the
+// calling backend reads from the config cache each tick (configCacheReadFootMix()).
+// It may be one tick newer than the limit the arbiter clamped speed and steer
+// with, and footMixBound() holds it to SPEED_LIMIT_MAX either way.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
 inline FootMix footMix(int16_t speed, int16_t steer, int16_t speedLimitMax,

@@ -73,8 +73,10 @@ static void flipskyVescPwmBegin(HardwareSerial& /*uart*/) {
 
 // One pulse per foot, every tick, a zero frame included: (0, 0) mixes to
 // (0, 0) in every setting combination and leaves as the 1500 us neutral. The
-// three Foot Mixer Settings and speedLimitMax are read here each tick, which
-// is what makes them Immediate (#541).
+// three Foot Mixer Settings and the live speedLimitMax are read here each
+// tick, which is what makes them Immediate (#541). That limit may be one tick
+// newer than the one the arbiter clamped speed and steer with (a change landing
+// between the two reads), and footMix() never lets it exceed SPEED_LIMIT_MAX.
 static void flipskyVescPwmSend(HardwareSerial& /*uart*/, int16_t speed, int16_t steer) {
     FootMixSettings settings = {};
     int16_t speedLimitMax = 0;

@@ -21,7 +21,7 @@ struct FootDriveMemberBackend {
     const char* id;  // Component Registry row id
     const DriveBackend* backend;
 };
-static const FootDriveMemberBackend kFootDriveMemberBackends[] = {
+static constexpr FootDriveMemberBackend kFootDriveMemberBackends[] = {
 #if PA_CAP_DRIVE_BACKEND_HOVERBOARD
     {kHoverboardRegistryId, &kHoverboardDriveBackend},
 #endif
@@ -29,6 +29,14 @@ static const FootDriveMemberBackend kFootDriveMemberBackends[] = {
     {kFlipskyVescRegistryId, &kFlipskyVescPwmDriveBackend},
 #endif
 };
+
+// The order is load-bearing: row 0 is the backend DriveTask and the readers see
+// before setup() binds, and the family's default, so it must be the hoverboard.
+// Unguarded on purpose: a board that drops the hoverboard gate has to choose a
+// new default, and this is where the build says so.
+static_assert(component_registry_detail::idEquals(kFootDriveMemberBackends[0].id,
+                                                  kHoverboardRegistryId),
+              "kFootDriveMemberBackends row 0 is the pre-bind default and must be the hoverboard");
 
 // Add a selectable Foot Drive row to docs/products.yaml without linking its
 // backend here and the build stops, rather than the row becoming a member a
