@@ -39,7 +39,8 @@
 #include "config.h"  // SPEED_LIMIT_MAX - the DriveTask speed cap, never exceeded
 
 // The builder's three Foot Mixer Settings (src/config_settings.cpp, Drive
-// section). A backend reads them from the config cache each tick.
+// section). A mixing Foot Drive backend (MK5, #543/#544, not in this firmware
+// yet) reads them from the config cache each tick; a hoverboard ignores them.
 struct FootMixSettings {
     bool reverseLeft;   // negate the left output
     bool reverseRight;  // negate the right output
