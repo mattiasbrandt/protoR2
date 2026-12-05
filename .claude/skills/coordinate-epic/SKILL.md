@@ -517,11 +517,13 @@ JSON alone is not that signal: a gate run made mid-slice writes
 watcher fired on exactly that on 2026-10-05. Wait on the comment, adding the
 file when the brief names one - with both, ok needs both:
 `python3 tools/wait_worker.py --issue <n> --marker '<!-- worker-status-<n>-<s> -->' [--file /tmp/slice-<s>.json]`.
-Pass `--file` only when a gate runs, or the wait never fires. An idle pane is
-not that signal: the gate runs in a sibling pane. On a rework the old done
-line and gate file are still there, so start the wait before you send the
-rework and ask for a fresh signal:
-`python3 tools/wait_worker.py --issue <n> --marker '<...>' --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
+Pass `--file` only when a gate runs, or the wait never fires; under
+`--new-head` a commit made after the gate run also keeps it from firing, since
+the file then names an older HEAD. An idle pane is not that signal: the gate
+runs in a sibling pane. On a rework the old done line and gate file are still
+there, so start the wait before you send the rework; `--clear-done` drops the
+old done line, and a worker that blocks without committing is then seen at once:
+`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1 means the pane is too narrow to show the number.
 
 **Record first, escalate second, and escalate only the residue.** A finding is
