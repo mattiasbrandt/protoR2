@@ -542,13 +542,15 @@
             "reactionTask"
           ],
           "frames": [],
-          "tables": [
+          "calls": [
             {
               "caller": "reactionTask",
-              "table": "kHoverboardDriveBackend"
+              "callees": [
+                "hoverboardCurrentReport"
+              ]
             }
           ],
-          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer; every row this image links is stitched as a callee. This image links one, the hoverboard.",
+          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer. Only that one member of each linked row is stitched as a callee, not the whole row: a 'tables' stitch would make begin, send and pollFeedback callees of this task too, which it never calls. This image links one row, the hoverboard's.",
           "chain_bytes": 3344,
           "stack_bytes": 4608,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
@@ -560,17 +562,16 @@
             "reactionTask"
           ],
           "frames": [],
-          "tables": [
+          "calls": [
             {
               "caller": "reactionTask",
-              "table": "kHoverboardDriveBackend"
-            },
-            {
-              "caller": "reactionTask",
-              "table": "kFlipskyVescPwmDriveBackend"
+              "callees": [
+                "hoverboardCurrentReport",
+                "flipskyVescPwmCurrentReport"
+              ]
             }
           ],
-          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer; every row this image links is stitched as a callee. This image links two, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM.",
+          "stitch_reason": "As on artoo-esp32: only currentReport of each linked DriveBackend row is stitched as a callee of this task (#543), never the whole row. This image links two rows, the hoverboard's and the Flipsky Mini V6 MK5's over R/C PWM.",
           "chain_bytes": 3024,
           "stack_bytes": 4096,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B.",

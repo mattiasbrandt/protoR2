@@ -33,6 +33,12 @@ static const FootDriveMemberBackend kFootDriveMemberBackends[] = {
 // Add a selectable Foot Drive row to docs/products.yaml without linking its
 // backend here and the build stops, rather than the row becoming a member a
 // builder can pick and nothing can run.
+//
+// A backend added here is also a stack recipe edit the build does not catch:
+// ReactionTask's arms in tools/task_stack_recipes.json stitch each row's
+// currentReport function by name ('calls'), not the whole row, so a new row's
+// currentReport is walked only once it is named there. DriveTask's arms stitch
+// whole rows by table name, and need the new table added the same way.
 static_assert(sizeof(kFootDriveMemberBackends) / sizeof(kFootDriveMemberBackends[0]) ==
                   componentCategorySelectableCount(COMPONENT_CATEGORY_FOOT_DRIVE),
               "a selectable Foot Drive member has no backend in kFootDriveMemberBackends");
