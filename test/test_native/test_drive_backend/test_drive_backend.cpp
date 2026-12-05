@@ -5,13 +5,26 @@
 // (speed, steer) and the hoverboard wire takes (steer, speed), so the encode
 // step is where a transposition would land -- and a transposition there turns
 // a throttle command into a spin on a real droid without failing a build.
+//
+// Below the seam for the Flipsky Mini V6 MK5 (#543): the Foot Mixer's output as
+// an R/C pulse per foot (include/foot_pulse.h), and which backend a stored Foot
+// Drive member binds (src/tasks/drive_foot_member.cpp). The native build is an
+// artoo-esp32 image, so the Flipsky Mini V6 MK5 backend itself is not linked
+// here; what it calls is pure and is proven below.
 // =============================================================================
 #include <unity.h>
 
 #include <cstring>
 
+#include "component_registry.h"
 #include "config.h"
+#include "drive_arbiter.h"
+#include "drive_arbiter_test_hooks.h"  // driveArbiterReset()
 #include "drive_backend.h"
+#include "drive_foot_member.h"
+#include "failsafe_gate.h"
+#include "foot_mixer.h"
+#include "foot_pulse.h"
 #include "hoverboard_uart.h"
 
 void setUp() {}
@@ -69,11 +82,160 @@ void test_the_profile_reports_feedback_exactly_as_its_registry_row_declares() {
                       (componentPartCapabilities(kHoverboardDriveProfile.id) & DRIVE_CAP_REPORTS_FEEDBACK) != 0);
 }
 
+// ---- Flipsky Mini V6 MK5 over R/C PWM (#543) --------------------------------
+
+namespace {
+
+int mockMux = 0;
+
+// Both feet's pulses for one resolved command, as the backend's send() makes
+// them: the Foot Mixer, then one pulse per foot.
+struct FeetPulse {
+    uint16_t left;
+    uint16_t right;
+};
+
+FeetPulse feetPulseFor(int16_t speed, int16_t steer, int16_t speedLimitMax,
+                       const FootMixSettings& settings) {
+    const FootMix feet = footMix(speed, steer, speedLimitMax, settings);
+    return {footCommandToPulseUs(feet.left), footCommandToPulseUs(feet.right)};
+}
+
+}  // namespace
+
+// A zero frame is a stop on both feet in every setting combination, and the
+// pulse begin() attaches both feet with, before the first send, is that same
+// neutral.
+void test_a_zero_frame_and_boot_leave_both_feet_on_the_neutral_pulse() {
+    TEST_ASSERT_EQUAL_UINT16(1500, FOOT_PULSE_NEUTRAL_US);
+    for (uint8_t bits = 0; bits < 8; ++bits) {
+        const FootMixSettings settings = {(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
+        const FeetPulse pulse = feetPulseFor(0, 0, SPEED_LIMIT_MAX, settings);
+        TEST_ASSERT_EQUAL_UINT16(FOOT_PULSE_NEUTRAL_US, pulse.left);
+        TEST_ASSERT_EQUAL_UINT16(FOOT_PULSE_NEUTRAL_US, pulse.right);
+    }
+}
+
+// The estop zeroes the command above the seam; what reaches the feet is the
+// neutral pulse, every tick it stays latched.
+void test_an_estop_leaves_both_feet_on_the_neutral_pulse() {
+    failsafeInit(&mockMux);
+    driveArbiterInit(&mockMux);
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::RC, 500, 300, 1000);
+    failsafeTrigger(FailsafeLayer::ESTOP);
+
+    const DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500,
+                                    .rcDriveTimeoutMs = 5000};
+    const DriveOutput out = driveArbiterResolve(cfg, 1010);
+    const FeetPulse pulse = feetPulseFor(out.speed, out.steer, cfg.speedLimitMax, {false, false, false});
+
+    TEST_ASSERT_TRUE(out.failsafeActive);
+    TEST_ASSERT_EQUAL_UINT16(FOOT_PULSE_NEUTRAL_US, pulse.left);
+    TEST_ASSERT_EQUAL_UINT16(FOOT_PULSE_NEUTRAL_US, pulse.right);
+
+    failsafeClearEstop();
+    driveArbiterReset();
+}
+
+// 500 us of travel for 1000 of command either side of 1500 us: the pulse's
+// share of its half-range is the duty (#532).
+void test_the_pulse_width_tracks_the_foot_duty_linearly() {
+    TEST_ASSERT_EQUAL_UINT16(1000, footCommandToPulseUs(-1000));
+    TEST_ASSERT_EQUAL_UINT16(1200, footCommandToPulseUs(-600));
+    TEST_ASSERT_EQUAL_UINT16(1800, footCommandToPulseUs(600));
+    TEST_ASSERT_EQUAL_UINT16(2000, footCommandToPulseUs(1000));
+    for (int32_t command = -1000; command <= 1000; command += 2) {
+        TEST_ASSERT_EQUAL_UINT16((uint16_t)(1500 + command / 2),
+                                 footCommandToPulseUs((int16_t)command));
+    }
+    // Past full scale the pulse stays at the ESC's ends.
+    TEST_ASSERT_EQUAL_UINT16(1000, footCommandToPulseUs(INT16_MIN));
+    TEST_ASSERT_EQUAL_UINT16(2000, footCommandToPulseUs(INT16_MAX));
+}
+
+// The cap held above the driver reaches the wire: no command, setting or
+// limit puts a pulse further from neutral than the cap's share of the travel,
+// and a limit above SPEED_LIMIT_MAX is still held to SPEED_LIMIT_MAX.
+void test_the_speed_cap_holds_on_the_pulse_below_the_seam() {
+    const int16_t inputs[] = {INT16_MIN, -1000, -600, 0, 600, 1000, INT16_MAX};
+    const int16_t limits[] = {0, 300, SPEED_LIMIT_MAX, 1000, INT16_MAX};
+    for (int16_t limit : limits) {
+        const int32_t bound = limit > SPEED_LIMIT_MAX ? SPEED_LIMIT_MAX : limit;
+        const int32_t maxPulse = FOOT_PULSE_NEUTRAL_US + bound / 2;
+        const int32_t minPulse = FOOT_PULSE_NEUTRAL_US - bound / 2;
+        for (uint8_t bits = 0; bits < 8; ++bits) {
+            const FootMixSettings settings = {(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
+            for (int16_t speed : inputs) {
+                for (int16_t steer : inputs) {
+                    const FeetPulse pulse = feetPulseFor(speed, steer, limit, settings);
+                    TEST_ASSERT_LESS_OR_EQUAL_INT32(maxPulse, pulse.left);
+                    TEST_ASSERT_GREATER_OR_EQUAL_INT32(minPulse, pulse.left);
+                    TEST_ASSERT_LESS_OR_EQUAL_INT32(maxPulse, pulse.right);
+                    TEST_ASSERT_GREATER_OR_EQUAL_INT32(minPulse, pulse.right);
+                }
+            }
+        }
+    }
+}
+
+// The member stored before the reboot is the one bound after it. Natively the
+// image is artoo-esp32's, whose one selectable Foot Drive is the hoverboard;
+// on firebeetle2 the Flipsky Mini V6 MK5's row is bound by the same lookup,
+// which drive_foot_member.cpp's static_assert holds to the registry.
+void test_the_stored_foot_drive_member_is_the_one_bound_at_boot() {
+    const ComponentPartEntry* hoverboard = componentPartById(kHoverboardRegistryId);
+    TEST_ASSERT_NOT_NULL(hoverboard);
+
+    driveBindFootDriveMember(hoverboard->value);
+
+    TEST_ASSERT_EQUAL_PTR(hoverboard, driveActiveFootDriveMember().part);
+    TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
+}
+
+// A droid that never chose a Foot Drive boots on the hoverboard, as before.
+void test_the_hoverboard_stays_the_default_foot_drive() {
+    const ComponentPartEntry* hoverboard = componentPartById(kHoverboardRegistryId);
+    TEST_ASSERT_NOT_NULL(hoverboard);
+    TEST_ASSERT_EQUAL_UINT8(hoverboard->value,
+                            componentCategoryDefaultMember(COMPONENT_CATEGORY_FOOT_DRIVE));
+
+    driveBindFootDriveMember(COMPONENT_MEMBER_NONE);
+
+    TEST_ASSERT_EQUAL_PTR(hoverboard, driveActiveFootDriveMember().part);
+    TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
+}
+
+#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// A Flipsky Mini V6 MK5 stored on a board without its Board Capability Gate --
+// carried across from another image -- is refused: the board boots on the
+// hoverboard rather than on a backend it does not link.
+void test_a_flipsky_selection_without_the_gate_is_refused() {
+    const ComponentPartEntry* flipsky = componentPartById("flipsky_vesc");
+    TEST_ASSERT_NOT_NULL(flipsky);
+    TEST_ASSERT_FALSE(componentPartIsSelectable(*flipsky));
+
+    driveBindFootDriveMember(flipsky->value);
+
+    TEST_ASSERT_EQUAL_STRING(kHoverboardRegistryId, driveActiveFootDriveMember().part->id);
+    TEST_ASSERT_EQUAL_PTR(&kHoverboardDriveBackend, driveActiveFootDriveMember().backend);
+}
+#endif
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_encode_maps_speed_and_steer_onto_the_wire_fields);
     RUN_TEST(test_encode_refuses_a_buffer_too_small_for_a_whole_frame);
     RUN_TEST(test_the_generic_tick_feeds_the_backend_inside_its_own_deadline);
     RUN_TEST(test_the_profile_reports_feedback_exactly_as_its_registry_row_declares);
+    RUN_TEST(test_a_zero_frame_and_boot_leave_both_feet_on_the_neutral_pulse);
+    RUN_TEST(test_an_estop_leaves_both_feet_on_the_neutral_pulse);
+    RUN_TEST(test_the_pulse_width_tracks_the_foot_duty_linearly);
+    RUN_TEST(test_the_speed_cap_holds_on_the_pulse_below_the_seam);
+    RUN_TEST(test_the_stored_foot_drive_member_is_the_one_bound_at_boot);
+    RUN_TEST(test_the_hoverboard_stays_the_default_foot_drive);
+#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    RUN_TEST(test_a_flipsky_selection_without_the_gate_is_refused);
+#endif
     return UNITY_END();
 }
