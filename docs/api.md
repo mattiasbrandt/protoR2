@@ -2059,8 +2059,9 @@ Returns current config snapshot.
   `member`, the saved choice (`hoverboard`, the default, or `flipsky_vesc`),
   and `activeMember`, the one DriveTask has run since the last boot; and, for
   the Flipsky Mini V6 MK5 (#544), `protocol`, the wire it is driven over
-  (`rc_pwm` or `vesc_uart`), and `esc2CanId`, the second ESC's CAN id over
-  VESC UART as a number (255: found at start). Absent on `artoo_esp32`, where
+  (`rc_pwm` or `vesc_uart`), `esc2CanId`, the second ESC's CAN id over
+  VESC UART as a number (255: found at start), and `polePairs`, the motors'
+  pole pairs that turn the ESCs' electrical RPM into wheel RPM. Absent on `artoo_esp32`, where
   the hoverboard is the only Foot Drive.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
@@ -2167,6 +2168,11 @@ Updates supported config fields and persists to NVS.
   the log says why; setting the id here is the way past it. `0`..`254` uses
   that id without asking. Declared on `firebeetle2` only. Takes effect at the
   next reboot.
+- components: `footDrivePolePairs(1..64)` — the Flipsky Mini V6 MK5 motors'
+  pole pairs over VESC UART (#547), default 15 (a hoverboard hub motor). The
+  ESCs report electrical RPM; wheel RPM in the drive feedback is that divided
+  by this number, so set it to the motor's own count, as in VESC Tool.
+  Declared on `firebeetle2` only. Takes effect at once.
 - `pcaAddress(64..127)` — the PCA9685's I2C address (`0x40`..`0x7F`, base
   `0x40` plus its address jumpers); default 64 (`0x40`). Takes effect at the
   next reboot. `112`..`115` (`0x70`..`0x73`) are refused, `400` with `field`

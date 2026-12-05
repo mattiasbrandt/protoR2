@@ -4,6 +4,9 @@
 // The Flipsky Mini V6 MK5 Foot Drive backend over VESC UART (#544): the seam in
 // include/drive_backend.h wired to the link in include/vesc_uart_link.h. ESC 1
 // is on the drive UART (GPIO 20/21 on firebeetle2), ESC 2 behind it on CAN.
+// Both are read back (#547): their timeout settings, said once in the log,
+// their kill-switch and timeout state, said on each change, and their
+// telemetry, handed to DriveTask as this row's feedback.
 //
 // This translation unit is the only place in the drive path that knows the
 // feet are two VESCs on a wire. DriveTask above it decides what to send and
@@ -22,7 +25,7 @@
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 
 #include "component_registry.h"
-#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId()
+#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId(), configCacheVescPolePairs()
 #include "foot_mixer.h"
 #include "logging.h"
 #include "vesc_uart_link.h"
@@ -32,29 +35,32 @@
 #include <HardwareSerial.h>
 #endif
 
-// The profile must describe this unit: VESC UART, a baud, and -- until #547
-// reads the ESCs back -- nothing reported.
+// The profile must describe this unit: VESC UART, a baud, and feedback, which
+// the ESCs' telemetry is (#547).
 static_assert(component_registry_detail::idEquals(kFlipskyVescUartDriveProfile.protocol, "vesc_uart"),
               "the Flipsky Mini V6 MK5 UART profile does not speak vesc_uart: it is not this backend's");
 static_assert(kFlipskyVescUartDriveProfile.baud != 0, "the VESC UART backend opens the drive UART");
-static_assert(!kFlipskyVescUartDriveProfile.reportsFeedback,
-              "this backend decodes no readings yet (#547), so the profile cannot declare feedback");
+static_assert(kFlipskyVescUartDriveProfile.reportsFeedback,
+              "this backend decodes the ESCs' telemetry (#547): without feedback declared, DriveTask"
+              " never asks for it");
 static_assert(kVescForwardedDutyFrameLen <= DRIVE_BACKEND_FRAME_MAX_BYTES,
               "the forwarded duty frame does not fit the catalogue's frame ceiling");
 
 namespace {
 
 // The link's state: the receiver alone is about 522 B, so it is a static here,
-// owned by DriveTask, the only caller of begin() and send() -- never on that
-// task's stack.
+// owned by DriveTask, the only caller of begin(), send() and pollFeedback() --
+// never on that task's stack.
 VescUartLink g_link;
 
 }  // namespace
 
-// Nothing is decoded from the ESCs yet (#547), so nothing is known about a
-// current either.
+// Every telemetry reply carries both motor currents (kVescSelectiveDriveMask
+// bit 2), so a current is reported from the first reply on. Read from any
+// task without a lock, as include/drive_backend.h allows: valuesSeen is one
+// byte the link sets once and never clears until the next begin().
 static DriveCurrentReport flipskyVescUartCurrentReport() {
-    return DriveCurrentReport::NotReported;
+    return g_link.esc[kVescEsc1].valuesSeen ? DriveCurrentReport::Reported : DriveCurrentReport::Unknown;
 }
 
 #ifdef ARDUINO_ARCH_ESP32
@@ -63,6 +69,9 @@ static const char* TAG = "FootVesc";
 // What the link logged last, so each change is said once rather than per tick.
 static VescUartLinkState g_loggedState = VescUartLinkState::Discovering;
 static bool g_loggedTimeout = false;
+static VescAppconfVerdict g_loggedAppconf[kVescEscCount];
+static bool g_loggedKill[kVescEscCount];
+static bool g_loggedEscTimeout[kVescEscCount];
 
 static size_t uartPortWrite(void* ctx, const uint8_t* data, size_t len) {
     return static_cast<HardwareSerial*>(ctx)->write(data, len);
@@ -109,6 +118,73 @@ static void logLinkChange() {
     }
 }
 
+// Says what one ESC's app config means for a starved ESC, once, when the read
+// settles (#536). Never written back: the setting is the builder's, in VESC
+// Tool.
+static void logAppconf(uint8_t i) {
+    const VescUartEscReadback& esc = g_link.esc[i];
+    if (esc.appconf == g_loggedAppconf[i]) {
+        return;
+    }
+    g_loggedAppconf[i] = esc.appconf;
+    const unsigned n = (unsigned)i + 1;
+    switch (esc.appconf) {
+        case VescAppconfVerdict::Ok:
+            PA_LOG_INFO(TAG, "ESC %u brakes at %.1f A if the link stops for %lu ms", n,
+                        (double)esc.timeout.timeoutBrakeCurrent, (unsigned long)esc.timeout.timeoutMsec);
+            break;
+        case VescAppconfVerdict::Coasts:
+            if (esc.timeout.timeoutMsec == 0) {
+                PA_LOG_WARN(TAG,
+                            "ESC %u has its timeout off - if the link stops it keeps the last duty;"
+                            " set a timeout and a brake current in VESC Tool", n);
+            } else {
+                PA_LOG_WARN(TAG,
+                            "ESC %u coasts if the link stops for %lu ms (brake current %.1f A) -"
+                            " set a brake current in VESC Tool", n,
+                            (unsigned long)esc.timeout.timeoutMsec, (double)esc.timeout.timeoutBrakeCurrent);
+            }
+            break;
+        case VescAppconfVerdict::Unreadable:
+            PA_LOG_WARN(TAG,
+                        "ESC %u app config is unreadable (signature %lu, not firmware 6.02's) -"
+                        " its timeout and brake current are unknown", n, (unsigned long)esc.appconfSignature);
+            break;
+        case VescAppconfVerdict::NoAnswer:
+            PA_LOG_WARN(TAG, "ESC %u did not send its app config - its timeout and brake current are unknown", n);
+            break;
+        case VescAppconfVerdict::Pending:
+            break;  // only ever the starting state
+    }
+}
+
+// Says when an ESC's kill switch or its own timeout comes on or goes off, from
+// the status byte of its telemetry (kVescSelectiveDriveMask bit 21). In UART
+// mode this is where the kill switch's state is shown (#542, #547).
+static void logEscStatus(uint8_t i) {
+    const VescUartEscReadback& esc = g_link.esc[i];
+    if (!esc.valuesSeen) {
+        return;
+    }
+    const unsigned n = (unsigned)i + 1;
+    if (esc.values.killSwitchActive != g_loggedKill[i]) {
+        g_loggedKill[i] = esc.values.killSwitchActive;
+        if (g_loggedKill[i]) {
+            PA_LOG_WARN(TAG, "ESC %u kill switch on - its motor is stopped", n);
+        } else {
+            PA_LOG_INFO(TAG, "ESC %u kill switch off", n);
+        }
+    }
+    if (esc.values.timeoutActive != g_loggedEscTimeout[i]) {
+        g_loggedEscTimeout[i] = esc.values.timeoutActive;
+        if (g_loggedEscTimeout[i]) {
+            PA_LOG_WARN(TAG, "ESC %u timed out - it got no duty within its timeout", n);
+        } else {
+            PA_LOG_INFO(TAG, "ESC %u timeout cleared - taking duty again", n);
+        }
+    }
+}
+
 // Opens the drive UART for ESC 1 and starts the link. ESC 2's id is the
 // Setting's value now, at DriveTask's start, and not after: the Setting is
 // staged at reboot like the member (ADR 0027). Nothing is written here; the
@@ -120,6 +196,11 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
     vescUartLinkBegin(&g_link, esc2CanIdSetting);
     g_loggedState = g_link.state;
     g_loggedTimeout = false;
+    for (uint8_t i = 0; i < kVescEscCount; ++i) {
+        g_loggedAppconf[i] = VescAppconfVerdict::Pending;
+        g_loggedKill[i] = false;
+        g_loggedEscTimeout[i] = false;
+    }
     if (g_link.state == VescUartLinkState::Driving) {
         PA_LOG_INFO(TAG, "ESC 2 on CAN id %u, as set - driving both feet",
                     (unsigned)g_link.esc2CanId);
@@ -141,13 +222,22 @@ static void flipskyVescUartSend(HardwareSerial& uart, int16_t speed, int16_t ste
     const VescUartPort port = {&uart, uartPortWrite, uartPortRead};
     vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right);
     logLinkChange();
+    for (uint8_t i = 0; i < kVescEscCount; ++i) {
+        logAppconf(i);
+        logEscStatus(i);
+    }
 }
 
-// The profile declares no feedback, so DriveTask never calls this; it is
-// here because a row's pointers are never null. The link reads ESC 1's
-// replies inside send().
-static bool flipskyVescUartPollFeedback(HardwareSerial& /*uart*/, DriveFeedback* /*out*/) {
-    return false;
+// DriveTask calls this after send(), each tick. The UART is not read here:
+// send() drains it, because the link's one request slot is shared with the
+// duty frames and the tick is what times it. This only hands over a reading
+// the link has completed, one from each ESC, in DriveFeedback's units, with
+// the Foot Mixer Settings and the pole pairs read now so both are Immediate.
+static bool flipskyVescUartPollFeedback(HardwareSerial& /*uart*/, DriveFeedback* out) {
+    FootMixSettings settings = {};
+    int16_t speedLimitMax = 0;
+    configCacheReadFootMix(&settings, &speedLimitMax);
+    return vescUartLinkTakeFeedback(&g_link, configCacheVescPolePairs(), settings, out);
 }
 #endif  // ARDUINO_ARCH_ESP32
 

@@ -83,6 +83,10 @@ void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax);
 // (#544). A narrow read, so that start costs no ConfigSnapshot on DriveTask's
 // stack.
 uint8_t configCacheVescEsc2CanId();
+// configCacheVescPolePairs: components.footDrive.polePairs, the motors' pole
+// pairs the VESC UART backend turns electrical RPM into wheel RPM with
+// (#547). Read with each telemetry reading, so the Setting is Immediate.
+uint8_t configCacheVescPolePairs();
 #endif
 // configCacheCadenceFloorMs: the Cadence Floor in use, in ms - the stored
 // Setting, and never zero (sequenceCadenceFloorInUse(),

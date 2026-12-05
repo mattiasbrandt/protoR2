@@ -4,8 +4,11 @@
 // The Flipsky Mini V6 MK5 VESC UART link (#544, include/vesc_uart_link.h),
 // driven through a fake serial: duty to ESC 1 and forwarded to ESC 2, one
 // request in flight, ESC 2's id found (one, none, two) or set, and the
-// refusal. What the link writes is split back into frames by the codec's own
-// receiver, so a frame counts only if a VESC would accept it.
+// refusal; and the reads back (#547): each ESC's app config judged (coasts,
+// brakes, unreadable), the telemetry mapped onto DriveFeedback, and duty
+// every tick while a read waits. What the link writes is split back into
+// frames by the codec's own receiver, so a frame counts only if a VESC would
+// accept it.
 // =============================================================================
 #include <unity.h>
 
@@ -103,6 +106,57 @@ bool isPing(const uint8_t* payload, size_t len) {
     return len == kVescPingCanPayloadLen && payload[0] == kVescCommPingCan;
 }
 
+// A payload is a read to ESC 1 (canId < 0) or forwarded to canId.
+void assertRead(const uint8_t* payload, size_t len, int canId, uint8_t command) {
+    if (canId >= 0) {
+        TEST_ASSERT_TRUE(len >= 3);
+        TEST_ASSERT_EQUAL_UINT8(kVescCommForwardCan, payload[0]);
+        TEST_ASSERT_EQUAL_UINT8((uint8_t)canId, payload[1]);
+        payload += 2;
+        len -= 2;
+    }
+    TEST_ASSERT_EQUAL_UINT8(command, payload[0]);
+    TEST_ASSERT_EQUAL_UINT(command == kVescCommGetAppconf ? kVescGetAppconfPayloadLen
+                                                          : kVescGetValuesSelectivePayloadLen,
+                           len);
+}
+
+void putBe32(uint8_t* p, uint32_t v) {
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+// An app config reply as confgenerator_serialize_appconf() starts it:
+// [17][signature][controller_id][timeout_msec][timeout_brake_current], the
+// float in the IEEE layout buffer_append_float32_auto() leaves a normal value
+// in, then the rest of a config the link never reads.
+void appconfReplies(uint32_t signature, uint8_t controllerId, uint32_t timeoutMsec, float brakeA) {
+    uint8_t payload[40] = {kVescCommGetAppconf};
+    putBe32(payload + 1, signature);
+    payload[5] = controllerId;
+    putBe32(payload + 6, timeoutMsec);
+    uint32_t bits = 0;
+    memcpy(&bits, &brakeA, sizeof(bits));
+    putBe32(payload + 10, bits);
+    escReplies(payload, sizeof(payload));
+}
+
+// A COMM_GET_VALUES_SELECTIVE reply to kVescSelectiveDriveMask.
+void valuesReplies(int16_t tempX10, int32_t currentX100, int32_t erpm, int16_t vinX10, uint8_t status) {
+    uint8_t payload[18] = {kVescCommGetValuesSelective};
+    putBe32(payload + 1, kVescSelectiveDriveMask);
+    payload[5] = (uint8_t)((uint16_t)tempX10 >> 8);
+    payload[6] = (uint8_t)tempX10;
+    putBe32(payload + 7, (uint32_t)currentX100);
+    putBe32(payload + 11, (uint32_t)erpm);
+    payload[15] = (uint8_t)((uint16_t)vinX10 >> 8);
+    payload[16] = (uint8_t)vinX10;
+    payload[17] = status;
+    escReplies(payload, sizeof(payload));
+}
+
 VescUartLink g_link;
 
 }  // namespace
@@ -121,9 +175,11 @@ void test_duty_goes_to_esc1_and_forwarded_to_esc2() {
     vescUartLinkTick(&g_link, kPort, 0, 600, -250);
     Written w = takeWritten();
 
-    TEST_ASSERT_EQUAL_UINT(2, w.frames);
+    // Then, after both duty frames, the first read: ESC 1's app config.
+    TEST_ASSERT_EQUAL_UINT(3, w.frames);
     assertDuty(w.payload[0], w.len[0], 60000);
     assertForwardedDuty(w.payload[1], w.len[1], 7, -25000);
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
 // Discovery starts with one ping, and while it is unanswered no second one
@@ -137,7 +193,7 @@ void test_one_request_in_flight_and_zero_frames_while_it_is_pending() {
     TEST_ASSERT_EQUAL_UINT(2, w.frames);
     assertDuty(w.payload[0], w.len[0], 0);
     TEST_ASSERT_TRUE(isPing(w.payload[1], w.len[1]));
-    TEST_ASSERT_TRUE(g_link.requestInFlight);
+    TEST_ASSERT_EQUAL(VescUartRequest::PingCan, g_link.inFlight);
 
     // 50 Hz for just under the timeout: a zero frame to ESC 1 each tick, and
     // nothing else -- no second ping, nothing forwarded.
@@ -172,10 +228,11 @@ void test_one_id_found_is_esc2() {
     TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
     TEST_ASSERT_EQUAL_UINT8(42, g_link.esc2CanId);
     TEST_ASSERT_TRUE(g_link.esc2CanIdFound);
-    TEST_ASSERT_FALSE(g_link.requestInFlight);
-    TEST_ASSERT_EQUAL_UINT(2, w.frames);
+    TEST_ASSERT_EQUAL(VescUartRequest::Appconf, g_link.inFlight);
+    TEST_ASSERT_EQUAL_UINT(3, w.frames);
     assertDuty(w.payload[0], w.len[0], 30000);
     assertForwardedDuty(w.payload[1], w.len[1], 42, 40000);
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
 // No id: ESC 2 is not on the bus. The link refuses to drive -- ESC 1 is held
@@ -232,9 +289,106 @@ void test_the_override_is_used_without_a_ping() {
 
     TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
     TEST_ASSERT_FALSE(g_link.esc2CanIdFound);
-    TEST_ASSERT_EQUAL_UINT(2, w.frames);
+    TEST_ASSERT_EQUAL_UINT(3, w.frames);
     assertDuty(w.payload[0], w.len[0], -100000);
     assertForwardedDuty(w.payload[1], w.len[1], 0, 100000);
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
+}
+
+// The 1000 ms / 0 A defaults coast, and are judged so; a brake current with a
+// timeout brakes. ESC 1 is asked first, then ESC 2 through CAN, each once.
+void test_appconf_defaults_warn_and_a_brake_current_is_ok() {
+    vescUartLinkBegin(&g_link, 7);
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    takeWritten();
+
+    appconfReplies(kVescAppconfSignature, 0, 1000, 0.0f);
+    vescUartLinkTick(&g_link, kPort, 20, 0, 0);
+    TEST_ASSERT_EQUAL(VescAppconfVerdict::Coasts, g_link.esc[kVescEsc1].appconf);
+    TEST_ASSERT_EQUAL_UINT32(1000, g_link.esc[kVescEsc1].timeout.timeoutMsec);
+    takeWritten();
+
+    vescUartLinkTick(&g_link, kPort, 40, 0, 0);
+    Written w = takeWritten();
+    TEST_ASSERT_EQUAL_UINT(3, w.frames);
+    assertRead(w.payload[2], w.len[2], 7, kVescCommGetAppconf);
+
+    appconfReplies(kVescAppconfSignature, 7, 500, 5.0f);
+    vescUartLinkTick(&g_link, kPort, 60, 0, 0);
+    TEST_ASSERT_EQUAL(VescAppconfVerdict::Ok, g_link.esc[kVescEsc2].appconf);
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, g_link.esc[kVescEsc2].timeout.timeoutBrakeCurrent);
+}
+
+// A config whose signature is not firmware 6.02's is unreadable, not guessed.
+void test_appconf_unknown_signature_is_unreadable() {
+    vescUartLinkBegin(&g_link, 7);
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    takeWritten();
+
+    appconfReplies(kVescAppconfSignature + 1, 0, 1000, 0.0f);
+    vescUartLinkTick(&g_link, kPort, 20, 0, 0);
+    TEST_ASSERT_EQUAL(VescAppconfVerdict::Unreadable, g_link.esc[kVescEsc1].appconf);
+    TEST_ASSERT_EQUAL_UINT32(kVescAppconfSignature + 1, g_link.esc[kVescEsc1].appconfSignature);
+}
+
+// A read whose reply has not come holds the slot, and every tick still sends
+// both duty frames at 50 Hz and nothing else, until the read times out; a
+// quiet window follows before the read is asked again.
+void test_duty_every_tick_while_a_read_is_pending() {
+    vescUartLinkBegin(&g_link, 7);
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    takeWritten();
+
+    for (uint32_t t = 20; t < 2 * kVescReadReplyTimeoutMs; t += 20) {
+        vescUartLinkTick(&g_link, kPort, t, 400, -400);
+        Written w = takeWritten();
+        TEST_ASSERT_EQUAL_UINT(2, w.frames);
+        assertDuty(w.payload[0], w.len[0], 40000);
+        assertForwardedDuty(w.payload[1], w.len[1], 7, -40000);
+    }
+    vescUartLinkTick(&g_link, kPort, 2 * kVescReadReplyTimeoutMs, 400, -400);
+    Written w = takeWritten();
+    TEST_ASSERT_EQUAL_UINT(3, w.frames);
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
+    TEST_ASSERT_EQUAL_UINT8(2, g_link.esc[kVescEsc1].appconfAttempts);
+}
+
+// Telemetry: ESC 1 then ESC 2 answer, and the pair becomes one DriveFeedback.
+// Electrical RPM over the pole pairs, V x 10 to V x 100, the hotter FET, and
+// the Foot Mixer undone: swapped, ESC 2 is the left foot; ESC 1 reversed, its
+// readings are negated. The status byte's kill bit is kept per ESC.
+void test_telemetry_maps_onto_drive_feedback() {
+    vescUartLinkBegin(&g_link, 7);
+    g_link.esc[kVescEsc1].appconf = VescAppconfVerdict::Ok;
+    g_link.esc[kVescEsc2].appconf = VescAppconfVerdict::Ok;
+
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    Written w = takeWritten();
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetValuesSelective);
+    valuesReplies(412, 250, 3000, 252, 0x00);
+    vescUartLinkTick(&g_link, kPort, 20, 0, 0);
+    takeWritten();
+
+    const FootMixSettings mix = {.reverseLeft = true, .reverseRight = false, .swap = true};
+    DriveFeedback fb = {};
+    TEST_ASSERT_FALSE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
+
+    vescUartLinkTick(&g_link, kPort, 40, 0, 0);
+    w = takeWritten();
+    assertRead(w.payload[2], w.len[2], 7, kVescCommGetValuesSelective);
+    valuesReplies(455, -120, -4500, 251, 0x02);
+    vescUartLinkTick(&g_link, kPort, 60, 0, 0);
+
+    TEST_ASSERT_TRUE(g_link.esc[kVescEsc2].values.killSwitchActive);
+    TEST_ASSERT_FALSE(g_link.esc[kVescEsc1].values.killSwitchActive);
+    TEST_ASSERT_TRUE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
+    TEST_ASSERT_EQUAL_INT16(2520, fb.batteryRaw);
+    TEST_ASSERT_EQUAL_INT16(455, fb.boardTempRaw);
+    TEST_ASSERT_EQUAL_INT16(-300, fb.speedL);
+    TEST_ASSERT_EQUAL_INT16(-200, fb.speedR);
+    TEST_ASSERT_EQUAL_INT16(-120, fb.currentL);
+    TEST_ASSERT_EQUAL_INT16(-250, fb.currentR);
+    TEST_ASSERT_FALSE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
 }
 
 int main() {
@@ -245,5 +399,9 @@ int main() {
     RUN_TEST(test_no_id_refuses_to_drive);
     RUN_TEST(test_two_ids_refuse_to_drive);
     RUN_TEST(test_the_override_is_used_without_a_ping);
+    RUN_TEST(test_appconf_defaults_warn_and_a_brake_current_is_ok);
+    RUN_TEST(test_appconf_unknown_signature_is_unreadable);
+    RUN_TEST(test_duty_every_tick_while_a_read_is_pending);
+    RUN_TEST(test_telemetry_maps_onto_drive_feedback);
     return UNITY_END();
 }

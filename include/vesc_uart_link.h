@@ -5,7 +5,9 @@
 // one drive lane. ESC 1 is on the UART; ESC 2 is behind it on a CAN cable and
 // is reached by COMM_FORWARD_CAN (#535). Every tick sends COMM_SET_DUTY to
 // both (#532), and ESC 2's CAN id is found with COMM_PING_CAN at start unless
-// a builder setting names it.
+// a builder setting names it. Once both are driven, the link reads each ESC
+// back (#547): its timeout settings once (COMM_GET_APPCONF, #536), then its
+// telemetry over and over (COMM_GET_VALUES_SELECTIVE).
 //
 // Pure logic, like the codec under it (include/vesc_packet.h): no Arduino, no
 // HardwareSerial, no FreeRTOS, no heap, no clock of its own. The caller owns
@@ -26,6 +28,15 @@
 //     second motor. So exactly one id in the reply is ESC 2. None, or more
 //     than one, cannot be told apart from a miswired droid, and the link
 //     refuses to drive rather than guess.
+//   - A reply is decoded only as the kind of request in flight (#547): its
+//     command id must be that request's, so a reply to a request that already
+//     timed out, arriving during the next one of another kind, is dropped.
+//     Two requests of the same kind to the two ESCs are told apart where the
+//     reply allows it (the app config names its CAN id) and by a quiet window
+//     after a timeout where it does not (telemetry carries no id); see
+//     kVescReadReplyTimeoutMs.
+//   - The reads never write the ESC's configuration (#536) and never delay a
+//     duty frame: duty is written before a request is started, every tick.
 //
 // What "refuses to drive" means on the wire: ESC 1 still gets a zero duty
 // frame every tick, so it is held stopped rather than starved, and nothing is
@@ -38,6 +49,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "drive_backend.h"  // DriveFeedback - what the telemetry is mapped onto
+#include "foot_mixer.h"     // FootMixSettings - which ESC is which foot
 #include "vesc_packet.h"
 
 // -----------------------------------------------------------------------------
@@ -56,6 +69,13 @@ struct VescUartPort {
 // id, never one ESC's, so it cannot be an override (VESC ids are 0..254).
 inline constexpr uint8_t kVescEsc2CanIdFind = 255;
 
+// The motor pole pairs Setting's range and default (components.footDrive.polePairs,
+// src/config_settings.cpp). 15 is a hoverboard hub motor's. VESC Tool takes
+// up to 128 poles, 64 pairs.
+inline constexpr uint8_t kVescPolePairsMin = 1;
+inline constexpr uint8_t kVescPolePairsMax = 64;
+inline constexpr uint8_t kVescPolePairsDefault = 15;
+
 // How long the link waits for the COMM_PING_CAN reply before resetting the
 // receiver and asking again. ESC 1 scans ids 0..254 and waits about 10 ms on
 // each that does not answer (include/vesc_packet.h, comm_can_ping()), so a
@@ -72,6 +92,63 @@ inline constexpr size_t kVescUartLinkRxBytesPerTick = 256;
 inline constexpr size_t kVescForwardedDutyFrameLen =
     kVescShortFrameOverhead + 2 + kVescSetDutyPayloadLen;
 
+// How long a read (app config or telemetry) waits for its reply. ESC 1
+// answers from its command thread at once; the longest reply, ESC 2's app
+// config forwarded back over CAN, is about 300 bytes, under 30 ms at 115200
+// baud. A read that times out is followed by a quiet window of the same length
+// before the next request, in which anything that arrives is dropped: a
+// telemetry reply carries no CAN id, so this is what keeps a late reply from
+// one ESC from being read as the other's. A reply later than twice this is
+// the one case it does not cover, and its cost is one reading put on the
+// wrong foot until the next one replaces it.
+inline constexpr uint32_t kVescReadReplyTimeoutMs = 200;
+
+// The least time between the starts of two reads. With one request in flight
+// and reads taking turns between the ESCs, each ESC's telemetry is read about
+// every 80 ms at the 50 Hz tick: a reply arrives inside one tick and the next
+// read starts the tick after this interval.
+inline constexpr uint32_t kVescReadIntervalMs = 25;
+
+// How often each ESC is asked for its app config before the link gives up and
+// says it could not be read. One answer is enough: the setting is the
+// builder's, made in VESC Tool, and does not change while the droid runs.
+inline constexpr uint8_t kVescAppconfAttempts = 3;
+
+// The two ESCs, as the link indexes them: ESC 1 on the UART, ESC 2 on CAN.
+inline constexpr uint8_t kVescEsc1 = 0;
+inline constexpr uint8_t kVescEsc2 = 1;
+inline constexpr uint8_t kVescEscCount = 2;
+
+// The request in the link's one slot.
+enum class VescUartRequest : uint8_t {
+    None,
+    PingCan,    // discovery: which CAN ids answer ESC 1
+    Appconf,    // COMM_GET_APPCONF to one ESC
+    Values,     // COMM_GET_VALUES_SELECTIVE to one ESC
+};
+
+// What an ESC's app config says about a starved ESC (#536). The link reads
+// it and reports it; it never writes it.
+enum class VescAppconfVerdict : uint8_t {
+    Pending,     // not answered yet
+    Ok,          // a brake current is set and the timeout is on: a starved ESC brakes
+    Coasts,      // timeout_brake_current is 0 A (the default), so a starved ESC
+                 // releases the motor, or timeout_msec is 0, so it never times out
+    Unreadable,  // the reply carries a signature other than firmware 6.02's
+    NoAnswer,    // kVescAppconfAttempts requests and no usable reply
+};
+
+// What the link has read back from one ESC.
+struct VescUartEscReadback {
+    VescAppconfVerdict appconf;
+    uint8_t appconfAttempts;
+    VescAppconfTimeout timeout;   // valid for Ok and Coasts
+    uint32_t appconfSignature;    // valid for Ok, Coasts and Unreadable
+    VescSelectiveValues values;   // the last telemetry reply, raw wire units
+    bool valuesSeen;              // a telemetry reply has arrived since begin
+    bool valuesNew;               // one has arrived since the last feedback taken
+};
+
 enum class VescUartLinkState : uint8_t {
     Discovering,    // looking for ESC 2's id; ESC 1 is held at zero duty
     Driving,        // ESC 2's id is known: both feet take the commanded duty
@@ -80,20 +157,27 @@ enum class VescUartLinkState : uint8_t {
 };
 
 struct VescUartLink {
-    // About 540 B, the receiver (522 B) plus the link state: keep the whole link
-    // static, never on a task's stack.
+    // About 620 B, the receiver (522 B) plus the link state and what the ESCs
+    // read back: keep the whole link static, never on a task's stack.
     VescRxParser rx;
     VescUartLinkState state;
     uint8_t esc2CanId;          // valid in Driving
     bool esc2CanIdFound;        // true when the ping found it, false when the setting named it
-    bool requestInFlight;       // a request whose reply has not arrived or timed out
+    VescUartRequest inFlight;   // the request whose reply has not arrived or timed out
+    uint8_t inFlightEsc;        // kVescEsc1 or kVescEsc2, for a read
     uint32_t requestSentMs;
+    uint32_t readGateFromMs;    // no read starts until readGateMs after this
+    uint32_t readGateMs;        // 0 at begin: the first read waits for nothing
+    uint8_t nextValuesEsc;      // whose telemetry is read next
     uint16_t pingTimeouts;      // pings that went unanswered since begin
     // What the last ping reply listed, for the refusal's message: how many
     // ids, and the first two of them (copied out of the receiver's buffer,
     // which the next byte overwrites).
     uint8_t pingIdCount;
     uint8_t pingIds[2];
+    // What each ESC has told the link, indexed kVescEsc1 / kVescEsc2. Read
+    // only while Driving.
+    VescUartEscReadback esc[kVescEscCount];
 };
 
 // Starts the link. esc2CanIdSetting is the builder's ESC 2 id: 0..254 names
@@ -102,13 +186,17 @@ struct VescUartLink {
 void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 
 // One drive tick. In this order:
-//   1. reads what ESC 1 sent (at most kVescUartLinkRxBytesPerTick bytes) and
-//      settles discovery if the ping reply is complete;
-//   2. times the request in flight out after kVescPingReplyTimeoutMs, with a
-//      receiver reset;
+//   1. reads what ESC 1 sent (at most kVescUartLinkRxBytesPerTick bytes),
+//      settles discovery if the ping reply is complete, and decodes a reply
+//      to the read in flight;
+//   2. times the request in flight out (kVescPingReplyTimeoutMs for the ping,
+//      kVescReadReplyTimeoutMs for a read), with a receiver reset;
 //   3. writes ESC 1's duty frame, and ESC 2's forwarded one when its id is
-//      known -- every tick, whatever the state;
-//   4. sends COMM_PING_CAN when discovering and nothing is in flight.
+//      known -- every tick, whatever the state and whatever is in flight;
+//   4. when nothing is in flight, starts one request: COMM_PING_CAN while
+//      discovering; while driving, each ESC's app config until it is answered
+//      (ESC 1 first), then their telemetry in turn, no more often than
+//      kVescReadIntervalMs.
 // leftFoot and rightFoot are the Foot Mixer's commands (include/foot_mixer.h),
 // -1000..1000, sent as duty value / 1000 (#532). ESC 1 is the left foot and
 // ESC 2 the right. Outside Driving both are ignored and ESC 1 gets zero.
@@ -122,3 +210,35 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
 size_t vescUartLinkEncodeDuty(uint8_t* out, size_t outSize, int16_t footCommand);
 size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t canId,
                                        int16_t footCommand);
+
+// -----------------------------------------------------------------------------
+// Feedback: the two ESCs' telemetry as the drive seam's one DriveFeedback.
+//
+//   - wheel RPM: the VESC reports electrical RPM, which is the wheel's RPM
+//     times the motor's pole pairs. The pole pairs are the builder's Setting
+//     (components.footDrive.polePairs), the number VESC Tool's motor setup
+//     already asks them for; the ESC's own copy is in its motor config, which
+//     this link does not read. 0 is read as 1.
+//   - which wheel: the Foot Mixer's settings (include/foot_mixer.h) put a foot
+//     on an ESC, so they are undone here the same way. footSwap means ESC 1
+//     carries the right foot; a reversed output means that ESC turns backwards
+//     for a forward foot, so its RPM and current are negated.
+//   - battery: ESC 1's input voltage, V x 10 on the wire and V x 100 in
+//     DriveFeedback. Both ESCs are on one pack, and ESC 1 is the one on the
+//     wire.
+//   - board temperature: the hotter of the two FETs, degC x 10 on both sides.
+// Every value is held to int16 rather than wrapped.
+// thread-safe: yes (pure function)
+// -----------------------------------------------------------------------------
+DriveFeedback vescUartDriveFeedback(const VescSelectiveValues& esc1, const VescSelectiveValues& esc2,
+                                    uint8_t polePairs, const FootMixSettings& mix);
+
+// Takes one DriveFeedback when both ESCs have answered a telemetry read since
+// the last one taken, and returns true; else returns false and leaves *out
+// alone. A pair, not one ESC's reply: an ESC that goes quiet then stops the
+// reports instead of leaving its foot's last reading standing under a fresh
+// one, and the drive task's staleness rule (include/robot_state.h,
+// driveFeedbackIsStale()) marks the feedback invalid.
+// thread-safe: only from the task that owns the link.
+bool vescUartLinkTakeFeedback(VescUartLink* link, uint8_t polePairs, const FootMixSettings& mix,
+                              DriveFeedback* out);
