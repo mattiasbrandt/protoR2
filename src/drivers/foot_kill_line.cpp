@@ -65,7 +65,7 @@ void footKillLineBegin() {
     //
     // gpio_set_level() fails only for a pin that is not a valid output
     // (ESP_ERR_INVALID_ARG, with a log). Checked once here; the runtime writes
-    // below then use the HAL's register write, which has no check and no log.
+    // then go through writeLine(), a register store with no check and no log.
     esp_err_t latchErr = gpio_set_level(kKillGpio, 0);
     if (latchErr != ESP_OK) {
         PA_LOG_ERROR(TAG, "kill line GPIO %d is not an output (0x%x) - line not driven",
