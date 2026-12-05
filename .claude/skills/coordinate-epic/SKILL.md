@@ -151,8 +151,10 @@ from the epic's coordination section rather than from memory.
   every run.
 - **A lagging origin is normal; a missing one waits for the operator.**
   `origin/<base>` behind or ahead of `<base>` is the ordinary state, and the
-  tool handles both. Exit 2 means origin has no `<base>`: ask the operator to
-  approve that push, and run the tool again once `<base>` is on origin.
+  tool handles both. Exit 2 means origin has no `<base>`. The first push of a
+  new integration branch needs the operator's approval, once per epic; after
+  it, the epic's standing push approval covers later pushes. Run the tool again
+  once `<base>` is on origin.
 - **Seed only the research this ticket cites.** From the repo root,
   `cp --parents <cited paths> ../wt-<n>/` - which reproduces each path exactly
   as the ticket and the epic write it, screenshots included. Copy the files

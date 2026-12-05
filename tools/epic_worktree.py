@@ -41,19 +41,17 @@ fetches first and brings the local <base> level before it creates anything:
 
 A BASE ORIGIN DOES NOT HAVE
 ---------------------------
-`gh issue develop --base` branches on the server, so a `<base>` that was never
-pushed fails there with "could not find branch" - after this script used to
-print "using the local tip" as if that were fine. Now it stops before creating
-anything and exits 2, with one line saying to push `<base>` first. That push is
-the operator's approval (below), so the refusal is the place to ask for it.
-`--dry-run` reports the same refusal.
+`gh issue develop --base` branches on the server, so it needs `<base>` on
+origin. When origin has no `<base>`, the script stops before creating anything
+and exits 2, with one line saying to push `<base>` first. `--dry-run` reports
+the same refusal.
 
 WHAT IT DOES NOT DO
 -------------------
-It does not push `<base>` itself. That is the one act that would remove the
-divergence at its source, and AGENTS.md reserves it for the operator. The script
-reports the gap instead, every run, so the decision stays visible rather than
-becoming background noise.
+It does not push `<base>` itself. The first push of a new integration branch
+needs the operator's approval, once per epic; after it, the epic's standing
+push approval covers later pushes (AGENTS.md "Push and remote policy"). The
+script reports the gap instead, every run, so the decision stays visible.
 
 USAGE
     python3 tools/epic_worktree.py <issue> --base <branch> --name <branch-name>
@@ -81,8 +79,8 @@ class BaseNotOnOrigin(RuntimeError):
 
     def __init__(self, base: str):
         super().__init__(
-            f"origin has no {base}: push {base} first (pushing an integration branch "
-            f"is the operator's approval, AGENTS.md \"Push and remote policy\"); nothing created"
+            f"origin has no {base}: push {base} first (its first push needs the operator's "
+            f"approval, once per epic); nothing created"
         )
 
 
