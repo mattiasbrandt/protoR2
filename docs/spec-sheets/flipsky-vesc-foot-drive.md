@@ -1,11 +1,11 @@
-# Flipsky VESC Foot Drive Spec Sheet
+# Flipsky Mini V6 MK5 Foot Drive Spec Sheet
 
 > [!WARNING]
 > **Built from the spec. Not yet run on a droid.** protoR2's support is written
 > from the VESC 6.02 firmware source; the operator owns no Flipsky Mini V6 MK5,
 > and nothing has run on hardware.
 
-The **Flipsky VESC** (GLOSSARY.md) is the Flipsky Mini V6 MK5, a brushless motor
+The **Flipsky Mini V6 MK5** (GLOSSARY.md) is a brushless motor
 controller built on Benjamin Vedder's open VESC 6 design: a field-oriented
 controller with a motor model the builder has to teach it, one per motor. A host
 reaches it either over the **VESC UART** binary packet protocol or by **R/C servo
