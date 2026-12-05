@@ -96,6 +96,15 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
+    // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
+    // turns and which side is which, for a Foot Drive that cannot mix speed and
+    // steer itself. A mixing backend (MK5, #543/#544, not in this firmware yet)
+    // reads them from the cache every tick; a hoverboard ignores them.
+    PA_BOOL("footReverseLeft", "drive.footReverseLeft", "ft_rev_l", Immediate, Drive, DriveConfig,
+            footReverseLeft, false),
+    PA_BOOL("footReverseRight", "drive.footReverseRight", "ft_rev_r", Immediate, Drive, DriveConfig,
+            footReverseRight, false),
+    PA_BOOL("footSwap", "drive.footSwap", "ft_swap", Immediate, Drive, DriveConfig, footSwap, false),
     PA_BOOL("stationary", "drive.stationary", "op_mode", Immediate, System, SystemConfig, stationary, false),
 
     // The radio. The receiver and the channels it reads are projected once at

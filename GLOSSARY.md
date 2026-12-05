@@ -306,6 +306,10 @@ _Avoid_: naming a configuration or maintenance page Setup, using Setup for ongoi
 The wheeled drive subsystem - the feet, their controller and their speed presets - named in full on every operator surface rather than a bare "Drive". Adopted before the collision arrives: once a body servo controller and the Dome ESC are both drive controllers, an unqualified "Drive" names three things (#288). The `drive` domain label, the Drive State Zone and `drive`-prefixed identifiers are unchanged.
 _Avoid_: Drive alone in operator copy, feet drive, foot motors, wheel drive
 
+**Foot Mixer**:
+What turns the droid's one speed-and-steer command into one command per foot, for a **Foot Drive** whose two foot controllers cannot do it themselves - an MK5's two ESCs. The left foot gets speed plus steer and the right speed minus steer, each held to the speed limit on its own, so the cap is the ceiling on either foot, turning or not. It sits below the drive seam, inside the backend that needs it: a hoverboard mixes for itself and never uses it. Its three Settings are **reverse left foot**, **reverse right foot** and **swap feet**; swap comes first, so reversing the left foot always acts on the foot that ends up on the left (#541). A foot's reverse is a fact about how its motor is wired, not a **Servo Output**'s, so the **Endpoint Pair**'s no-invert-flag rule does not reach it.
+_Avoid_: steering mixer, differential, tank mix, invert flag for a foot
+
 **Component Picker**:
 The per-category chooser listing the components supported today as selectable and the components on the roadmap as visible but unselectable. One builder with two homes - the Configuration page and guided Setup - so the two cannot show different lineups, and so a card behaves identically in both. Its cards carry **three** kinds of entry (#297; the operator, 2026-09-17: three, and no fourth):
 
@@ -546,7 +550,7 @@ Where an **Output**'s wire physically plugs in: `(driver, channel)` — for exam
 _Avoid_: pin, slot, channel number on its own, "AUX line" / "arm output" as a kind, an Output name shared across boards (ARM1..AUX3 hard-coded), "Utility Arm 1" / "AUX 1" as an Output's name
 
 **Endpoint Pair**:
-A **Servo Output**'s `open` and `close` pulse widths, which are **directional**: a reversed linkage is simply `open > close`. There is no invert flag anywhere and no consumer may add one; every consumer takes the min and max of the pair. `centre` is the third position and is not derived from the other two.
+A **Servo Output**'s `open` and `close` pulse widths, which are **directional**: a reversed linkage is simply `open > close`. A Servo Output has no invert flag and no consumer may add one; every consumer takes the min and max of the pair. `centre` is the third position and is not derived from the other two.
 _Avoid_: invert flag, reverse flag, min/max endpoints
 
 **Droid Parts Catalog**:

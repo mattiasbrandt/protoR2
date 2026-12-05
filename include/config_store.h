@@ -54,6 +54,12 @@ struct DriveConfig {
     int16_t speedPresetNormal;
     int16_t speedPresetTurbo;
     SpeedPresetId speedPresetActive;
+    // The Foot Mixer's Settings (include/foot_mixer.h, #541). Placed in the
+    // three bytes of padding after speedPresetActive, so DriveConfig and the
+    // ConfigSnapshot size asserted below do not grow.
+    bool footReverseLeft;
+    bool footReverseRight;
+    bool footSwap;
     uint32_t sbusTimeoutMs;
     uint32_t webDriveTimeoutMs;
 };
