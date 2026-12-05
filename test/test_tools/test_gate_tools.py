@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -656,6 +657,12 @@ FAILED (failures=1, errors=2)
         self.assertEqual(slice_verify.failing_self_test_ids(self.OUTPUT),
                          ["test_broken", "test_m.C.test_b", "test_m.C.test_a"])
 
+    def test_a_fixture_failure_reruns_its_class_or_module(self):
+        out = ("ERROR: setUpClass (test_a.K)\n"
+               "ERROR: tearDownClass (test_a.K)\n"
+               "ERROR: setUpModule (test_b)\n")
+        self.assertEqual(slice_verify.failing_self_test_ids(out), ["test_a.K", "test_b"])
+
     def test_a_node_failure_is_the_last_node_file_make_ran(self):
         out = "node test/test_tools/a.js\nnode test/test_tools/b.js\nnot ok 1\nmake: *** [Makefile:148] Error 1\n"
         self.assertEqual(slice_verify.failing_self_test_ids(out), ["test/test_tools/b.js"])
@@ -677,6 +684,32 @@ FAILED (failures=1, errors=2)
         r = slice_verify.red_base_result(self.result(), ["m.C.a"], [], "a" * 40)
         self.assertEqual((r.detail, r.notes), ("exit 2", ["tail"]))
 
+    def make_fails(self):
+        return subprocess.CompletedProcess(["make"], 2, self.OUTPUT, "")
+
+    def test_a_failed_base_rerun_is_a_note_on_a_plain_fail(self):
+        def broken(base_sha, test_ids, repo=None):
+            raise RuntimeError("git worktree add failed: no space")
+        with mock.patch.object(slice_verify, "run", return_value=self.make_fails()), \
+                mock.patch.object(slice_verify, "red_base_ids", broken):
+            r = slice_verify.check_self_tests("a" * 40)
+        self.assertFalse(r.passed)
+        self.assertEqual(r.detail, "exit 2")
+        self.assertIn("base re-run failed: git worktree add failed: no space", r.notes)
+
+    def test_a_base_rerun_that_times_out_counts_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tests = Path(tmp) / "test" / "test_tools"
+            tests.mkdir(parents=True)
+            (tests / "test_m.py").write_text("")
+            timed_out = subprocess.CompletedProcess([], 124, "", "timed out")
+            with mock.patch.object(slice_verify, "run", return_value=timed_out) as run:
+                red, notes = slice_verify.red_ids_in(Path(tmp), ["test_m.C.test_a", "test_m.C.test_b"])
+        self.assertEqual(red, [])
+        self.assertIn("timed out", notes[0])
+        # One process for the directory, not one per id.
+        self.assertEqual(run.call_count, 1)
+
     def test_rerun_on_the_base_in_a_throwaway_worktree_against_real_git(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -695,9 +728,11 @@ FAILED (failures=1, errors=2)
             git("add", ".")
             git("commit", "-qm", "base")
             base = git("rev-parse", "HEAD")
-            # test_new exists only on the slice, so it cannot fail on the base.
-            ids = ["test_red.C.test_x", "test_red.C.test_y", "test_new.C.test_z"]
-            self.assertEqual(slice_verify.red_base_ids(base, ids, repo), ["test_red.C.test_x"])
+            # test_new exists only on the slice, and so does test_red's
+            # test_added: the base cannot load either, which is not failing.
+            ids = ["test_red.C.test_x", "test_red.C.test_y", "test_new.C.test_z",
+                   "test_red.C.test_added"]
+            self.assertEqual(slice_verify.red_base_ids(base, ids, repo), (["test_red.C.test_x"], []))
             self.assertEqual(len(git("worktree", "list").splitlines()), 1)
             self.assertEqual(slice_verify._BASE_WORKTREES, set())
 

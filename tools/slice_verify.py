@@ -949,6 +949,7 @@ def check_command_exit(
 # `make test-tools` runs unittest discovery over these, in this order, then
 # each test/test_tools/*.js with node; make stops at the first that fails.
 SELF_TEST_DIRS = ("test/test_tools", "tests/hooks")
+_FIXTURES = {"setUpClass", "tearDownClass", "setUpModule", "tearDownModule"}
 _UNITTEST_FAILURE_RE = re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)]*)\)", re.M)
 _NODE_RUN_RE = re.compile(r"^node (test/test_tools/\S+\.js)$", re.M)
 
@@ -964,6 +965,10 @@ def failing_self_test_ids(output: str) -> list[str]:
     for name, where in _UNITTEST_FAILURE_RE.findall(output):
         if where.startswith("unittest.loader._Failed"):
             test_id = name
+        elif name in _FIXTURES:
+            # `ERROR: setUpClass (test_a.K)`: re-run the class (or module),
+            # since test_a.K.setUpClass is no test and always fails to load.
+            test_id = where
         elif where.endswith(f".{name}"):
             test_id = where
         else:
@@ -977,26 +982,49 @@ def failing_self_test_ids(output: str) -> list[str]:
     return ids
 
 
-def fails_in(worktree: Path, test_id: str) -> bool:
-    """Whether one self-test id fails in worktree. A test absent there does not."""
-    if test_id.endswith(".js"):
-        if not (worktree / test_id).is_file():
-            return False
-        return run(["node", test_id], cwd=worktree, timeout=240).returncode != 0
-    module = test_id.split(".")[0]
-    for directory in SELF_TEST_DIRS:
-        if (worktree / directory / f"{module}.py").is_file():
-            proc = run([sys.executable, "-m", "unittest", "-q", "-b", test_id],
-                       cwd=worktree / directory, timeout=240)
-            return proc.returncode != 0
-    return False
+def red_ids_in(worktree: Path, test_ids: list[str]) -> tuple[list[str], list[str]]:
+    """(the ids that fail in worktree, notes). A test absent there does not fail.
+
+    One unittest call per directory, and an id counts only when that run's own
+    FAIL/ERROR lines name it: a method the slice added to a module the base
+    has makes unittest exit 1 with a loader error under the bare method name,
+    which is the slice's test, not a red base. A run that times out (124)
+    proves nothing either way, so its ids are not counted and a note says so.
+    """
+    red: list[str] = []
+    notes: list[str] = []
+    groups: dict[str, list[str]] = {}
+    for test_id in test_ids:
+        if test_id.endswith(".js"):
+            if not (worktree / test_id).is_file():
+                continue
+            proc = run(["node", test_id], cwd=worktree, timeout=240)
+            if proc.returncode == 124:
+                notes.append(f"base re-run of {test_id} timed out; not counted")
+            elif proc.returncode != 0:
+                red.append(test_id)
+            continue
+        module = test_id.split(".")[0]
+        for directory in SELF_TEST_DIRS:
+            if (worktree / directory / f"{module}.py").is_file():
+                groups.setdefault(directory, []).append(test_id)
+                break
+    for directory, ids in groups.items():
+        proc = run([sys.executable, "-m", "unittest", "-q", "-b", *ids],
+                   cwd=worktree / directory, timeout=240)
+        if proc.returncode == 124:
+            notes.append(f"base re-run in {directory} timed out; not counted: {' '.join(ids)}")
+            continue
+        failing = failing_self_test_ids(proc.stdout + proc.stderr)
+        red.extend(test_id for test_id in ids if test_id in failing)
+    return [test_id for test_id in test_ids if test_id in red], notes
 
 
-def red_base_ids(base_sha: str, test_ids: list[str], repo: Path = ROOT) -> list[str]:
-    """The ids among test_ids that also fail at base_sha."""
+def red_base_ids(base_sha: str, test_ids: list[str], repo: Path = ROOT) -> tuple[list[str], list[str]]:
+    """(the ids among test_ids that also fail at base_sha, notes)."""
     info(f"re-running {len(test_ids)} failing self-test(s) at {base_sha[:12]} (temporary worktree)...")
     with base_worktree(base_sha, repo) as worktree:
-        return [test_id for test_id in test_ids if fails_in(worktree, test_id)]
+        return red_ids_in(worktree, test_ids)
 
 
 def check_self_tests(base_sha: str) -> CheckResult:
@@ -1018,7 +1046,14 @@ def check_self_tests(base_sha: str) -> CheckResult:
     result.notes.append(f"{' '.join(cmd)} failed; tail:")
     result.notes.extend(output.splitlines()[-10:])
     test_ids = failing_self_test_ids(output)
-    on_base = red_base_ids(base_sha, test_ids) if test_ids else []
+    if not test_ids:
+        return result
+    try:
+        on_base, notes = red_base_ids(base_sha, test_ids)
+    except RuntimeError as exc:
+        result.notes.append(f"base re-run failed: {exc}")
+        return result
+    result.notes.extend(notes)
     return red_base_result(result, test_ids, on_base, base_sha)
 
 
@@ -1502,10 +1537,6 @@ def main() -> int:
         )
 
     results = [
-        # `make test-tools`, not a bare unittest discovery: the target also
-        # runs each test/test_tools/*.js with node, which discovery never sees
-        # (#466). It is the same command CI runs. The Python half alone takes
-        # about 80 s here, so the timeout leaves room for both.
         stage("self-tests", lambda: check_self_tests(base_sha)),
         paused_skip("native tests") if product_suites_paused else (
             skipped("native tests") if web_only else stage("native", lambda: check_native_tests(
