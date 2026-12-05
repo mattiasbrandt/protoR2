@@ -373,7 +373,7 @@ Driven only when the Flipsky Mini V6 MK5 is the Foot Drive (not part of the inve
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to both ESCs, which the builder sets to stop when it is low (#533). Low from boot until the drive path is up and while the Latching Estop is latched; high only while driving is allowed. Optional by wiring, no setting. Between a reset and `setup()` the firmware does not drive it, so its level then is unknown. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
+| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to both ESCs, which the builder sets to stop when it is low (#533). Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch drops it even if the drive task has stalled. Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the ESC reads a kill with the wire connected and the controller held in reset). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
 
 ---
 
@@ -393,7 +393,7 @@ The FireBeetle 2's DFR1237 shield exposes exactly **24 GPIO pins** from the ESP3
 
 **Production implications:**
 - GPIO 48–52 remain **unmeasured under load** — see [Known Issue: GPIO 48-52 LDO Rails](#known-issue-gpio-48-52-ldo-rails-unmeasured). Four production outputs sit in this LDO-caution range; design decisions and operation validation must treat them as a group.
-- GPIO 52 carries the Foot Drive kill line (#542), and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them, and `include/config.h` makes a second claim on the pin a build error.
+- GPIO 52 carries the Foot Drive kill line (#542), and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them. `include/config.h` makes a second claim a build error only when it is added as a production inventory row (`include/firebeetle_required_pins.inc`); a pin declared outside the inventory is not checked against it.
 - No headroom for additional peripherals without removing an existing lane.
 
 See spec sheet "Exposed GPIO table" and the chip errata for P3 strapping pins (GPIO 4, 5, 34, 35, 36) if GPIO matrix bindings are needed.

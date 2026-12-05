@@ -319,8 +319,8 @@ constexpr uint8_t PIN_I2C_SCL = 8;   // I2C clock, board default
 constexpr uint8_t PIN_I2C_SDA = 7;   // I2C data, board default
 
 // Foot Kill Line (#533, #542): one shared wire to both Flipsky Mini V6 MK5
-// foot ESCs, LOW until the drive path is up and while the Latching Estop is
-// latched (include/foot_kill_line.h). Driven only when that member is the
+// foot ESCs, LOW until the drive path is up, while the Latching Estop is
+// latched and while contact is lost (include/foot_kill_line.h). Driven only when that member is the
 // bound Foot Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 // touch it. GPIO52 was the board's one free GPIO and docs/pin_map.md's
 // battery-sense fallback reservation: the two now conflict. LDO caution
@@ -378,7 +378,9 @@ constexpr int firebeetlePinUseCount(uint8_t pin) {
 // The Foot Kill Line is not an inventory row: every row there must also be
 // assigned on artoo-esp32 (test_board_config), and artoo-esp32 has no kill
 // line. It gets the same two guards here instead, so a future claim on GPIO52
-// (the battery-sense fallback, say) is a build error rather than two owners.
+// added as an inventory row (the battery-sense fallback, say) is a build error
+// rather than two owners. A pin declared outside the inventory, as this one
+// is, is not counted: such a pin has to assert against PIN_FOOT_KILL itself.
 static_assert(firebeetlePinIsRouted(PIN_FOOT_KILL),
     "firebeetle2: PIN_FOOT_KILL is assigned to a GPIO the DFR1237 does not route"
     " to the IO headers");
