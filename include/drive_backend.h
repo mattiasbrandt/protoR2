@@ -79,7 +79,9 @@ constexpr bool driveBackendReportsFeedback(const char* registryId) {
 
 // Longest wire frame any backend in the catalogue emits. Sized here so the
 // caller's buffer is a fixed stack allocation on the Core 1 real-time path.
-constexpr size_t DRIVE_BACKEND_FRAME_MAX_BYTES = 8;
+// 12 since #544: a COMM_SET_DUTY forwarded to the second Flipsky Mini V6 MK5
+// over CAN (include/vesc_uart_link.h); the hoverboard's frame is 8.
+constexpr size_t DRIVE_BACKEND_FRAME_MAX_BYTES = 12;
 
 // Drive telemetry a backend can report back. Not universal: a backend whose
 // profile says reportsFeedback == false never fills one in.
@@ -241,4 +243,37 @@ static_assert(driveBackendFedInTime(kFlipskyVescPwmDriveProfile),
 
 // Defined in src/drivers/drive_backend_flipsky_vesc_pwm.cpp.
 extern const DriveBackend kFlipskyVescPwmDriveBackend;
+
+// The same two ESCs over VESC UART (src/drivers/drive_backend_flipsky_vesc_uart.cpp,
+// #544): ESC 1 on the drive UART, ESC 2 behind it on a CAN cable, reached by
+// COMM_FORWARD_CAN. The member is the same product as the row above; which of
+// the two runs is the components.footDrive.protocol Setting, bound at boot
+// (include/drive_foot_member.h). 115200 baud is the VESC's default UART rate
+// (docs/spec-sheets/flipsky-vesc-foot-drive.md, "VESC UART"), and the builder
+// sets the ESC's app to one that starts the UART there ("They are not freely
+// combinable").
+//
+// Starvation is the R/C pulse's, from the same spec sheet ("The motor timeout
+// stops nothing"): a VESC whose setpoints stop holds the last duty for
+// timeout_msec, 1000 ms by default, then applies timeout_brake_current, 0 A by
+// default, and the droid coasts. A forwarded setpoint resets ESC 2's timeout
+// as well. Drifts, so a duty frame to each ESC every tick, zero frames
+// included, is what lets a stop reach both feet in one tick.
+//
+// Reading the ESCs back is #547; until then this row reports nothing, which is
+// what the registry row's capability word says for the member.
+inline constexpr DriveBackendProfile kFlipskyVescUartDriveProfile = {
+    .id = kFlipskyVescRegistryId,
+    .protocol = "vesc_uart",
+    .baud = 115200,
+    .continuityDeadlineMs = 20,
+    .starvation = DriveStarvation::Drifts,
+    .reportsFeedback = driveBackendReportsFeedback(kFlipskyVescRegistryId),
+};
+static_assert(driveBackendFedInTime(kFlipskyVescUartDriveProfile),
+    "the generic drive tick is slower than the Flipsky Mini V6 MK5's continuity deadline:"
+    " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
+
+// Defined in src/drivers/drive_backend_flipsky_vesc_uart.cpp.
+extern const DriveBackend kFlipskyVescUartDriveBackend;
 #endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC

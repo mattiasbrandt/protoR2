@@ -784,6 +784,13 @@ void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax) {
     *speedLimitMax = configCache.drive.speedLimitMax;
     taskEXIT_CRITICAL(&configCacheMux);
 }
+
+uint8_t configCacheVescEsc2CanId() {
+    taskENTER_CRITICAL(&configCacheMux);
+    const uint8_t canId = configCache.system.vesc_esc2_can_id;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return canId;
+}
 #endif
 
 uint32_t configCacheCadenceFloorMs() {
