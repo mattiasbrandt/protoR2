@@ -237,7 +237,7 @@ A date-limited caveat names the command whose output retires it. "Comment PATCH 
 Worker summaries are claims, not evidence; this repo has caught agents
 reporting passes that never ran. In the worker's worktree, personally:
 
-0. **Read the rule files yourself. The reviewer subagent reads the bulk diff.**
+0. **Read the rule files yourself. The reviewer agent reads the bulk diff.**
    You open the contract, the mirror, and the header the pin names, and you
    check the cited symbol is one a caller reaches. You do not page the whole
    diff in parallel with that reviewer. Then read the production paths the
@@ -276,10 +276,17 @@ reporting passes that never ran. In the worker's worktree, personally:
    copy, heading words, chip order, timing constants, visual anatomy - or a
    `test_*_<ticket>.js` as the slice's only coverage. Ask for them to be
    deleted. A test the ticket named runs alone, its summary line in the report.
-3. The reviewer subagent reads the full diff (`git diff <base>...HEAD`): scope creep,
+3. The reviewer agent reads the full diff (`git diff <base>...HEAD`): scope creep,
    shortcuts, behaviour change in tickets that promise none, comment
    degradation, core guardrails (no heap alloc or blocking on Core 1 paths,
-   RobotState via portMUX/zone discipline).
+   RobotState via portMUX/zone discipline). **It runs as its own capped Herdr
+   agent, with its own context, exactly like a worker.** Start it with
+   `tools/herdr_capped_agent.py --brief` in the slice's worktree, from a
+   read-only brief: it reads `.claude/agents/code-reviewer.md` for the
+   standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
+   `REVIEW_DONE`. The operator asked for this on 2026-12-05 (#543): a
+   reviewer inside the coordinator's process shares its blind spots and
+   cannot be watched.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
    symbols present on disk.
 5. Reject by naming concrete defects (file:line, what is wrong, what the bar
