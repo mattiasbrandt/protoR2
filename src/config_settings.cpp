@@ -96,15 +96,21 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
-    // steer itself. A mixing backend (Flipsky Mini V6 MK5, #543/#544, not in this firmware yet)
-    // reads them from the cache every tick; a hoverboard ignores them.
+    // steer itself. The Flipsky Mini V6 MK5 backend reads them from the cache
+    // every tick (configCacheReadFootMix(), #543); a hoverboard ignores them.
+    // Declared only where that backend is built: on an image whose only Foot
+    // Drive is the hoverboard they would change nothing, and a POST naming one
+    // is refused as a Setting this droid does not take. The DriveConfig fields
+    // stay on every image, so the stored layout does not move with the gate.
     PA_BOOL("footReverseLeft", "drive.footReverseLeft", "ft_rev_l", Immediate, Drive, DriveConfig,
             footReverseLeft, false),
     PA_BOOL("footReverseRight", "drive.footReverseRight", "ft_rev_r", Immediate, Drive, DriveConfig,
             footReverseRight, false),
     PA_BOOL("footSwap", "drive.footSwap", "ft_swap", Immediate, Drive, DriveConfig, footSwap, false),
+#endif
     PA_BOOL("stationary", "drive.stationary", "op_mode", Immediate, System, SystemConfig, stationary, false),
 
     // The radio. The receiver and the channels it reads are projected once at
