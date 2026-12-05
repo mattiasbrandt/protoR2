@@ -49,6 +49,11 @@ runs on them.
 Each new trigger starts throttled: rework at most twice per PR, two
 implementer runs at once, retro once a week.
 
+If a review finishes without posting its marked comment, a Stop hook gives
+it one continuation to finish and post. The post-run guard still fails the
+run if the comment is missing; the hook neither posts a substitute review
+nor starts another workflow run.
+
 ## Where it lives
 
 | Task | File |
