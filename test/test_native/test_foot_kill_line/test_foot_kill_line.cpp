@@ -4,7 +4,9 @@
 // The Foot Kill Line's rule (include/foot_kill_line.h, #542), fed from the real
 // FailsafeGate: the line's estop input is robotState.estop, the mirror the gate
 // writes, so the latch and its explicit clear are the gate's own behaviour and
-// not a stand-in.
+// not a stand-in. The latch hook tests stand a fake pin in for the GPIO (the
+// native build links no pin code) and never call the DriveTask rule, which
+// is what "DriveTask not ticking" means here.
 // =============================================================================
 #include <cstring>
 #include <unity.h>
@@ -14,7 +16,14 @@
 #include "robot_state.h"  // robotState, robotStateMux (defined in native_test_stubs.cpp)
 
 static bool lineHigh(bool drivePathUp) {
-    return footKillLineHigh(drivePathUp, robotState.estop);
+    return footKillLineHigh(drivePathUp, robotState.estop, failsafeIsActive());
+}
+
+// The pin, as the last writer left it. Only the hook below writes it during a
+// latch test, standing in for footKillLineForceLow().
+static bool s_fakePinHigh = false;
+static void fakeForceLow() {
+    s_fakePinHigh = false;
 }
 
 void setUp() {
@@ -24,6 +33,10 @@ void setUp() {
 }
 
 void tearDown() {
+    failsafeSetLatchHook(nullptr);
+    for (int i = 0; i < 5; ++i) {
+        failsafeClear((FailsafeLayer)i);
+    }
     failsafeClearEstop();
 }
 
@@ -51,10 +64,44 @@ void test_stays_low_until_the_estop_is_cleared() {
 }
 
 void test_high_only_while_driving_is_allowed() {
-    TEST_ASSERT_FALSE(footKillLineHigh(false, false));
-    TEST_ASSERT_FALSE(footKillLineHigh(false, true));
-    TEST_ASSERT_FALSE(footKillLineHigh(true, true));
-    TEST_ASSERT_TRUE(footKillLineHigh(true, false));
+    for (int bits = 0; bits < 8; ++bits) {
+        const bool pathUp = (bits & 1) != 0;
+        const bool estop = (bits & 2) != 0;
+        const bool failsafe = (bits & 4) != 0;
+        TEST_ASSERT_EQUAL(pathUp && !estop && !failsafe,
+                          footKillLineHigh(pathUp, estop, failsafe));
+    }
+}
+
+void test_low_while_contact_is_lost_and_high_again_when_it_returns() {
+    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_FALSE(lineHigh(true));
+    failsafeClear(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_TRUE(lineHigh(true));
+}
+
+void test_still_low_after_an_estop_until_it_is_cleared_when_contact_returns() {
+    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    failsafeTrigger(FailsafeLayer::ESTOP);
+    failsafeClear(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_FALSE(lineHigh(true));
+    failsafeClearEstop();
+    TEST_ASSERT_TRUE(lineHigh(true));
+}
+
+void test_a_latch_drops_the_line_with_drivetask_not_ticking() {
+    failsafeSetLatchHook(fakeForceLow);
+    s_fakePinHigh = lineHigh(true);  // DriveTask's last write, then it stalls
+    TEST_ASSERT_TRUE(s_fakePinHigh);
+    failsafeTrigger(FailsafeLayer::ESTOP);
+    TEST_ASSERT_FALSE(s_fakePinHigh);
+}
+
+void test_a_watchdog_reset_latch_drops_the_line_with_drivetask_not_ticking() {
+    failsafeSetLatchHook(fakeForceLow);
+    s_fakePinHigh = true;
+    failsafeTrigger(FailsafeLayer::WATCHDOG_RESET);
+    TEST_ASSERT_FALSE(s_fakePinHigh);
 }
 
 int main() {
@@ -64,5 +111,9 @@ int main() {
     RUN_TEST(test_low_after_a_watchdog_reset_boot);
     RUN_TEST(test_stays_low_until_the_estop_is_cleared);
     RUN_TEST(test_high_only_while_driving_is_allowed);
+    RUN_TEST(test_low_while_contact_is_lost_and_high_again_when_it_returns);
+    RUN_TEST(test_still_low_after_an_estop_until_it_is_cleared_when_contact_returns);
+    RUN_TEST(test_a_latch_drops_the_line_with_drivetask_not_ticking);
+    RUN_TEST(test_a_watchdog_reset_latch_drops_the_line_with_drivetask_not_ticking);
     return UNITY_END();
 }

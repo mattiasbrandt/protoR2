@@ -43,6 +43,12 @@ static const char* TAG = "FailsafeGate";
 // Internal state
 static portMUX_TYPE* _mux = nullptr;
 static uint8_t _activeMask = 0;  // one bit per FailsafeLayer (bits 0-4)
+// failsafeSetLatchHook(): written once before any task exists, read lock-free.
+static FailsafeLatchHook _latchHook = nullptr;
+
+void failsafeSetLatchHook(FailsafeLatchHook hook) {
+    _latchHook = hook;
+}
 
 // Map FailsafeLayer enum to FailsafeSource for diagnostics.
 static FailsafeSource layerToSource(FailsafeLayer layer) {
@@ -106,6 +112,16 @@ void failsafeTrigger(FailsafeLayer layer) {
     wasActive = (_activeMask & layerBit) != 0;
     _activeMask |= layerBit;
     updateMirrorsLocked();
+
+    // The latch hook runs here, inside the section that set robotState.estop,
+    // and on a re-trigger too: a writer that reads the estop under this lock
+    // then either ran before (and the hook overwrites it) or runs after (and
+    // sees the latch). Every trigger, because it is a register write and a
+    // repeat costs nothing.
+    if (_latchHook != nullptr &&
+        (layer == FailsafeLayer::ESTOP || layer == FailsafeLayer::WATCHDOG_RESET)) {
+        _latchHook();
+    }
 
     // Record failsafe event only on first trigger (state change).
     if (!wasActive) {

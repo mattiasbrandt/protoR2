@@ -62,6 +62,24 @@ bool failsafeIsActive();
 // Called from api_estop.cpp when operator requests estop/clear.
 void failsafeClearEstop();
 
+// Latch hook: called by failsafeTrigger() for the two Latching Estop layers
+// (ESTOP and WATCHDOG_RESET), on every trigger of either, from inside the
+// gate's critical section, after robotState.estop has been set. So a writer
+// that reads robotState.estop under the same lock can never act on the old
+// value after the hook has run.
+//
+// It exists for actions that must follow a latch even when the task that
+// normally acts on robotState.estop is not running: the Foot Kill Line
+// (include/foot_kill_line.h) drops its pin from here, so a latch reaches the
+// feet while DriveTask is stalled. The hook must therefore be callable with a
+// spinlock held and interrupts off, from any task: no heap, no lock, no log,
+// no blocking -- a register write.
+//
+// Set once from setup(), before any task is created (it is then read without
+// a lock); nullptr, the default, means no hook.
+using FailsafeLatchHook = void (*)();
+void failsafeSetLatchHook(FailsafeLatchHook hook);
+
 // Edge-detect web-drive timeout state and sync into WEB_TIMEOUT layer.
 // Call once per DriveTask tick with the resolved webTimedOut bool from DriveArbiter.
 // Triggers WEB_TIMEOUT on first true; clears on first false. No-op on repeated same state.

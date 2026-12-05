@@ -91,6 +91,11 @@ void driveTask(void* pvParameters) {
 
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The Foot Kill Line's "drive path up": false until this loop has sent its
+    // first frame, so the line stays low through the first tick.
+    bool killLineFrameSent = false;
+#endif
     while (true) {
         // Feed TWDT  --  if this line is not reached within WATCHDOG_TIMEOUT_S, chip resets
         esp_task_wdt_reset();
@@ -129,9 +134,16 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-        // The Latching Estop (ESTOP or WATCHDOG_RESET), read in the same
-        // section, for the Foot Kill Line below.
-        const bool estopLatched = robotState.estop;
+        // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
+        // tick's resolved failsafe) and on the Latching Estop (ESTOP or
+        // WATCHDOG_RESET), written in the section that reads the estop. The latch
+        // hook drops the line from failsafeTrigger() under this same lock, so
+        // this write either lands before the latch (and the hook overwrites
+        // it) or sees it: it can never write high over a latch. Only this loop
+        // ever writes the line high, and only after a frame has gone out; the
+        // drive-disabled idle path above never reaches here, so with drive
+        // disabled the line stays low.
+        footKillLineDrive(killLineFrameSent, robotState.estop, driveOut.failsafeActive);
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 
@@ -176,14 +188,8 @@ void driveTask(void* pvParameters) {
         // it is starved. Even a zero-speed frame goes out every cycle
         // (DriveArbiter has already zeroed speed/steer when failsafe is active).
         backend.send(driveSerial, speed, steer);
-
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-        // Foot Kill Line (include/foot_kill_line.h): after the frame, so the
-        // line first goes high only once the drive path has sent one. A latch
-        // drops it within one tick, the same bound the zero frame has. Only
-        // this loop ever writes it high: the drive-disabled idle path above
-        // never reaches here, so with drive disabled the line stays low.
-        footKillLineDrive(estopLatched);
+        killLineFrameSent = true;
 #endif
 
         // Read drive backend feedback  --  non-blocking, drains available bytes.
