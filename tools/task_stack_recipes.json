@@ -108,9 +108,9 @@
             }
           ],
           "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links two, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM.",
-          "chain_bytes": 4912,
-          "stack_bytes": 6144,
-          "note": "Deepest route: driveTask -> driveBackendBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1072 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B.",
+          "chain_bytes": 4928,
+          "stack_bytes": 6656,
+          "note": "Deepest route: driveTask -> hoverboardBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The hoverboard's begin, reached through the bound DriveBackend row since #543, is the deepest; the Flipsky Mini V6 MK5 row is shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543).",
           "created": "always"
         }
       }
@@ -245,9 +245,9 @@
             "audioTask"
           ],
           "frames": [],
-          "chain_bytes": 6960,
+          "chain_bytes": 6944,
           "stack_bytes": 8704,
-          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames audioTask 1296 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, uw_init_context_1 432 B.",
+          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames _Unwind_RaiseException 1296 B, audioTask 1280 B, _svfprintf_r 1152 B, uw_init_context_1 432 B. The NVS open under the catalog observation, and the C++ unwinder its allocation can reach, put it there.",
           "created": "only when bootCfg.system.enable_audio: audio output is enabled at boot (ADR 0027)"
         }
       }
@@ -314,7 +314,7 @@
             "domeLinkTask"
           ],
           "frames": [],
-          "chain_bytes": 7632,
+          "chain_bytes": 7648,
           "stack_bytes": 9728,
           "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> void std::vector<Cookie, std::allocator<Cookie> >::_M_realloc_append<Cookie const&>() -> __cxa_rethrow -> _Unwind_Resume_or_Rethrow -> ... (26 more); widest frames _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, _Unwind_Resume_or_Rethrow 912 B, fetchDomeLayoutOverWifi() 624 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502).",
           "created": "always"
@@ -519,9 +519,9 @@
             }
           ],
           "stitch_reason": "As on artoo-esp32: the command callback is reached through `cli->onCommand`, and a status, api, direct-action or audio-config op through a pointer read from g_statusExecutors, one of the six g_*DirectActionExecutors tables or g_audioConfigExecutors; the Setting ops are direct calls (#431).",
-          "chain_bytes": 10912,
+          "chain_bytes": 10864,
           "stack_bytes": 13824,
-          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1904 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1088 B.",
+          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1904 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1072 B. A volume write saved to NVS from the Console's command dispatch is the deepest op.",
           "created": "always"
         }
       }
