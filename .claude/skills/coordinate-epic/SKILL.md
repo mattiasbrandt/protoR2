@@ -70,6 +70,13 @@ reflex - a pool that grows one-line tickets faster than it closes them is the
 failure this clause exists to prevent. AGENTS.md "Small Finds Ride Along" is
 canonical.
 
+**A new mechanism is a new slice.** When an operator decision or a routed
+finding adds a mechanism - a refactor, a backend, a code path of its own - to a
+slice that is not yet running, propose a separate slice to the operator and
+keep the original at the size it was minted. 2026-12-05: #543 absorbed a
+runtime-backend-selection refactor, and its worker ran out of context about
+three-quarters of the way through.
+
 The verification tail is **one** sub-issue, the Closing Ticket (AGENTS.md
 "Verification Scale"; GLOSSARY.md "Closing Ticket"): bench rows, soak, audit and
 closure PR together. Do not create runbook, audit, integration-readiness or
@@ -78,6 +85,14 @@ instrument, a counter or a number, check it exists on this bench and in this
 firmware; if it does not, the criterion is not written and the risk becomes a
 note in the file that owns the truth. A ticket with every box ticked closes in
 the same pass - never left open for one unobtainable number.
+
+**A criterion about the repo as it stands is read against the repo before the
+ticket is minted.** A status value, code that exists, a size, a cost an ADR
+governs: open the file and every ADR the criterion cites, and write the
+criterion only as they state it. 2026-12-05: three minted criteria were false -
+#539 "keeps Supported" for a roadmap row, #543 "byte-for-byte unaffected"
+against ADR 0029/0042, #542 a refusal against battery-sense code that does not
+exist.
 
 ## Dispatch by label (the software factory's implementer task)
 
@@ -114,7 +129,8 @@ from the epic's coordination section rather than from memory.
   a divergence), creates the linked branch, adds `../wt-<n>`, puts it on the
   local `<base>` tip, verifies that it landed there (exit 1 if not), pushes the
   branch so the issue's Development section names the real base, and prints
-  how far `origin/<base>` is behind. `--check <path> --base <base>` re-verifies
+  how far `origin/<base>` is behind. When origin has no `<base>` at all it
+  exits 2 and creates nothing. `--check <path> --base <base>` re-verifies
   an existing worktree before a re-dispatch; `--dry-run` reports and creates
   nothing.
 - **Why the tool exists, so nobody "simplifies" it away.** `gh issue develop`
@@ -133,6 +149,10 @@ from the epic's coordination section rather than from memory.
   approved act, not a coordinator convenience: ask for it once per epic rather
   than assuming it, and until it is granted let the tool report the gap on
   every run.
+- **A lagging origin is normal; a missing one waits for the operator.**
+  `origin/<base>` behind or ahead of `<base>` is the ordinary state, and the
+  tool handles both. Exit 2 means origin has no `<base>`: ask the operator to
+  approve that push, and run the tool again once `<base>` is on origin.
 - **Seed only the research this ticket cites.** From the repo root,
   `cp --parents <cited paths> ../wt-<n>/` - which reproduces each path exactly
   as the ticket and the epic write it, screenshots included. Copy the files
@@ -201,6 +221,8 @@ from the epic's coordination section rather than from memory.
 ## Pins
 
 A pin quotes an excerpt you measured. Cite the symbol (`pickedHtml()`). A line number is a hint and will move. When a contract owns the rule, cite the contract (`docs/dome-visual-authoring-contract.md`, `docs/api.md`), not an implementation that nothing calls. Open the cited symbol and confirm a caller reaches it before the pin says it is the reference.
+
+From a source under a licence other than protoR2's MIT, a pin quotes the wire facts, byte vectors and `file:line` the worker writes its own code from, and says "implement from", never "port" or "copy". 2026-12-05: a #540 pin said "port it", and a GPL-3 function was ported line for line until review caught it. MIT sources follow AGENTS.md "Borrowed code carries its origin's notice".
 
 Every pin names the gate run, `python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`, CI-only and docs slices included. Its self-tests row is what runs `make test-tools`; #480 skipped it on "no gate run needed" and broke `test_release_workflows` unnoticed.
 
