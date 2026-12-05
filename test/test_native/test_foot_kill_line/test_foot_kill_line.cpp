@@ -11,11 +11,7 @@
 
 #include "failsafe_gate.h"
 #include "foot_kill_line.h"
-#include "robot_state.h"
-
-// robotState and robotStateMux are provided by native_test_stubs.cpp
-extern RobotState robotState;
-extern portMUX_TYPE robotStateMux;
+#include "robot_state.h"  // robotState, robotStateMux (defined in native_test_stubs.cpp)
 
 static bool lineHigh(bool drivePathUp) {
     return footKillLineHigh(drivePathUp, robotState.estop);
