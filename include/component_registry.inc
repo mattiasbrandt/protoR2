@@ -218,7 +218,12 @@ PA_COMPONENT_PART(14, "teeces",           "Teeces",           COMPONENT_CATEGORY
 // (include/drive_backend.h), and the Foot Drive page reads it off the lineup,
 // so neither can disagree with the row. The two roadmap rows declare 0: whether
 // a Sabertooth or a VESC reports back over the seam is #304's open follow-up,
-// and a bit on either row would answer it here.
+// and a bit on either row would answer it here. One exception, because a row
+// carries one protocol: the Flipsky Mini V6 MK5 declares 0, its R/C PWM
+// answer, and its VESC UART profile declares feedback itself (#547,
+// include/drive_backend.h). The Foot Drive page does not show those
+// readings, and Health and Wiring still describe the row's capability word
+// until #545 makes them protocol-aware.
 // -----------------------------------------------------------------------------
 PA_COMPONENT_PART(15, "hoverboard",      "Hoverboard, hacked firmware", COMPONENT_CATEGORY_FOOT_DRIVE, "hoverboard_gen2_uart", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID,
                   DRIVE_CAP_REPORTS_FEEDBACK,

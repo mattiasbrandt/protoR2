@@ -21,7 +21,7 @@
 #include "dome_bearing.h"         // DomeTurnDirection - the dome's calibration words
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
 #include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
-#include "vesc_uart_link.h"       // kVescEsc2CanIdFind - the ESC 2 id that means "find it"
+#include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs* - the VESC UART Settings' bounds
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
@@ -193,6 +193,14 @@ const ConfigSetting kConfigSettings[] = {
              (uint8_t)FootDriveProtocol::RcPwm),
     PA_RANGE("footDriveEsc2CanId", "components.footDrive.esc2CanId", "ftd_esc2_id", AtReboot, System,
              SystemConfig, vesc_esc2_can_id, 0, kVescEsc2CanIdFind, kVescEsc2CanIdFind),
+    // The motors' pole pairs over VESC UART (#547), which turn the ESCs'
+    // electrical RPM into wheel RPM. 15 is the usual hoverboard hub motor
+    // count (expected, unverified), the motor a droid moving from a hoverboard
+    // Foot Drive may keep; any other motor's count is the builder's to enter,
+    // as in VESC Tool.
+    // Immediate: the backend reads it with each telemetry reading.
+    PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
+             SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),
 #endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST

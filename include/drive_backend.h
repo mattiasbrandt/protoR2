@@ -73,6 +73,9 @@ struct DriveBackendProfile {
 // back. Read from the row's own capability word rather than written into the
 // profile, so the firmware's answer and the one GET /api/identity/components
 // gives the browser are the same declaration and cannot drift apart (ADR 0042).
+// The Flipsky Mini V6 MK5's VESC UART profile is the one row that does not
+// read it, because its answer is the protocol's and not the product's; its
+// static_assert below holds the two apart only while the word says 0 (#547).
 constexpr bool driveBackendReportsFeedback(const char* registryId) {
     return (componentPartCapabilities(registryId) & DRIVE_CAP_REPORTS_FEEDBACK) != 0;
 }
@@ -260,16 +263,26 @@ extern const DriveBackend kFlipskyVescPwmDriveBackend;
 // as well. Drifts, so a duty frame to each ESC every tick, zero frames
 // included, is what lets a stop reach both feet in one tick.
 //
-// Reading the ESCs back is #547; until then this row reports nothing, which is
-// what the registry row's capability word says for the member.
+// It reads both ESCs back (#547): their telemetry is this row's feedback, so
+// it reports, where the same member over R/C PWM does not. The registry row's
+// capability word is one per product and says 0, the R/C PWM answer, because
+// a row carries one protocol (docs/products.yaml, flipsky_vesc: "the answer
+// differs by protocol"). This row therefore declares its own answer instead
+// of reading the word, and only while the word stays 0: the static_assert
+// below fails the build the day a protocol-aware declaration sets it, so the
+// two are then made one again rather than left to drift. Until then the
+// browser, which reads the word, does not show these readings (#547).
 inline constexpr DriveBackendProfile kFlipskyVescUartDriveProfile = {
     .id = kFlipskyVescRegistryId,
     .protocol = "vesc_uart",
     .baud = 115200,
     .continuityDeadlineMs = 20,
     .starvation = DriveStarvation::Drifts,
-    .reportsFeedback = driveBackendReportsFeedback(kFlipskyVescRegistryId),
+    .reportsFeedback = true,
 };
+static_assert(!driveBackendReportsFeedback(kFlipskyVescRegistryId),
+              "the Flipsky Mini V6 MK5's capability word now declares feedback: read it here"
+              " instead of declaring true, and keep the R/C PWM row reporting nothing");
 static_assert(driveBackendFedInTime(kFlipskyVescUartDriveProfile),
     "the generic drive tick is slower than the Flipsky Mini V6 MK5's continuity deadline:"
     " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");

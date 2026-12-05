@@ -791,6 +791,13 @@ uint8_t configCacheVescEsc2CanId() {
     taskEXIT_CRITICAL(&configCacheMux);
     return canId;
 }
+
+uint8_t configCacheVescPolePairs() {
+    taskENTER_CRITICAL(&configCacheMux);
+    const uint8_t polePairs = configCache.system.vesc_pole_pairs;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return polePairs;
+}
 #endif
 
 uint32_t configCacheCadenceFloorMs() {
