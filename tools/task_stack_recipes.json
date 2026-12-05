@@ -111,10 +111,25 @@
               "table": "kFlipskyVescUartDriveBackend"
             }
           ],
-          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links three, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544).",
+          "calls": [
+            {
+              "caller": "(anonymous namespace)::writeFrame",
+              "callees": [
+                "uartPortWrite"
+              ]
+            },
+            {
+              "caller": "vescUartLinkTick",
+              "callees": [
+                "uartPortRead",
+                "uartPortWrite"
+              ]
+            }
+          ],
+          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links three, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544). Below the UART row's send, the VESC UART link (src/drivers/vesc_uart_link.cpp) writes and reads through the VescUartPort function pointers the backend fills with uartPortWrite and uartPortRead (src/drivers/drive_backend_flipsky_vesc_uart.cpp), so those are stitched as callees of writeFrame() and vescUartLinkTick(), the link's callers through the port (#544).",
           "chain_bytes": 4928,
           "stack_bytes": 6656,
-          "note": "Deepest route: driveTask -> hoverboardBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The hoverboard's begin, reached through the bound DriveBackend row since #543, is the deepest; the Flipsky Mini V6 MK5 row is shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543).",
+          "note": "Deepest route: driveTask -> hoverboardBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The hoverboard's begin, reached through the bound DriveBackend row since #543, is the deepest; both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543).",
           "created": "always"
         }
       }

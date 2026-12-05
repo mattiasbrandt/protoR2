@@ -78,7 +78,7 @@ static int uartPortRead(void* ctx) {
 static void logLinkChange() {
     if (g_link.pingTimeouts > 0 && !g_loggedTimeout) {
         PA_LOG_WARN(TAG,
-                    "ESC 1 did not answer the CAN ping within %lu ms - asking again; feet held at zero",
+                    "ESC 1 did not answer the CAN ping within %lu ms - asking again; ESC 1 held at zero, ESC 2 sent nothing",
                     (unsigned long)kVescPingReplyTimeoutMs);
         g_loggedTimeout = true;
     }
@@ -93,8 +93,9 @@ static void logLinkChange() {
             break;
         case VescUartLinkState::RefusedNoId:
             PA_LOG_ERROR(TAG,
-                         "refusing to drive: ESC 1 found no ESC 2 on CAN - check the CAN cable,"
-                         " or set ESC 2's id, and reboot");
+                         "refusing to drive: ESC 1 found no ESC 2 on CAN - ESC 2 may have started after"
+                         " ESC 1, so power both off and on to ask again; else check the CAN cable or"
+                         " set ESC 2's id, and reboot");
             break;
         case VescUartLinkState::RefusedManyIds:
             PA_LOG_ERROR(TAG,
@@ -123,7 +124,7 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
         PA_LOG_INFO(TAG, "ESC 2 on CAN id %u, as set - driving both feet",
                     (unsigned)g_link.esc2CanId);
     } else {
-        PA_LOG_INFO(TAG, "finding ESC 2 on CAN - feet held at zero until it answers");
+        PA_LOG_INFO(TAG, "finding ESC 2 on CAN - ESC 1 held at zero and ESC 2 sent nothing until it answers");
     }
 }
 

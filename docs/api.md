@@ -2143,8 +2143,8 @@ Updates supported config fields and persists to NVS.
   effect at the next reboot**. Configuration writes it.
 - components (Component Member): `footDriveMember` — the Foot Drive, a Component
   Registry part id from the `foot_drive` category: `hoverboard` (the default)
-  or `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs on R/C pulse, one per foot, mixed
-  by the Foot Mixer). Declared on `firebeetle2` only: on `artoo_esp32` the
+  or `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs, one per foot, mixed by the
+  Foot Mixer, on R/C pulse or VESC UART as `footDriveProtocol` says). Declared on `firebeetle2` only: on `artoo_esp32` the
   hoverboard is the only Foot Drive, and the field is refused as one this
   droid does not take. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
@@ -2163,7 +2163,7 @@ Updates supported config fields and persists to NVS.
   (#544). `255`, the default, finds it at start: ESC 1 is asked which ids
   answer on CAN (`COMM_PING_CAN`, a few seconds), and exactly one id is ESC 2.
   If none answers, or more than one does (a dual-motor ESC 1 lists its own
-  second motor), the droid refuses to drive - both feet are held at zero - and
+  second motor), the droid refuses to drive - ESC 1 is held at zero and ESC 2 is sent nothing - and
   the log says why; setting the id here is the way past it. `0`..`254` uses
   that id without asking. Declared on `firebeetle2` only. Takes effect at the
   next reboot.

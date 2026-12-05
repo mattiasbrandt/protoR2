@@ -1849,8 +1849,8 @@ products:
       ESC itself enforces, independent of the serial link, and the nearest thing in
       the Foot Drive family to a Latching Estop in hardware (firmware >= 5.03). It
       is optional: one GPIO52 line to both ESCs, kill-when-low on ADC2, held low
-      by estop and at boot. GPIO52 is firebeetle2's only free pin, so the line
-      conflicts with the battery-sense fallback.
+      by estop and at boot. GPIO52, firebeetle2's last free pin, now carries
+      that kill line (#542), so it conflicts with the battery-sense fallback.
 
       FAULT_CODE_BOOTING_FROM_WATCHDOG_RESET is the ESC's own version of ADR 0031's
       rule; treat it as the firmware treats its own TWDT reset.

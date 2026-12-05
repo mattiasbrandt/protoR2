@@ -80,7 +80,8 @@ enum class VescUartLinkState : uint8_t {
 };
 
 struct VescUartLink {
-    // About 522 B: keep the whole link static, never on a task's stack.
+    // About 540 B, the receiver (522 B) plus the link state: keep the whole link
+    // static, never on a task's stack.
     VescRxParser rx;
     VescUartLinkState state;
     uint8_t esc2CanId;          // valid in Driving
