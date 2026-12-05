@@ -18,7 +18,9 @@ lacks the package; with neither, the image tests skip and say why.
 """
 
 import glob
+import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -27,8 +29,27 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "littlefs_image.py"
+# Only the platform releases platformio.ini pins. ~/.platformio is shared with
+# other projects, and a stock platformio/espressif32 (5.2.0, no
+# build_fs_image()) installed there failed this test on every gate; the build
+# itself reads only its own platform (env.PioPlatform() in littlefs_image.py).
+PINNED_RELEASES = set(re.findall(
+    r"platform-espressif32/releases/download/([0-9.]+)/",
+    (ROOT / "platformio.ini").read_text(encoding="utf-8")))
+
+
+def _pinned(builder):
+    meta = Path(builder).parent.parent / "platform.json"
+    try:
+        return json.loads(meta.read_text(encoding="utf-8")).get("version") in PINNED_RELEASES
+    except (OSError, ValueError):
+        return False
+
+
 PLATFORM_BUILDERS = sorted(
+    path for path in
     glob.glob(os.path.expanduser("~/.platformio*/platforms/espressif32*/builder/main.py"))
+    if _pinned(path)
 )
 
 
