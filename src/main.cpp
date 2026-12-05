@@ -16,6 +16,7 @@
 
 #include "audio_dollar_parser.h"
 #include "audio_sound_member.h"
+#include "drive_foot_member.h"
 #include "audio_task.h"
 #include "aux_led.h"
 #include "config_store.h"
@@ -470,6 +471,11 @@ void setup() {
     const ComponentPartEntry* bootServoMember = componentResolveMember(
         COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, bootCfg.system.body_servo_member);
     configCacheSetActiveBodyServoMember(bootServoMember != nullptr ? bootServoMember->value : 0);
+    // The Foot Drive backend DriveTask calls, bound here for the same reasons
+    // as the sound module: once, before any task exists, so every reader takes
+    // the pointer without a lock. No Foot Drive member is stored yet, so this
+    // boot runs the family's default, the hoverboard.
+    driveBindFootDriveMember(componentCategoryDefaultMember(COMPONENT_CATEGORY_FOOT_DRIVE));
     RcInputStartupPlan rcPlan = rcInputStepStartupPlan(activeRc);
 
     // Layer 4: Task Watchdog Timer.

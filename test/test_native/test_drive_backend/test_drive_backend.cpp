@@ -19,7 +19,7 @@ void tearDown() {}
 
 void test_encode_maps_speed_and_steer_onto_the_wire_fields() {
     uint8_t buf[DRIVE_BACKEND_FRAME_MAX_BYTES] = {};
-    const size_t len = driveBackendEncode(buf, sizeof(buf), /*speed=*/123, /*steer=*/-45);
+    const size_t len = hoverboardDriveEncode(buf, sizeof(buf), /*speed=*/123, /*steer=*/-45);
     TEST_ASSERT_EQUAL_UINT(8, len);
 
     uint16_t start = 0;
@@ -41,13 +41,13 @@ void test_encode_refuses_a_buffer_too_small_for_a_whole_frame() {
     uint8_t buf[DRIVE_BACKEND_FRAME_MAX_BYTES] = {};
     memset(buf, 0xEE, sizeof(buf));
 
-    TEST_ASSERT_EQUAL_UINT(0, driveBackendEncode(buf, 7, 100, 100));
+    TEST_ASSERT_EQUAL_UINT(0, hoverboardDriveEncode(buf, 7, 100, 100));
     // A partial frame on the wire is worse than no frame: the far end would
     // resync mid-command. Nothing may be written when the answer is 0.
     for (size_t i = 0; i < sizeof(buf); ++i) {
         TEST_ASSERT_EQUAL_HEX8(0xEE, buf[i]);
     }
-    TEST_ASSERT_EQUAL_UINT(0, driveBackendEncode(nullptr, sizeof(buf), 100, 100));
+    TEST_ASSERT_EQUAL_UINT(0, hoverboardDriveEncode(nullptr, sizeof(buf), 100, 100));
 }
 
 // The same relation include/drive_backend.h static_asserts, asserted at
@@ -55,7 +55,7 @@ void test_encode_refuses_a_buffer_too_small_for_a_whole_frame() {
 // expansion. The generic tick is what guarantees continuity; the backend only
 // declares how long its far end will wait.
 void test_the_generic_tick_feeds_the_backend_inside_its_own_deadline() {
-    TEST_ASSERT_LESS_OR_EQUAL_UINT16(kDriveBackend.continuityDeadlineMs, DRIVE_FRAME_PERIOD_MS);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT16(kHoverboardDriveProfile.continuityDeadlineMs, DRIVE_FRAME_PERIOD_MS);
     TEST_ASSERT_GREATER_THAN_UINT16(0, DRIVE_FRAME_PERIOD_MS);
 }
 
@@ -64,9 +64,9 @@ void test_the_generic_tick_feeds_the_backend_inside_its_own_deadline() {
 // The profile reads its answer from that row, so the two are one declaration;
 // this pins that the hoverboard's is "reports" on both sides.
 void test_the_profile_reports_feedback_exactly_as_its_registry_row_declares() {
-    TEST_ASSERT_TRUE(kDriveBackend.reportsFeedback);
-    TEST_ASSERT_EQUAL(kDriveBackend.reportsFeedback,
-                      (componentPartCapabilities(kDriveBackend.id) & DRIVE_CAP_REPORTS_FEEDBACK) != 0);
+    TEST_ASSERT_TRUE(kHoverboardDriveProfile.reportsFeedback);
+    TEST_ASSERT_EQUAL(kHoverboardDriveProfile.reportsFeedback,
+                      (componentPartCapabilities(kHoverboardDriveProfile.id) & DRIVE_CAP_REPORTS_FEEDBACK) != 0);
 }
 
 int main() {

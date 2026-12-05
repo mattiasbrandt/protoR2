@@ -23,15 +23,15 @@
 
 namespace {
 
-// Feedback decode state. Owned by whichever task calls driveBackendBegin() and
-// driveBackendPollFeedback() -- DriveTask, and only DriveTask, the same
+// Feedback decode state. Owned by whichever task calls hoverboardBegin() and
+// hoverboardPollFeedback() -- DriveTask, and only DriveTask, the same
 // single-owner rule hoverboard_uart.h states for the parser itself. It lives
 // here rather than in the caller so a second backend can keep a different
 // shape of state without DriveTask learning about it.
 HoverboardFeedbackParser g_feedbackParser;
 
 // Static zero-initialisation is NOT the parser's initialised state -- it leaves
-// seekingStart false, which is mid-frame. Only driveBackendBegin() puts the
+// seekingStart false, which is mid-frame. Only hoverboardBegin() puts the
 // parser in a state that can decode, so poll refuses until it has run rather
 // than parsing whatever the zeroes happen to mean.
 bool g_begun = false;
@@ -41,7 +41,7 @@ bool g_begun = false;
 // buildHoverboardFrame() takes (steer, speed); the seam takes (speed, steer).
 // That transposition is the whole reason encoding is its own step -- swapping
 // them turns a throttle command into a spin and no build would notice.
-size_t driveBackendEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t steer) {
+size_t hoverboardDriveEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t steer) {
     constexpr size_t kFrameBytes = 8;  // Gen2.x: start, steer, speed, checksum
     static_assert(kFrameBytes <= DRIVE_BACKEND_FRAME_MAX_BYTES,
         "the hoverboard frame does not fit the catalogue's frame ceiling");
@@ -55,7 +55,7 @@ size_t driveBackendEncode(uint8_t* buf, size_t bufSize, int16_t speed, int16_t s
 // The frame the parser calls FOC, 18 bytes, carries no current and the parser
 // writes 0; only the 26-byte Gen2.x frame carries one (include/hoverboard_uart.h).
 // The format is detected on the first good frame and kept.
-DriveCurrentReport driveBackendCurrentReport() {
+static DriveCurrentReport hoverboardCurrentReport() {
     if (!g_feedbackParser.formatKnown) {
         return DriveCurrentReport::Unknown;
     }
@@ -64,17 +64,17 @@ DriveCurrentReport driveBackendCurrentReport() {
 }
 
 #ifdef ARDUINO_ARCH_ESP32
-void driveBackendBegin(HardwareSerial& uart) {
-    uart.begin(kDriveBackend.baud, SERIAL_8N1, PIN_DRIVE_RX, PIN_DRIVE_TX);
+static void hoverboardBegin(HardwareSerial& uart) {
+    uart.begin(kHoverboardDriveProfile.baud, SERIAL_8N1, PIN_DRIVE_RX, PIN_DRIVE_TX);
     // After begin(), never before: a mid-stream accumulator left over from a
     // prior UART session would otherwise corrupt the first new frame.
     initHoverboardFeedbackParser(&g_feedbackParser);
     g_begun = true;
 }
 
-void driveBackendSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
+static void hoverboardSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     uint8_t frame[DRIVE_BACKEND_FRAME_MAX_BYTES];
-    const size_t len = driveBackendEncode(frame, sizeof(frame), speed, steer);
+    const size_t len = hoverboardDriveEncode(frame, sizeof(frame), speed, steer);
     // Unreachable by construction: encode refuses only a buffer shorter than
     // one frame, and this one is the catalogue's frame ceiling, which the
     // static_assert above ties to the backend's own frame length. Kept as a
@@ -87,7 +87,7 @@ void driveBackendSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     uart.write(frame, len);
 }
 
-bool driveBackendPollFeedback(HardwareSerial& uart, DriveFeedback* out) {
+static bool hoverboardPollFeedback(HardwareSerial& uart, DriveFeedback* out) {
     if (out == nullptr || !g_begun) {
         return false;
     }
@@ -106,3 +106,13 @@ bool driveBackendPollFeedback(HardwareSerial& uart, DriveFeedback* out) {
     return true;
 }
 #endif  // ARDUINO_ARCH_ESP32
+
+const DriveBackend kHoverboardDriveBackend = {
+    .profile = &kHoverboardDriveProfile,
+    .currentReport = hoverboardCurrentReport,
+#ifdef ARDUINO_ARCH_ESP32
+    .begin = hoverboardBegin,
+    .send = hoverboardSend,
+    .pollFeedback = hoverboardPollFeedback,
+#endif
+};
