@@ -286,7 +286,7 @@ void test_appconf_unknown_signature_is_unreadable() {
 }
 
 // util/buffer.c:123 buffer_append_float32_auto() output for 0.0, 1.0, -2.5,
-// 40.0 and 0.1, decoded as util/buffer.c:225 buffer_get_float32_auto() does.
+// 40.0 and 0.1; each must decode to the value that was encoded.
 void test_float32_auto_decodes_vendor_encodings() {
     const struct { uint8_t b[4]; float v; } rows[] = {
         {{0x00, 0x00, 0x00, 0x00}, 0.0f},

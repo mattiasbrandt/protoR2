@@ -1,8 +1,9 @@
 // =============================================================================
 // include/vesc_packet.h
 //
-// VESC UART packet codec: framing, CRC-16, the request payloads the MK5 drive
-// backend sends, the replies it reads, and a byte-at-a-time receiver.
+// VESC UART packet codec: framing, CRC-16, the request payloads the Flipsky
+// VESC drive backend sends, the replies it reads, and a byte-at-a-time
+// receiver.
 //
 // Wire truth is the VESC firmware, vedderb/bldc tag release_6_02 (#540):
 //   comm/packet.c packet_send_packet() / try_decode_packet()  framing
@@ -11,8 +12,8 @@
 //   comm/commands.c commands_process_packet()                  payloads
 //   confgenerator.c confgenerator_serialize_appconf()          appconf reply
 //   util/buffer.c                                              big-endian fields
-// This file is a fresh implementation written against that source, not a
-// copy of it.
+// The firmware is GPL-3; this module is written independently from the wire
+// format that source defines, and holds none of its code.
 //
 // Pure logic: no Arduino, no HardwareSerial, no FreeRTOS, no heap, no
 // file-scope mutable state. Every function is reentrant; the receiver's state
@@ -136,10 +137,10 @@ struct VescSelectiveValues {
     bool    killSwitchActive;    // bit 21, status bit 1
 };
 
-// Decodes a reply to a kVescSelectiveDriveMask request. Returns false, leaving
-// *out untouched, unless payload is a GET_VALUES_SELECTIVE reply whose echoed
-// mask is exactly kVescSelectiveDriveMask and whose length is exactly that
-// mask's field widths.
+// Decodes a reply to a kVescSelectiveDriveMask request. out must not be null.
+// Returns false, leaving *out untouched, unless payload is a
+// GET_VALUES_SELECTIVE reply whose echoed mask is exactly
+// kVescSelectiveDriveMask and whose length is exactly that mask's field widths.
 bool vescDecodeSelectiveDriveValues(const uint8_t* payload, size_t len,
                                     VescSelectiveValues* out);
 
@@ -159,8 +160,8 @@ struct VescPingCanIds {
     size_t count;
 };
 
-// Returns false unless payload is a PING_CAN reply with ids strictly
-// ascending and each at most 254.
+// out must not be null. Returns false unless payload is a PING_CAN reply with
+// ids strictly ascending and each at most 254.
 bool vescDecodePingCan(const uint8_t* payload, size_t len, VescPingCanIds* out);
 
 // -----------------------------------------------------------------------------
@@ -181,15 +182,18 @@ struct VescAppconfTimeout {
     float    timeoutBrakeCurrent;  // A
 };
 
-// *out is written only for Readable. signatureOut (may be null) receives the
-// reply's signature for Readable and Unreadable, so a caller can report which
-// configuration it could not read.
+// out must not be null; it is written only for Readable. signatureOut (may be
+// null) receives the reply's signature for Readable and Unreadable, so a
+// caller can report which configuration it could not read; for Malformed it
+// is left untouched.
 VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
                                            VescAppconfTimeout* out,
                                            uint32_t* signatureOut);
 
-// util/buffer.c buffer_get_float32_auto(): the firmware's own float packing,
-// rebuilt with ldexp rather than a bit-cast.
+// Decodes a value written by util/buffer.c buffer_append_float32_auto(). The
+// encoder flushes subnormals to zero and otherwise lays the fields out as
+// IEEE-754 binary32, so this reads the word as a float and maps an exponent
+// field of 0 to a signed zero.
 float vescDecodeFloat32Auto(const uint8_t* fourBytes);
 
 // -----------------------------------------------------------------------------
@@ -204,16 +208,23 @@ float vescDecodeFloat32Auto(const uint8_t* fourBytes);
 //     any other start byte, including the 24-bit form 4, is skipped
 //   - a length outside those ranges, a bad end byte or a bad CRC rejects the
 //     frame and the parser goes back to hunting for a start byte
-// A rejected long-form length re-scans its two length bytes, so a stray start
-// byte just ahead of a real frame costs nothing. Unlike the firmware, a frame
+// A rejected long-form length re-scans its two length bytes, so a stray 3 just
+// ahead of a real frame costs nothing. A stray 2 does not: it reads the next
+// byte as a short length and swallows the following frame, until a CRC
+// failure or vescRxReset() puts the parser back to hunting. Unlike the firmware, a frame
 // rejected at its CRC or end byte is not re-scanned for a start byte hidden in
 // its payload: that would redo up to 512 CRC steps per rejection in the
 // caller's loop. A reply lost that way is a reply that did not arrive, which
 // the caller's reply timeout already handles.
 //
 // The parser has no clock. A stray start and length can leave it waiting for
-// up to 512 payload bytes that never come; the caller calls vescRxReset() when
-// its own reply timeout expires.
+// up to 512 payload bytes that never come. The caller therefore calls
+// vescRxReset() before sending each request, as well as when its reply
+// timeout expires. With one request in flight and untagged replies, that
+// bounds joining a stream mid-frame to one lost reply.
+//
+// Call vescRxReset() before first use. The struct is about 522 bytes: keep it
+// static or in the object that owns the port, not on a small task stack.
 // -----------------------------------------------------------------------------
 struct VescRxParser {
     uint8_t  payload[kVescMaxPayloadLen];

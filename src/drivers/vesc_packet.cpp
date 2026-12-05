@@ -9,7 +9,7 @@
 
 #include "vesc_packet.h"
 
-#include <cmath>     // std::isnan, std::ldexp, std::lround
+#include <cmath>     // std::isnan, std::lround
 #include <string.h>  // memcpy
 
 namespace {
@@ -159,7 +159,8 @@ size_t vescPayloadSetDuty(uint8_t* out, size_t outSize, float duty) {
     if (std::isnan(duty)) duty = 0.0f;
     if (duty > 1.0f) duty = 1.0f;
     if (duty < -1.0f) duty = -1.0f;
-    // Rounded, not truncated: 0.6f * 100000 is 59999.99... in float.
+    // Rounded, not truncated: 0.009f * 100000 is 899.99994 in float, which
+    // truncation would send as 899.
     const int32_t scaled = (int32_t)std::lround(duty * 100000.0f);
     out[0] = kVescCommSetDuty;
     putU32(out + 1, (uint32_t)scaled);
@@ -221,18 +222,18 @@ bool vescDecodePingCan(const uint8_t* payload, size_t len, VescPingCanIds* out) 
 }
 
 float vescDecodeFloat32Auto(const uint8_t* fourBytes) {
-    const uint32_t res = getU32(fourBytes);
-    int e = (int)((res >> 23) & 0xFF);
-    const uint32_t sigI = res & 0x7FFFFF;
-    const bool neg = (res & (1u << 31)) != 0;
-
-    float sig = 0.0f;
-    if (e != 0 || sigI != 0) {
-        sig = (float)sigI / (8388608.0f * 2.0f) + 0.5f;
-        e -= 126;
-    }
-    if (neg) sig = -sig;
-    return std::ldexp(sig, e);
+    // For every value the encoder emits, its sign, exponent and mantissa
+    // fields sit where IEEE-754 binary32 puts them, so the word is read as a
+    // float directly. The one exception is the subnormal range, which the
+    // encoder flushes to zero but which an all-zero exponent field would
+    // otherwise decode as: an exponent field of 0 is therefore read as a
+    // signed zero, whatever its mantissa bits.
+    uint32_t bits = getU32(fourBytes);
+    if ((bits & 0x7F800000u) == 0) bits &= 0x80000000u;
+    float value;
+    static_assert(sizeof(value) == sizeof(bits), "binary32 float required");
+    memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 
 VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
@@ -243,14 +244,17 @@ VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
         return VescAppconfResult::Malformed;
     }
     const uint32_t signature = getU32(payload + 1);
-    if (signatureOut != nullptr) *signatureOut = signature;
     // The signature is checked before the length on purpose: another
     // firmware's config may be any length, and it is unreadable either way.
-    if (signature != kVescAppconfSignature) return VescAppconfResult::Unreadable;
+    if (signature != kVescAppconfSignature) {
+        if (signatureOut != nullptr) *signatureOut = signature;
+        return VescAppconfResult::Unreadable;
+    }
 
     // [17][signature 4][controller_id 1][timeout_msec 4][brake current 4]
     constexpr size_t kTimeoutFieldsEnd = 1 + 4 + 1 + 4 + 4;
     if (len < kTimeoutFieldsEnd || out == nullptr) return VescAppconfResult::Malformed;
+    if (signatureOut != nullptr) *signatureOut = signature;
 
     VescAppconfTimeout t;
     t.controllerId = payload[5];
