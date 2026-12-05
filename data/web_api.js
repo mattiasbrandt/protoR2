@@ -403,6 +403,9 @@
     speedPresetNormal: { applies: "immediate", word: "normal preset", path: "drive.speedPresetNormal", clash: PRESET_CLASH },
     speedPresetTurbo: { applies: "immediate", word: "turbo preset", path: "drive.speedPresetTurbo", clash: PRESET_CLASH },
     webDriveTimeoutMs: { applies: "immediate", word: "web control timeout", unit: MS, path: "drive.webDriveTimeoutMs" },
+    footReverseLeft: { applies: "immediate", word: "reverse left foot", path: "drive.footReverseLeft" },
+    footReverseRight: { applies: "immediate", word: "reverse right foot", path: "drive.footReverseRight" },
+    footSwap: { applies: "immediate", word: "swap feet", path: "drive.footSwap" },
     stationary: { applies: "immediate", word: "stationary mode", path: "drive.stationary" },
     rcInputMode: {
       applies: "restart-required",
