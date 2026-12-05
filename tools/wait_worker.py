@@ -228,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("pass --issue and --marker, --file, or all three")
     if args.clear_done and not use_comment:
         p.error("--clear-done needs --issue and --marker")
+    if args.new_head is not None and args.file is None:
+        p.error("--new-head needs --file")
     since = None
     if args.since is not None:
         since = _instant(args.since)
