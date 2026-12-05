@@ -52,7 +52,7 @@
       "chips": [
         "esp32p4"
       ],
-      "reason": "src/drivers/foot_kill_line.cpp footKillLineBegin() installs footKillLineForceLow with failsafeSetLatchHook() when the Flipsky Mini V6 MK5 is the bound Foot Drive (#542), and failsafeTrigger() (src/failsafe_gate.cpp) calls through _latchHook for the ESTOP and WATCHDOG_RESET layers, so every task that can latch an estop walks the hook. It is one gpio_set_level() on a pin validated at claim. esp32p4 only: artoo-esp32 links no kill line, nothing sets the pointer there and the callee does not exist in that image."
+      "reason": "src/drivers/foot_kill_line.cpp footKillLineBegin() installs footKillLineForceLow with failsafeSetLatchHook() when the Flipsky Mini V6 MK5 is the bound Foot Drive (#542), and failsafeTrigger() (src/failsafe_gate.cpp) calls through _latchHook for the ESTOP and WATCHDOG_RESET layers, so every task that can latch an estop walks the hook. It is one register store, writeLine() to GPIO.out1_w1tc, on a pin validated once at claim with gpio_set_level(); gpio_set_level() itself is kept off this path because its pin check carries an ESP_LOGE branch that would put the log and printf chain on every task that can latch an estop (ReactionTask walked 3728 B against its 4096 B stack with it). esp32p4 only: artoo-esp32 links no kill line, nothing sets the pointer there and the callee does not exist in that image."
     }
   ],
   "infeasible_calls": [
