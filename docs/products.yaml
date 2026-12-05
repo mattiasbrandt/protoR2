@@ -1769,7 +1769,7 @@ products:
     included: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     sheet: flipsky-vesc-foot-drive.md
     notes: |
-      The Flipsky VESC (GLOSSARY.md). Built from the spec. Not yet run on a
+      The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a
       droid: the support is written from the VESC 6.02 firmware source, and the
       operator owns no Flipsky Mini V6 MK5 to run it on (#538). It ships
       Supported, not Tested, once its drivers land; a builder's report is what
@@ -1815,7 +1815,7 @@ products:
       up to the ERPM limit) and ERPM (it needs the builder's motor model right).
       The clamp stays above the driver, which maps a clamped number.
 
-      Mixing: below the seam, in the Foot Mixer both Flipsky VESC drivers share
+      Mixing: below the seam, in the Foot Mixer both Flipsky Mini V6 MK5 drivers share
       (#534, #541). driveArbiterResolve() still gives one (speed, steer) pair; the
       seam is unchanged, and the builder settings reverse either foot and swap
       sides. The Dual FSESC6.7 Plus does not keep the (speed, steer) shape: it is
