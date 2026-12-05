@@ -43,6 +43,16 @@
         "esp32p4"
       ],
       "reason": "src/main.cpp paLogInit() installs paLogIdfVprintf with esp_log_set_vprintf(), which stores it in esp_log_vprint_func (ESP-IDF components/log/src/os/log_write.c). Every ESP-IDF log line is printed through that pointer: esp_log_va() calls it (log.c, CONFIG_LOG_VERSION=1 on both chips) and so does esp_log(), into which the compiler inlines the same call; esp_log_writev() and esp_log_write() reach it through esp_log_va(). The hook formats into a PA_LOG_SERIAL_LINE_MAX buffer on the calling task's stack and runs paLogLine(), 2544 B on artoo-esp32 (#428), so a task that reaches any ESP-IDF log call carries it. At #430 both images call through the pointer from esp_log_va and esp_log only; esp_log_set_vprintf stores it and makes no call. On both chips since #430 (2026-09-26): on artoo-esp32 newlib nano printf pays for it and every chain still fits its stack; on the ESP32-P4, which keeps full newlib, the stacks were raised by the allocation rule to cover it (operator decision 2026-09-26)."
+    },
+    {
+      "pointer": "_latchHook",
+      "callees": [
+        "footKillLineForceLow"
+      ],
+      "chips": [
+        "esp32p4"
+      ],
+      "reason": "src/drivers/foot_kill_line.cpp footKillLineBegin() installs footKillLineForceLow with failsafeSetLatchHook() when the Flipsky Mini V6 MK5 is the bound Foot Drive (#542), and failsafeTrigger() (src/failsafe_gate.cpp) calls through _latchHook for the ESTOP and WATCHDOG_RESET layers, so every task that can latch an estop walks the hook. It is one register store, writeLine() to GPIO.out1_w1tc, on a pin validated once at claim with gpio_set_level(); gpio_set_level() itself is kept off this path because its pin check carries an ESP_LOGE branch that would put the log and printf chain on every task that can latch an estop (ReactionTask walked 3728 B against its 4096 B stack with it). esp32p4 only: artoo-esp32 links no kill line, nothing sets the pointer there and the callee does not exist in that image."
     }
   ],
   "infeasible_calls": [
