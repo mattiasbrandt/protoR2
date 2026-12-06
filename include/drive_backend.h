@@ -135,7 +135,8 @@ struct DriveBackend {
     // linkWord()
     // The state of the backend's link to the Foot Drive as one word for
     // GET /api/status ("footDrive.link"), or nullptr for a backend that keeps
-    // none, whose row leaves this member out. The VESC UART backend says
+    // none, whose row leaves this member out, and from a backend whose link
+    // has not started (the Foot Drive was switched off at boot). The VESC UART backend says
     // whether it is finding ESC 2, driving, holding both feet for an ESC that
     // has not answered, or refusing to drive, and why (#555); a status page
     // otherwise reads all of those as no answer.

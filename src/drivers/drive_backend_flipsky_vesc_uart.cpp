@@ -55,6 +55,14 @@ namespace {
 // never on that task's stack.
 VescUartLink g_link;
 
+// Set once begin() has started the link. DriveTask never calls begin() when
+// the Foot Drive was switched off at boot, and g_link then still reads as
+// discovering: without this, GET /api/status would say "finding" for a link
+// that never started (#555). Stored after the link is set up, with release,
+// and loaded with acquire, so a web task that sees it set sees the link's
+// first state too.
+bool g_linkStarted = false;
+
 }  // namespace
 
 // Every telemetry reply carries both motor currents (kVescSelectiveDriveMask
@@ -65,10 +73,14 @@ static DriveCurrentReport flipskyVescUartCurrentReport() {
     return g_link.esc[kVescEsc1].valuesSeen ? DriveCurrentReport::Reported : DriveCurrentReport::Unknown;
 }
 
-// The link's state as GET /api/status's footDrive.link word (#555). Read
-// from the web tasks without a lock, as currentReport above: state and
+// The link's state as GET /api/status's footDrive.link word (#555), or
+// nullptr -- no "link" key -- until begin() has started the link. Read from
+// the web tasks without a lock, as currentReport above: state and
 // waitingForBoth are one byte each, written by the drive tick.
 static const char* flipskyVescUartLinkWord() {
+    if (!__atomic_load_n(&g_linkStarted, __ATOMIC_ACQUIRE)) {
+        return nullptr;
+    }
     return vescUartLinkWord(g_link);
 }
 
@@ -252,6 +264,7 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
     uart.begin(kFlipskyVescUartDriveProfile.baud, SERIAL_8N1, PIN_DRIVE_RX, PIN_DRIVE_TX);
     const uint8_t esc2CanIdSetting = configCacheVescEsc2CanId();
     vescUartLinkBegin(&g_link, esc2CanIdSetting);
+    __atomic_store_n(&g_linkStarted, true, __ATOMIC_RELEASE);
     g_loggedState = g_link.state;
     g_loggedTimeout = false;
     g_loggedEmptyReply = false;

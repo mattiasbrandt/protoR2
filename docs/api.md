@@ -3005,7 +3005,8 @@ Returns controller status snapshot.
   (ESC 2's id is known, but an ESC has not answered a telemetry read in
   600 ms, so both feet are held at zero), `refused_no_id` (no ESC 2 found on
   CAN) or `refused_many_ids` (more than one CAN id answered). Absent for any
-  other Foot Drive
+  other Foot Drive, and while the link has not started (the Foot Drive was
+  switched off at boot)
 - `hostedLink` object, on the FireBeetle 2 only (ESP-Hosted, the WiFi module
   reached over SDIO; absent on the Artoo PCB): the WiFi module link's recovery
   ladder (#189) and the liveness watch that can arm it (#471). The Console's
