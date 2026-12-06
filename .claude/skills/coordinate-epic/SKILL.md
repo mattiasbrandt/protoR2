@@ -533,6 +533,18 @@ runs in a sibling pane. On a rework the old done line and gate file are still
 there, so start the wait before you send the rework; `--clear-done` drops the
 old done line, and a worker that blocks without committing is then seen at once:
 `python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
+
+**Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
+#531 coordinator wrote 14 of them in one session). It waits for the first of
+its events, prints one line naming what fired, and exits 0 ok, 1 blocked, 3
+timeout. A gate run on a worktree's next commit (repeat `--gate` for the first
+of several worktrees):
+`python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
+A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
+to the same path from firing on the last one:
+`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$(date -u +%FT%TZ)"`.
+Start either wait before the commit or the review it waits for: the start HEAD
+and the `--since` instant are taken when it starts.
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 
 **Record first, escalate second, and escalate only the residue.** A finding is
