@@ -47,10 +47,12 @@ workspace, labelled --name, rooted at --cwd. `herdr tab create --workspace`
 takes the workspace id (`wD`), not its label ("protoR2 - general"), which
 does not resolve; this reads the id from your own pane ($HERDR_PANE_ID).
 
---prompt sends a follow-up (a rework, a fold-in, "merge the base and re-run
-the gate") to an agent already running under --name, and starts nothing. A
-file is sent as "Read FILE in full, then carry it out end to end."; anything
-else as the text itself. It waits as the brief does, for `working` (or
+--prompt TEXT or --prompt-file FILE sends a follow-up (a rework, a fold-in,
+"merge the base and re-run the gate") to an agent already running under
+--name, and starts nothing. TEXT is sent as it is, a URL or "/compact"
+included. FILE must exist and is sent as "Read FILE in full, then carry it
+out end to end.". Which one is the caller's choice, never guessed from the
+string, so a mistyped file path is refused rather than sent. It waits as the brief does, for `working` (or
 `blocked`), since a plain `herdr agent prompt` reports idle or done for a
 prompt that did land; on a stall it prints the agent's screen and does not
 re-send. TUI only for now: the Herdr app path refuses.
@@ -59,7 +61,8 @@ Usage:
   python3 tools/herdr_capped_agent.py --pane w8:p82 --name w411w --brief /tmp/brief-411.md
   python3 tools/herdr_capped_agent.py --name w411w --cwd ../wt-411 --brief /tmp/brief-411.md   # TUI: new tab; app: new terminal
   python3 tools/herdr_capped_agent.py --pane w8:p82 --name w411w -- --resume <id>
-  python3 tools/herdr_capped_agent.py --name w411w --prompt /tmp/rework-411.md
+  python3 tools/herdr_capped_agent.py --name w411w --prompt-file /tmp/rework-411.md
+  python3 tools/herdr_capped_agent.py --name w411w --prompt "Merge the base and re-run the gate."
 
 In the TUI the pane must be at an interactive shell prompt. Nothing here
 edits a file.
@@ -118,19 +121,19 @@ def create_tab(cwd: str, label: str) -> str:
     return pane
 
 
-def follow_up_text(prompt: str) -> str:
-    """A file becomes a pointer to it, as the brief is; anything else is sent as is."""
-    path = os.path.abspath(prompt)
-    if os.path.isfile(path):
+def follow_up_text(text: str | None = None, file: str | None = None) -> str:
+    """--prompt-file becomes a pointer to the file, as the brief is; --prompt
+    is sent as it is. Exactly one is given."""
+    if file is not None:
+        path = os.path.abspath(file)
+        if not os.path.isfile(path):
+            raise SystemExit(f"[capped-agent] no file at {path}")
         if os.path.getsize(path) == 0:
             raise SystemExit(f"[capped-agent] {path} is empty")
         return f"Read {path} in full, then carry it out end to end."
-    if not prompt.strip():
+    if text is None or not text.strip():
         raise SystemExit("[capped-agent] --prompt is empty")
-    # A mistyped file path would otherwise reach a live worker as its prompt.
-    if "/" in prompt and not any(ch.isspace() for ch in prompt):
-        raise SystemExit(f"[capped-agent] no file at {path}; a text prompt has words in it")
-    return prompt
+    return text
 
 
 def submit_prompt(name: str, text: str, timeout_ms: int) -> int:
@@ -250,19 +253,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--kind", default="claude")
     parser.add_argument("--mem", default="10G", help="MemoryMax for the agent and everything it runs (default 10G)")
     parser.add_argument("--brief", help="prompt the agent to read this file and carry it out; confirm it started")
-    parser.add_argument("--prompt", metavar="TEXT|FILE",
-                        help="send a follow-up to the running agent --name and confirm it took it; "
-                             "starts nothing")
+    follow_up = parser.add_mutually_exclusive_group()
+    follow_up.add_argument("--prompt", metavar="TEXT",
+                           help="send TEXT as it is to the running agent --name and confirm it "
+                                "took it; starts nothing")
+    follow_up.add_argument("--prompt-file", metavar="FILE",
+                           help="as --prompt, sending 'Read FILE in full, then carry it out end to end.'")
     parser.add_argument("--prompt-timeout-ms", type=int, default=60000)
     parser.add_argument("agent_args", nargs="*", help="passed to the agent after --")
     args = parser.parse_args(argv)
-    if args.prompt is not None:
+    if args.prompt is not None or args.prompt_file is not None:
         if args.brief or args.pane or args.cwd or args.agent_args:
-            parser.error("--prompt goes to a running agent: no --brief, --pane, --cwd or agent args")
-        text = follow_up_text(args.prompt)
+            parser.error("--prompt/--prompt-file go to a running agent: no --brief, --pane, --cwd "
+                         "or agent args")
+        text = follow_up_text(args.prompt, args.prompt_file)
         kind = which_herdr(dict(os.environ))
         if kind != "tui":
-            raise SystemExit("[capped-agent] --prompt needs the Herdr TUI (HERDR_ENV=1); "
+            raise SystemExit("[capped-agent] --prompt/--prompt-file need the Herdr TUI (HERDR_ENV=1); "
                              "the Herdr app path is not written yet")
         return submit_prompt(args.name, text, args.prompt_timeout_ms)
     prompt = None

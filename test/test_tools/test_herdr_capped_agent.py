@@ -80,15 +80,34 @@ class FollowUp(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
             f.write("Rework: merge the base.\n")
             f.flush()
-            self.assertEqual(herdr_capped_agent.follow_up_text(f.name),
+            self.assertEqual(herdr_capped_agent.follow_up_text(file=f.name),
                              f"Read {f.name} in full, then carry it out end to end.")
-        self.assertEqual(herdr_capped_agent.follow_up_text("Merge the base and re-run the gate."),
-                         "Merge the base and re-run the gate.")
+            # --prompt is text even when it names a file that exists.
+            self.assertEqual(herdr_capped_agent.follow_up_text(text=f.name), f.name)
+        for text in ("Merge the base and re-run the gate.",
+                     "https://github.com/mattiasbrandt/protoR2/pull/551", "/compact"):
+            self.assertEqual(herdr_capped_agent.follow_up_text(text=text), text)
 
-    def test_a_mistyped_path_is_refused_not_sent_as_text(self):
+    def test_a_missing_or_empty_file_is_refused_not_sent(self):
         with self.assertRaises(SystemExit) as raised:
-            herdr_capped_agent.follow_up_text("/tmp/no-such-rework-411.md")
+            herdr_capped_agent.follow_up_text(file="/tmp/no-such-rework-411.md")
         self.assertIn("no file at", str(raised.exception))
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as f, self.assertRaises(SystemExit) as raised:
+            herdr_capped_agent.follow_up_text(file=f.name)
+        self.assertIn("is empty", str(raised.exception))
+
+    def test_prompt_file_goes_through_main(self):
+        sent = []
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as f, self.tui(), \
+                mock.patch.object(herdr_capped_agent, "submit_prompt",
+                                  lambda name, text, ms: sent.append(text) or 0):
+            f.write("x\n")
+            f.flush()
+            rc = herdr_capped_agent.main(["--name", "w545", "--prompt-file", f.name])
+        self.assertEqual((rc, sent), (0, [f"Read {f.name} in full, then carry it out end to end."]))
+        with self.tui(), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            herdr_capped_agent.main(["--name", "w", "--prompt", "x", "--prompt-file", "y"])
+        self.assertEqual(raised.exception.code, 2)
 
     def test_prompt_waits_for_working_and_starts_nothing(self):
         sent = []
@@ -120,7 +139,7 @@ class FollowUp(unittest.TestCase):
         env = dict(_env_without_herdr(), HC_TERMINAL_ID="t1")
         with mock.patch.dict("os.environ", env, clear=True), self.assertRaises(SystemExit) as raised:
             herdr_capped_agent.main(["--name", "w", "--prompt", "x"])
-        self.assertIn("needs the Herdr TUI", str(raised.exception))
+        self.assertIn("need the Herdr TUI", str(raised.exception))
 
 if __name__ == "__main__":
     unittest.main()

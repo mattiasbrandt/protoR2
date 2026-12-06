@@ -193,8 +193,9 @@ from the epic's coordination section rather than from memory.
   **Every follow-up to a running agent** - a rework, a fold-in, "merge `<base>`
   and re-run the gate" - goes the same way, never a bare `herdr agent prompt`
   (that reports `idle` or `done` for a prompt that did land):
-  `python3 tools/herdr_capped_agent.py --name <agent> --prompt <file|text>`
-  (a file is sent as "Read <file> in full, then carry it out end to end.").
+  `python3 tools/herdr_capped_agent.py --name <agent> --prompt-file <file>`
+  (sent as "Read <file> in full, then carry it out end to end.") or
+  `--prompt "<text>"` (sent as it is).
   It waits for `working` and, on a stall, prints the screen without re-sending.
   TUI only; in the Herdr app it refuses.
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
@@ -344,7 +345,7 @@ reporting passes that never ran. In the worker's worktree, personally:
   verification harness you used with its measured output. This comment is
   what makes the next pickup cheap - maintain it as carefully as the code.
 - First rejection: back to the SAME worker with the defect list, written to a
-  file and sent with `herdr_capped_agent.py --name <agent> --prompt <file>`.
+  file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
