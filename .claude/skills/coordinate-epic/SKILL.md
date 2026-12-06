@@ -567,6 +567,7 @@ to the same path from firing on the last one:
 `python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$(date -u +%FT%TZ)"`.
 Start either wait before the commit or the review it waits for: the start HEAD
 and the `--since` instant are taken when it starts.
+
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 
 **Record first, escalate second, and escalate only the residue.** A finding is
