@@ -1,9 +1,10 @@
 // bench-auto: droid
-// Maintenance shows exactly its six cards: Serial links, Diagnostics, Memory
-// profiler, Backup, Guided Setup and Restart. Introduced by #404 (Setup split
-// into Configuration and Maintenance).
+// Maintenance shows exactly its seven cards: Serial links, Diagnostics, Memory
+// profiler, Crash dump, Backup, Guided Setup and Restart. Introduced by #404
+// (Setup split into Configuration and Maintenance); #474 added Crash dump,
+// which shows whether a dump is stored or not. The file keeps its old name.
 //
-// The count is the source's: data/maintenance.html has six top-level cards,
+// The count is the source's: data/maintenance.html has seven top-level cards,
 // and data/maintenance.js shows the Memory profiler card in every
 // availability state (renderAvailability sets card.hidden = false), saying
 // "not in this build" rather than disappearing.
@@ -22,10 +23,10 @@
 const lib = require('../_lib/checks.js');
 
 const ARTIFACTS = 'output/playwright/maintenance';
-const CARDS = ['Serial links', 'Diagnostics', 'Memory profiler', 'Backup', 'Guided Setup', 'Restart'];
+const CARDS = ['Serial links', 'Diagnostics', 'Memory profiler', 'Crash dump', 'Backup', 'Guided Setup', 'Restart'];
 
 lib.runCheck({
-  rule: 'Maintenance shows its six cards',
+  rule: 'Maintenance shows its seven cards',
   artifactDir: ARTIFACTS,
   selftests: ['card'],
   run: async ({ page, report, selftest }) => {

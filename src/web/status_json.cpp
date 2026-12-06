@@ -573,16 +573,55 @@ bool formatStatusJson(char* buffer, size_t bufferSize, const StatusJsonInputs& i
         // renderHoverboard) and a documented contract (docs/api.md), so
         // renaming it is an API change with its own callers to move and not a
         // field rename (#346, #304).
+        //
+        // The object is closed in its own chunk: fbBuf's widest is 124 B of
+        // its 128, so the kill switch keys (#545) take a chunk of their own,
+        // written only for a backend that reports a kill switch.
         if (in.fbValid) {
             char fbBuf[128];
             snprintf(fbBuf, sizeof(fbBuf),
                      ",\"hoverboard\":{\"batteryV\":%.2f,\"boardTempC\":%.1f"
                      ",\"speedR\":%d,\"speedL\":%d"
-                     ",\"currentL\":%.2f,\"currentR\":%.2f}",
+                     ",\"currentL\":%.2f,\"currentR\":%.2f",
                      (double)(in.fbBatteryRaw / 100.0f), (double)(in.fbBoardTempRaw / 10.0f),
                      (int)in.fbSpeedR, (int)in.fbSpeedL, (double)(in.fbCurrentL / 100.0f),
                      (double)(in.fbCurrentR / 100.0f));
             ok = appendJsonChunk(pos, remaining, fbBuf) && ok;
+            if (in.fbKillReported) {
+                ok = appendJsonChunk(pos, remaining,
+                                     in.fbKillL ? ",\"killSwitchL\":true" : ",\"killSwitchL\":false") &&
+                     ok;
+                ok = appendJsonChunk(pos, remaining,
+                                     in.fbKillR ? ",\"killSwitchR\":true" : ",\"killSwitchR\":false") &&
+                     ok;
+            }
+            ok = appendJsonChunk(pos, remaining, "}") && ok;
+        }
+
+        // The Foot Drive this boot runs (#545), so a page reads whether it
+        // reports readings, and its name, from the bound backend rather than
+        // from the family's capability word: the Flipsky Mini V6 MK5 reports
+        // over VESC UART and not over R/C PWM. Present whether or not the Foot
+        // Drive is switched on; the "drive" key above says that.
+        // Written in pieces rather than through a buffer, so it adds nothing
+        // to the stack frame this runs in (httpd and WebEvents).
+        if (in.footDriveName != nullptr && in.footDriveProtocol != nullptr) {
+            ok = appendJsonChunk(pos, remaining, ",\"footDrive\":{\"name\":\"") && ok;
+            ok = appendJsonChunk(pos, remaining, in.footDriveName) && ok;
+            ok = appendJsonChunk(pos, remaining, "\",\"protocol\":\"") && ok;
+            ok = appendJsonChunk(pos, remaining, in.footDriveProtocol) && ok;
+            ok = appendJsonChunk(pos, remaining,
+                                 in.footDriveReportsFeedback ? "\",\"reportsFeedback\":true"
+                                                             : "\",\"reportsFeedback\":false") &&
+                 ok;
+            // Why a VESC UART Foot Drive is or is not driving (#555), so a
+            // page can say it rather than "no answer".
+            if (in.footDriveLink != nullptr) {
+                ok = appendJsonChunk(pos, remaining, ",\"link\":\"") && ok;
+                ok = appendJsonChunk(pos, remaining, in.footDriveLink) && ok;
+                ok = appendJsonChunk(pos, remaining, "\"") && ok;
+            }
+            ok = appendJsonChunk(pos, remaining, "}") && ok;
         }
 
 #if PA_CAP_HOSTED_WIFI

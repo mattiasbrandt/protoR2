@@ -79,9 +79,25 @@
       param: "bodyServoMember",
       saved: (config) => config?.components?.bodyServo?.member,
     },
+    // The hoverboard or the Flipsky Mini V6 MK5 (#543), bound once at start.
+    // Only where the lineup's family names a member key: on artoo-esp32 the
+    // hoverboard is the only Foot Drive, there is nothing to choose, and the
+    // toggle alone answers (onlyWhereKeyed).
+    foot_drive: {
+      param: "footDriveMember",
+      saved: (config) => config?.components?.footDrive?.member,
+      onlyWhereKeyed: true,
+    },
+  };
+  // The family's member field, or null where this image has none to write.
+  const memberOf = (family) => {
+    const member = MEMBER_FIELDS[family];
+    if (!member) return null;
+    if (member.onlyWhereKeyed && !categoryOf(family)?.member_key) return null;
+    return member;
   };
   const memberTiming = (family) =>
-    MEMBER_FIELDS[family] ? window.PAApi.timingOf(MEMBER_FIELDS[family].param) : null;
+    memberOf(family) ? window.PAApi.timingOf(memberOf(family).param) : null;
 
   // The RC Receiver a chosen RC Radio talks to (GLOSSARY.md "RC Radio", "RC
   // Receiver"). The receivers are rows of the Radio Controller family, told
@@ -139,8 +155,13 @@
   //              the body controller board's GPIO is that board, so its card
   //              is pictured with whichever Body Controller this image runs on
   //              (operator, 2026-09-18 on #369)
+  //   notYetRun  the product's own words for "not yet run on a droid", in
+  //              place of NOT_YET_RUN_SENTENCE: the Flipsky Mini V6 MK5 was
+  //              built from the spec with no ESC to run it on (operator,
+  //              2026-12-05 on #538)
   const PRODUCT_SUB_SELECTIONS = {
     esp32_gpio_ledc: { borrowsArt: "body_controller" },
+    flipsky_vesc: { notYetRun: "Built from the spec. Not yet run on a droid." },
     hotrc_ds650: { receivers: ["sbus"] },
     rc_radio: { receivers: ["standard_pwm", "sbus", "crsf"] },
     xbox_controller: { planned: { label: "Connection", options: ["Wired USB", "Wireless adapter USB"] } },
@@ -229,7 +250,7 @@
   // A family is CHOSEN on this page when a pick writes something: its Component
   // Toggle, its Component Member, or both. A family with neither is shown, not
   // asked - the Body Controller is the board this image runs on.
-  const isChoosable = (entry) => Boolean(entry.toggleId || MEMBER_FIELDS[entry.family]);
+  const isChoosable = (entry) => Boolean(entry.toggleId || memberOf(entry.family));
 
   // Which option the droid holds for a family, or null for none.
   const chosenOption = (entry) => {
@@ -237,7 +258,7 @@
     const toggle = toggleFor(entry);
     if (toggle && !toggle.checked) return NOT_FITTED;
     if (entry.family === RADIO_FAMILY && radioNotFitted()) return NOT_FITTED;
-    const member = MEMBER_FIELDS[entry.family];
+    const member = memberOf(entry.family);
     if (member) return member.saved(config) || null;
     // A toggle and no member: the family has one product this image drives,
     // and the toggle being on is that product being fitted (ADR 0042).
@@ -578,7 +599,8 @@
       }
       // What the state owes, then what the project has not seen yet: two
       // notes, so a card this image leaves out still says both.
-      const notes = [blurb, saysNotYetRun(part) ? NOT_YET_RUN_SENTENCE : ""].filter(Boolean);
+      const notYetRun = PRODUCT_SUB_SELECTIONS[part.id]?.notYetRun || NOT_YET_RUN_SENTENCE;
+      const notes = [blurb, saysNotYetRun(part) ? notYetRun : ""].filter(Boolean);
       return {
         kind: part.status === KIND_ROADMAP ? KIND_ROADMAP : KIND_SUPPORTED,
         id: part.id,
@@ -634,7 +656,7 @@
   // ---------------------------------------------------------------------------
   const choose = (entry, optionId) => {
     if (!config || !window.PAConfiguration) return;
-    const member = MEMBER_FIELDS[entry.family];
+    const member = memberOf(entry.family);
     const params = {};
     if (member && optionId !== NOT_FITTED) params[member.param] = optionId;
     // A radio that can only be answered with one RC Receiver writes it in the
@@ -749,7 +771,7 @@
   // The product a family's Component Member names, or null until the lineup and
   // the config have both answered, or when the droid holds none.
   const chosenPart = (family) => {
-    const member = MEMBER_FIELDS[family]?.saved(config);
+    const member = memberOf(family)?.saved(config);
     if (!member) return null;
     return partsOf(family).find((part) => part.id === member) || null;
   };
@@ -772,7 +794,7 @@
   // never answered from the lineup: an image carrying a single sound module
   // would otherwise name a module the builder never chose. null for none, and
   // until the lineup and the config have both answered.
-  const productOf = (family) => (MEMBER_FIELDS[family] ? chosenPart(family) : fittedPart(family));
+  const productOf = (family) => (memberOf(family) ? chosenPart(family) : fittedPart(family));
 
   // One lineup entry by its id, or null before the lineup has answered.
   const partOf = (id) => (lineup?.parts || []).find((part) => part.id === id) || null;
@@ -792,24 +814,6 @@
     return plate;
   };
 
-  // Whether the fitted Foot Drive reports readings back: its family's
-  // capability word, DRIVE_CAP_REPORTS_FEEDBACK (include/drive_capabilities.h,
-  // #446), mirrored because a page cannot include a header. The family has no
-  // Component Member, so the lineup's supported, included row is the one on
-  // the droid (fittedPart()). null until the lineup has answered; false for
-  // none, or for a lineup that cannot say. data/drive.js reads the same bit
-  // for its wheel controller card (fittedFootDriveReportsFeedback()), from a
-  // lineup read of its own, because Foot Drive does not load this file.
-  const DRIVE_CAP_REPORTS_FEEDBACK = 0x01;
-  const footDriveReportsFeedback = () => {
-    // Asked here, not left to fittedPart(): its null is "not known yet" and
-    // "none" alike, and this answer keeps the two apart.
-    if (!lineup) return null;
-    const fitted = fittedPart("foot_drive");
-    if (!fitted) return false;
-    return (Number(fitted.capabilities) & DRIVE_CAP_REPORTS_FEEDBACK) !== 0;
-  };
-
   // artIdFor and artPartFor are exported for Wiring, whose diagram pictures and
   // names the board the same way a card here does (#411), so there is one
   // board-to-picture lookup.
@@ -827,7 +831,6 @@
     productOf,
     partOf,
     isRadioNotFitted,
-    footDriveReportsFeedback,
     shownCard,
   };
 })();

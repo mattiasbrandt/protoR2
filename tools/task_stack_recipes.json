@@ -43,6 +43,16 @@
         "esp32p4"
       ],
       "reason": "src/main.cpp paLogInit() installs paLogIdfVprintf with esp_log_set_vprintf(), which stores it in esp_log_vprint_func (ESP-IDF components/log/src/os/log_write.c). Every ESP-IDF log line is printed through that pointer: esp_log_va() calls it (log.c, CONFIG_LOG_VERSION=1 on both chips) and so does esp_log(), into which the compiler inlines the same call; esp_log_writev() and esp_log_write() reach it through esp_log_va(). The hook formats into a PA_LOG_SERIAL_LINE_MAX buffer on the calling task's stack and runs paLogLine(), 2544 B on artoo-esp32 (#428), so a task that reaches any ESP-IDF log call carries it. At #430 both images call through the pointer from esp_log_va and esp_log only; esp_log_set_vprintf stores it and makes no call. On both chips since #430 (2026-09-26): on artoo-esp32 newlib nano printf pays for it and every chain still fits its stack; on the ESP32-P4, which keeps full newlib, the stacks were raised by the allocation rule to cover it (operator decision 2026-09-26)."
+    },
+    {
+      "pointer": "_latchHook",
+      "callees": [
+        "footKillLineForceLow"
+      ],
+      "chips": [
+        "esp32p4"
+      ],
+      "reason": "src/drivers/foot_kill_line.cpp footKillLineBegin() installs footKillLineForceLow with failsafeSetLatchHook() when the Flipsky Mini V6 MK5 is the bound Foot Drive (#542), and failsafeTrigger() (src/failsafe_gate.cpp) calls through _latchHook for the ESTOP and WATCHDOG_RESET layers, so every task that can latch an estop walks the hook. It is one register store, writeLine() to GPIO.out1_w1tc, on a pin validated once at claim with gpio_set_level(); gpio_set_level() itself is kept off this path because its pin check carries an ESP_LOGE branch that would put the log and printf chain on every task that can latch an estop (ReactionTask walked 3728 B against its 4096 B stack with it). esp32p4 only: artoo-esp32 links no kill line, nothing sets the pointer there and the callee does not exist in that image."
     }
   ],
   "infeasible_calls": [
@@ -78,6 +88,13 @@
             "driveTask"
           ],
           "frames": [],
+          "tables": [
+            {
+              "caller": "driveTask",
+              "table": "kHoverboardDriveBackend"
+            }
+          ],
+          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links one, the hoverboard.",
           "chain_bytes": 3888,
           "stack_bytes": 5632,
           "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1072 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
@@ -90,9 +107,39 @@
             "driveTask"
           ],
           "frames": [],
-          "chain_bytes": 4912,
-          "stack_bytes": 6144,
-          "note": "Deepest route: driveTask -> driveBackendBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1072 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B.",
+          "tables": [
+            {
+              "caller": "driveTask",
+              "table": "kHoverboardDriveBackend"
+            },
+            {
+              "caller": "driveTask",
+              "table": "kFlipskyVescPwmDriveBackend"
+            },
+            {
+              "caller": "driveTask",
+              "table": "kFlipskyVescUartDriveBackend"
+            }
+          ],
+          "calls": [
+            {
+              "caller": "(anonymous namespace)::writeFrame",
+              "callees": [
+                "uartPortWrite"
+              ]
+            },
+            {
+              "caller": "vescUartLinkTick",
+              "callees": [
+                "uartPortRead",
+                "uartPortWrite"
+              ]
+            }
+          ],
+          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links three, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544). Below the UART row's send, the VESC UART link (src/drivers/vesc_uart_link.cpp) writes and reads through the VescUartPort function pointers the backend fills with uartPortWrite and uartPortRead (src/drivers/drive_backend_flipsky_vesc_uart.cpp), so those are stitched as callees of writeFrame() and vescUartLinkTick(), the link's callers through the port (#544).",
+          "chain_bytes": 4928,
+          "stack_bytes": 6656,
+          "note": "Deepest route: driveTask -> hoverboardBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The hoverboard's begin, reached through the bound DriveBackend row since #543, is the deepest; both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543).",
           "created": "always"
         }
       }
@@ -227,9 +274,9 @@
             "audioTask"
           ],
           "frames": [],
-          "chain_bytes": 6960,
+          "chain_bytes": 6944,
           "stack_bytes": 8704,
-          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames audioTask 1296 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, uw_init_context_1 432 B.",
+          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames _Unwind_RaiseException 1296 B, audioTask 1280 B, _svfprintf_r 1152 B, uw_init_context_1 432 B. The NVS open under the catalog observation, and the C++ unwinder its allocation can reach, put it there.",
           "created": "only when bootCfg.system.enable_audio: audio output is enabled at boot (ADR 0027)"
         }
       }
@@ -296,7 +343,7 @@
             "domeLinkTask"
           ],
           "frames": [],
-          "chain_bytes": 7632,
+          "chain_bytes": 7648,
           "stack_bytes": 9728,
           "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> void std::vector<Cookie, std::allocator<Cookie> >::_M_realloc_append<Cookie const&>() -> __cxa_rethrow -> _Unwind_Resume_or_Rethrow -> ... (26 more); widest frames _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, _Unwind_Resume_or_Rethrow 912 B, fetchDomeLayoutOverWifi() 624 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502).",
           "created": "always"
@@ -503,7 +550,7 @@
           "stitch_reason": "As on artoo-esp32: the command callback is reached through `cli->onCommand`, and a status, api, direct-action or audio-config op through a pointer read from g_statusExecutors, one of the six g_*DirectActionExecutors tables or g_audioConfigExecutors; the Setting ops are direct calls (#431).",
           "chain_bytes": 10912,
           "stack_bytes": 13824,
-          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1904 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1088 B.",
+          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1904 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1088 B. A volume write saved to NVS from the Console's command dispatch is the deepest op. It grew 10864 -> 10912 B when ConfigSnapshot grew 936 -> 940 B (#544, the Foot Drive protocol and ESC 2's CAN id): frames on this route that hold a snapshot each rounded up one 16-byte RISC-V stack step (consoleExecuteSoundVolumeConfig() 1072 -> 1088 B).",
           "created": "always"
         }
       }
@@ -524,6 +571,15 @@
             "reactionTask"
           ],
           "frames": [],
+          "calls": [
+            {
+              "caller": "reactionTask",
+              "callees": [
+                "hoverboardCurrentReport"
+              ]
+            }
+          ],
+          "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer. Only that one member of each linked row is stitched as a callee, not the whole row: a 'tables' stitch would make begin, send and pollFeedback callees of this task too, which it never calls. This image links one row, the hoverboard's.",
           "chain_bytes": 3344,
           "stack_bytes": 4608,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
@@ -535,6 +591,17 @@
             "reactionTask"
           ],
           "frames": [],
+          "calls": [
+            {
+              "caller": "reactionTask",
+              "callees": [
+                "hoverboardCurrentReport",
+                "flipskyVescPwmCurrentReport",
+                "flipskyVescUartCurrentReport"
+              ]
+            }
+          ],
+          "stitch_reason": "As on artoo-esp32: only currentReport of each linked DriveBackend row is stitched as a callee of this task (#543), never the whole row. This image links three rows, the hoverboard's and the Flipsky Mini V6 MK5's over R/C PWM and over VESC UART (#544); artoo-esp32 links neither Flipsky Mini V6 MK5 row, so its arm names only the hoverboard's.",
           "chain_bytes": 3024,
           "stack_bytes": 4096,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B.",
@@ -592,9 +659,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4816,
+          "chain_bytes": 4832,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1472 B, eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1488 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B.",
           "created": "always"
         },
         "esp32p4": {
@@ -603,9 +670,18 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 7136,
+          "calls": [
+            {
+              "caller": "buildStatusJson",
+              "callees": [
+                "flipskyVescUartLinkWord"
+              ]
+            }
+          ],
+          "stitch_reason": "The status document asks the Foot Drive backend bound at boot for its link word, through linkWord in its DriveBackend row (include/drive_backend.h, #555), a call through a pointer. Only the VESC UART row sets it (the hoverboard's and the R/C PWM row's are null), so it is the one callee stitched, under buildStatusJson(), into which captureStatusJsonInputs() is inlined. artoo-esp32 links no row that sets it.",
+          "chain_bytes": 7152,
           "stack_bytes": 9216,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() const -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1552 B, _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1568 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
           "created": "always"
         }
       }

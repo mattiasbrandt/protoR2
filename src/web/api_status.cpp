@@ -13,6 +13,7 @@
 #include "api_json_response.h"  // webSendJsonError
 #include "board_outputs.h"  // boardComponentLabel, runningBoardName
 #include "config.h"
+#include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "log_buffer.h"
 #include "logging.h"
 #include "web_request.h"
@@ -41,7 +42,12 @@ static const char* printedLabel(const char* component) {
 static void buildSerialJson(char* buffer, size_t bufferSize) {
     DomeSerialLinkSnapshot snap = {};
     captureDomeSerialLinkSnapshot(&snap);
-    formatSerialJson(buffer, bufferSize, printedLabel("enable_drive"), printedLabel("enable_audio"),
+    // The drive lane is named after the Foot Drive bound at boot, not the
+    // hoverboard it once always was (#546). Read once, no lock: the binding is
+    // written in setup() before any task exists (include/drive_foot_member.h).
+    const ComponentPartEntry* footDrive = driveActiveFootDriveMember().part;
+    formatSerialJson(buffer, bufferSize, printedLabel("enable_drive"),
+                     footDrive != nullptr ? footDrive->name : "", printedLabel("enable_audio"),
                      printedLabel("enable_protor2link"), snap.active, snap.heartbeatRx,
                      snap.heartbeatTx);
 }
@@ -88,9 +94,13 @@ void handleStatusGet(WebRequest& req) {
 }
 
 // GET /api/serial - per-port status for the setup page's serial panel. The
-// payload is a fixed set of literal port descriptions with three values
-// substituted, so it is bounded by the format string rather than by device
-// state; 768 bytes covers it with headroom and fits a stack frame.
+// payload is a fixed set of literal port descriptions with the board's three
+// labels, the bound Foot Drive's registry name, the dome link flag and two
+// counters substituted, so it is bounded by the format string and the longest
+// registry name rather than by device state. The worst case - firebeetle2's
+// labels, "Hoverboard, hacked firmware" (27 chars, the longest part name) and
+// both counters at ULONG_MAX - is 590 bytes plus the terminator (#546), so
+// 768 bytes keeps headroom and fits a stack frame.
 void handleSerialGet(WebRequest& req) {
     char body[768];
     buildSerialJson(body, sizeof(body));

@@ -38,6 +38,7 @@
 #include "board_output_enabled.h"  // BOARD_OUTPUTS indices, which configCacheOutputIsWired() takes
 #include "web_param_source.h"
 #include "web_request_scratch.h"
+#include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "drive_speed_preset.h"
 #include "audio_task.h"
 #include "commanded_modes.h"
@@ -344,6 +345,15 @@ void addActiveMemberFields(JsonDocument& doc) {
     if (bodyServo != nullptr) {
         components["bodyServo"]["activeMember"] = bodyServo->id;
     }
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The Foot Drive DriveTask runs since the boot (#543), beside the saved
+    // components.footDrive.member. Only an image with a Foot Drive member
+    // setting has one to report.
+    const ComponentPartEntry* footDrive = driveActiveFootDriveMember().part;
+    if (footDrive != nullptr) {
+        components["footDrive"]["activeMember"] = footDrive->id;
+    }
+#endif
 }
 
 // -----------------------------------------------------------------------------

@@ -26,13 +26,14 @@ void tearDown() {
 
 // A Component Member setting exists ONLY where identity reports more than one
 // selectable member (GLOSSARY.md "Component Member"). This is the invariant the
-// manifest's member_key column has to answer to -- a family that declares a key
+// manifest's member_key column has to answer to -- a family that reports a key
 // without a second member would put a chooser in front of a builder with
-// nothing to choose.
+// nothing to choose. The count is this image's, so the key reported is
+// componentCategoryMemberKey()'s, not the column's (#543).
 void test_a_declared_member_key_means_more_than_one_selectable_member() {
     for (size_t i = 0; i < COMPONENT_CATEGORY_TABLE_SIZE; ++i) {
         const ComponentCategoryEntry& cat = COMPONENT_CATEGORIES[i];
-        if (cat.memberKey != nullptr) {
+        if (componentCategoryMemberKey(cat) != nullptr) {
             TEST_ASSERT_TRUE_MESSAGE(componentCategorySelectableCount(cat.id) > 1, cat.token);
         }
     }
@@ -46,12 +47,15 @@ void test_sound_is_the_family_with_a_member_setting() {
     TEST_ASSERT_EQUAL_UINT8(3, componentCategorySelectableCount(COMPONENT_CATEGORY_SOUND));
 }
 
-// Foot Drive is the contrast case ADR 0042's own table names: one part this
-// image can drive, so no member and no picker.
+// Foot Drive is the contrast case ADR 0042's own table names: on this image
+// (the native build is artoo-esp32) one part can be driven, so no member and no
+// picker. The family declares "ftd_member" for firebeetle2, where the Flipsky
+// VESC is built beside the hoverboard (#543), and this image reports none.
 void test_foot_drive_has_one_selectable_member_and_no_member_setting() {
     const ComponentCategoryEntry* drive = componentCategory(COMPONENT_CATEGORY_FOOT_DRIVE);
     TEST_ASSERT_NOT_NULL(drive);
-    TEST_ASSERT_NULL(drive->memberKey);
+    TEST_ASSERT_EQUAL_STRING("ftd_member", drive->memberKey);
+    TEST_ASSERT_NULL(componentCategoryMemberKey(*drive));
     TEST_ASSERT_EQUAL_UINT8(1, componentCategorySelectableCount(COMPONENT_CATEGORY_FOOT_DRIVE));
 }
 
@@ -69,8 +73,8 @@ void test_every_roadmap_row_is_present_and_carries_no_driver() {
     }
     // Nine at #303; eight since the ELRS receiver became selectable (#369);
     // seven since the PCA9685 was built (#444); eight since ELRS went back to
-    // roadmap (#477).
-    TEST_ASSERT_EQUAL_size_t(8, roadmap);
+    // roadmap (#477); seven since the Flipsky Mini V6 MK5 was built (#543).
+    TEST_ASSERT_EQUAL_size_t(7, roadmap);
 }
 
 // DFPlayer Mini is the named case: AUDIO_DFPLAYER used to be an #error, and is
@@ -103,7 +107,7 @@ void test_sound_rows_declare_the_capability_words_their_drivers_return() {
 void test_foot_drive_rows_declare_whether_they_report_feedback() {
     TEST_ASSERT_EQUAL_HEX8(DRIVE_CAP_REPORTS_FEEDBACK, componentPartCapabilities("hoverboard"));
     TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("sabertooth_2x25"));
-    TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("flipsky_mini_v6_vesc"));
+    TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("flipsky_vesc"));
     // The table the lineup serialises carries the same word the constexpr
     // lookup folds, since GET /api/identity/components reads the table.
     const ComponentPartEntry* hoverboard = componentPartById("hoverboard");

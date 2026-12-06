@@ -32,6 +32,7 @@ constexpr const char* kCapabilities =
     "\"learned_sequence_max_bytes\":12288,\"board_capabilities\":{"
     "\"PA_CAP_NATIVE_WIFI\":true,\"PA_CAP_HOSTED_WIFI\":false,"
     "\"PA_CAP_DRIVE_BACKEND_HOVERBOARD\":true,"
+    "\"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC\":false,"
     "\"PA_CAP_DEDICATED_AUDIO_UART\":false}";
 
 constexpr const char* kBuildFlags =
@@ -184,7 +185,8 @@ void test_identity_manifest_fits_fixed_budget_and_overflow_fails() {
 // (#426) spent 26 of those, leaving 24 on firebeetle2 (25 on the artoo-esp32,
 // whose cap is one digit). protoR2link's baud and protocol (#369) cost 35,
 // so the bound went to 576 B, leaving 53, and the per-file byte cap (#439)
-// cost 35 more, leaving 18. Assert the worst case directly: the
+// cost 35 more, leaving 18. The Flipsky Mini V6 MK5 drive gate (#543) cost 42, so the
+// bound went to 640 B, leaving 40. Assert the worst case directly: the
 // next manifest row must not be able to overflow at 32 characters while a
 // short name still fits.
 void test_identity_manifest_fits_with_longest_droid_name() {
@@ -199,8 +201,8 @@ void test_identity_manifest_fits_with_longest_droid_name() {
     // manifest row is the real one. This build reports three manifest values
     // true (NATIVE_WIFI, DRIVE_BACKEND_HOVERBOARD, ADMISSION_TRACE), each a byte
     // shorter than false, so it is 3 B under that comment's all-false worst
-    // case of 556 B for the artoo-esp32.
-    TEST_ASSERT_EQUAL_UINT(553, strlen(body));
+    // case of 598 B for the artoo-esp32.
+    TEST_ASSERT_EQUAL_UINT(595, strlen(body));
     TEST_ASSERT_NOT_NULL(strstr(body, "\"PA_CAP_DEDICATED_AUDIO_UART\":false"));
     // The last Board Lane row is the first thing an overflow would eat, and a
     // truncated payload must not reach the browser as a shorter valid one.

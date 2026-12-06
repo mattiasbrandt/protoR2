@@ -689,3 +689,68 @@ http POST /api/config rcInputMode=dual_sbus
 send system.action.reboot
 pause Wait for the board to come back, re-attach. On RC the eight Reaction sources are offered. Press Enter.
 send rc.config.mode
+
+# =============================================================================
+# #531 Flipsky Mini V6 MK5 Foot Drive (#546 Closing Ticket, 2026-12-06)
+#
+# firebeetle2 alone: no ESC answers, so nothing here can reach Driving, a
+# refusal, a kill-switch reading or app-config reads. Those, the GPIO52 kill
+# line level (written, never read back: a meter would be needed) and the
+# pulses on GPIO20/21 are #546's "not proven" list, never rows.
+# =============================================================================
+
+# #541 #544 #547 - the MK5 Settings refuse what is out of range and keep what
+# was saved. A refusal writes nothing; the second GET must equal the first.
+@row 547 the-mk5-settings-refuse-out-of-range-on-the-p4
+http GET /api/config > mk5-config-before-refusals.json
+http POST /api/config footDrivePolePairs=0
+http POST /api/config footDrivePolePairs=65
+http POST /api/config footDriveEsc2CanId=256
+http POST /api/config footDriveProtocol=can
+http POST /api/config footDriveMember=no_such_drive
+http GET /api/config > mk5-config-after-refusals.json
+
+# #543 #541 - the Foot Drive member, the R/C PWM connection and the Foot Mixer
+# settings cross a real reboot, and the member bound at boot is the one saved
+# (components.footDrive.activeMember, identity member_key, the status frame's
+# footDrive block). Never run on hardware before: #543's own criterion said
+# it needs a board.
+@row 543 the-mk5-member-survives-a-reboot-on-the-p4
+send system.api.get-components
+http POST /api/config footDriveMember=flipsky_vesc footDriveProtocol=rc_pwm footReverseLeft=true footSwap=true
+http GET /api/config > mk5-member-saved-config.json
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+send system.api.get-components
+http GET /api/config > mk5-member-after-reboot-config.json
+http GET /api/identity/components > mk5-member-after-reboot-identity.json
+http GET /api/status > mk5-member-after-reboot-status.json
+send system.status.health
+send system.status.logs
+
+# #544 #545 - VESC UART bound with nothing on UART1: the link keeps asking
+# (one log line per state change, no flood), ESC 1 is held at zero, Health
+# and the status frame say not yet reporting rather than Hoverboard or a
+# refusal. ESC 2's id left at 255 (find), pole pairs at 15.
+@row 544 vesc-uart-with-nothing-on-uart1-on-the-p4
+http POST /api/config footDriveProtocol=vesc_uart footDriveEsc2CanId=255 footDrivePolePairs=15
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 15
+send system.status.logs
+http GET /api/config > mk5-uart-after-reboot-config.json
+http GET /api/status > mk5-uart-after-reboot-status.json
+http GET /api/serial > mk5-uart-serial.json
+send system.status.health
+
+# #543 - the choice goes back: hoverboard is bound again after a reboot, and
+# the MK5 rows leave Configuration (the Playwright script
+# configuration/foot-drive-settings-follow-the-member.js reads the page in
+# whichever state this sheet left).
+@row 543 the-hoverboard-comes-back-after-a-reboot-on-the-p4
+http POST /api/config footDriveMember=hoverboard footReverseLeft=false footSwap=false
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+send system.api.get-components
+http GET /api/config > mk5-back-to-hoverboard-config.json
+http GET /api/status > mk5-back-to-hoverboard-status.json

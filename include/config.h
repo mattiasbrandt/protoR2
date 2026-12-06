@@ -68,15 +68,26 @@
 // that -- audio RX sharing the dome controller through domeUartAcquire(), and
 // audio TX being a software bit-bang because there is no spare TX -- is gated
 // on this capability rather than repeated per call site (#254).
+//
+// PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC declares that the board's drive lane can be
+// wired to two Flipsky Mini V6 MK5 foot ESCs instead of a hoverboard (#531, #537): on
+// firebeetle2 the lane's GPIO 20/21 carry one R/C pulse per foot on LEDC
+// channels 6 and 7, which no other output claims, or UART1 to the first ESC
+// over VESC UART (#544, the Foot Drive protocol Setting). The hoverboard stays the
+// default Foot Drive member; which one runs is the Foot Drive Component Member,
+// chosen at reboot (ADR 0027, ADR 0042). artoo-esp32 is not a target
+// (operator, 2026-12-05, #531), so it links no Flipsky Mini V6 MK5 code at all.
 #if PA_BOARD == PA_BOARD_ARTOO_ESP32
   #define PA_CAP_NATIVE_WIFI 1
   #define PA_CAP_HOSTED_WIFI 0
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
+  #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller
 #elif PA_BOARD == PA_BOARD_FIREBEETLE2
   #define PA_CAP_NATIVE_WIFI 0
   #define PA_CAP_HOSTED_WIFI 1  // Declared here before its consumers (#188, #189) to gate the capability early
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
+  #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 1
   #define PA_CAP_DEDICATED_AUDIO_UART 1  // 5 HP UARTs: audio gets UART_PORT_AUDIO to itself
 #else
   #error "PA_BOARD value not recognized in capability selection"
@@ -308,6 +319,15 @@ constexpr uint8_t PIN_DOME_ESC = 48;    // ESC PWM, LDO caution (VDD_IO_5)
 constexpr uint8_t PIN_I2C_SCL = 8;   // I2C clock, board default
 constexpr uint8_t PIN_I2C_SDA = 7;   // I2C data, board default
 
+// Foot Kill Line (#533, #542): one shared wire to both Flipsky Mini V6 MK5
+// foot ESCs, LOW until the drive path is up, while the Latching Estop is
+// latched and while contact is lost (include/foot_kill_line.h). Driven only when that member is the
+// bound Foot Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// touch it. GPIO52 was the board's one free GPIO and docs/pin_map.md's
+// battery-sense fallback reservation: the two now conflict. LDO caution
+// (VDD_IO_6), like GPIO 49-51.
+constexpr uint8_t PIN_FOOT_KILL = 52;  // ADC2_CHANNEL3, A7, LDO caution (VDD_IO_6)
+
 // FireBeetle 2 pin coherence guards — constexpr-driven inventory-driven checks.
 //
 // These checks verify two invariants from include/firebeetle_required_pins.inc:
@@ -355,6 +375,18 @@ constexpr int firebeetlePinUseCount(uint8_t pin) {
         " peripheral");
 #include "firebeetle_required_pins.inc"
 #undef PA_FIREBEETLE_REQUIRED_PIN
+
+// The Foot Kill Line is not an inventory row: every row there must also be
+// assigned on artoo-esp32 (test_board_config), and artoo-esp32 has no kill
+// line. It gets the same two guards here instead, so a future claim on GPIO52
+// added as an inventory row (the battery-sense fallback, say) is a build error
+// rather than two owners. A pin declared outside the inventory, as this one
+// is, is not counted: such a pin has to assert against PIN_FOOT_KILL itself.
+static_assert(firebeetlePinIsRouted(PIN_FOOT_KILL),
+    "firebeetle2: PIN_FOOT_KILL is assigned to a GPIO the DFR1237 does not route"
+    " to the IO headers");
+static_assert(firebeetlePinUseCount(PIN_FOOT_KILL) == 0,
+    "firebeetle2: PIN_FOOT_KILL shares its GPIO with a production peripheral");
 
 
 #else

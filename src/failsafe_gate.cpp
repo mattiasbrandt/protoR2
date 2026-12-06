@@ -43,6 +43,12 @@ static const char* TAG = "FailsafeGate";
 // Internal state
 static portMUX_TYPE* _mux = nullptr;
 static uint8_t _activeMask = 0;  // one bit per FailsafeLayer (bits 0-4)
+// failsafeSetLatchHook(): written once before any task exists, read lock-free.
+static FailsafeLatchHook _latchHook = nullptr;
+
+void failsafeSetLatchHook(FailsafeLatchHook hook) {
+    _latchHook = hook;
+}
 
 // Map FailsafeLayer enum to FailsafeSource for diagnostics.
 static FailsafeSource layerToSource(FailsafeLayer layer) {
@@ -106,6 +112,23 @@ void failsafeTrigger(FailsafeLayer layer) {
     wasActive = (_activeMask & layerBit) != 0;
     _activeMask |= layerBit;
     updateMirrorsLocked();
+
+    // The latch hook runs here, inside the section that set robotState.estop,
+    // and on a re-trigger too: a writer that reads the estop under this lock
+    // then either ran before (and the hook overwrites it) or runs after (and
+    // sees the latch). Every trigger, because it is a register write and a
+    // repeat costs nothing.
+    //
+    // It also runs for lost radio contact (SBUS_HW, SBUS_WATCHDOG), so a radio
+    // dropout reaches the feet even while DriveTask is stalled (operator,
+    // 2026-12-06). The hook only ever drops; DriveTask raises the line again
+    // once contact returns. Not for WEB_TIMEOUT: DriveTask raises that layer
+    // itself, so it is already running when it does.
+    if (_latchHook != nullptr &&
+        (layer == FailsafeLayer::ESTOP || layer == FailsafeLayer::WATCHDOG_RESET ||
+         layer == FailsafeLayer::SBUS_HW || layer == FailsafeLayer::SBUS_WATCHDOG)) {
+        _latchHook();
+    }
 
     // Record failsafe event only on first trigger (state change).
     if (!wasActive) {

@@ -4,7 +4,8 @@
 // DriveTask  --  feeds the Foot Drive backend one frame every tick at 50 Hz.
 // Owns the drive lane this Board Variant declares (UART_PORT_DRIVE on
 // PIN_DRIVE_TX / PIN_DRIVE_RX); what is spoken over it is the backend's, not
-// this task's -- include/drive_backend.h.
+// this task's -- include/drive_backend.h. Which backend that is was bound in
+// setup() from the Foot Drive Component Member (include/drive_foot_member.h).
 // Runs on Core 1 (real-time).
 //
 // Safety layers implemented here:
@@ -24,7 +25,9 @@
 #include "drive_arbiter.h"
 #include "drive.h"
 #include "drive_backend.h"
+#include "drive_foot_member.h"
 #include "failsafe_gate.h"
+#include "foot_kill_line.h"
 #include "logging.h"
 #include "robot_state.h"
 
@@ -66,10 +69,21 @@ void driveTask(void* pvParameters) {
         }
     }
 
-    driveBackendBegin(driveSerial);
-    PA_LOG_INFO(TAG, "started \u2014 %s (%s) on UART%u, %lu baud, GPIO TX=%d RX=%d",
-                kDriveBackend.id, kDriveBackend.protocol, (unsigned)UART_PORT_DRIVE,
-                (unsigned long)kDriveBackend.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    // Bound once in setup(), before this task existed, and never moved since:
+    // read once here, so the loop below calls one fixed row every tick.
+    const DriveBackend& backend = *driveActiveFootDriveMember().backend;
+    const DriveBackendProfile& profile = *backend.profile;
+    backend.begin(driveSerial);
+    // A baud of 0 is a backend that speaks no serial (an R/C pulse per foot):
+    // its begin() left the UART closed, so naming one here would be false.
+    if (profile.baud != 0) {
+        PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d RX=%d",
+                    profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
+                    (unsigned long)profile.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    } else {
+        PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, no UART, GPIO %d and %d",
+                    profile.id, profile.protocol, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    }
 
     const TickType_t period = pdMS_TO_TICKS(DRIVE_FRAME_PERIOD_MS);  // 20 ms at 50 Hz
     TickType_t lastWakeTime = xTaskGetTickCount();  // Initialize for vTaskDelayUntil
@@ -77,6 +91,11 @@ void driveTask(void* pvParameters) {
 
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // The Foot Kill Line's "drive path up": false until this loop has sent its
+    // first frame, so the line stays low through the first tick.
+    bool killLineFrameSent = false;
+#endif
     while (true) {
         // Feed TWDT  --  if this line is not reached within WATCHDOG_TIMEOUT_S, chip resets
         esp_task_wdt_reset();
@@ -114,6 +133,23 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
+        // tick's resolved failsafe) and on the Latching Estop (ESTOP or
+        // WATCHDOG_RESET), written in the section that reads the estop. The latch
+        // hook drops the line from failsafeTrigger() under this same lock, so
+        // this write either lands before the latch (and the hook overwrites
+        // it) or sees it: it can never write high over a latch. The hook also
+        // drops it on a radio loss (SBUS_HW, SBUS_WATCHDOG). driveOut.failsafeActive
+        // was read before this section, so the radio-loss mirrors the gate sets
+        // under this lock are read here too: a loss landing in between is seen
+        // and the line is never written high over it. Only this loop ever writes the line high,
+        // and only after a frame has gone out; the drive-disabled idle path
+        // above never reaches here, so with drive disabled the line stays low.
+        footKillLineDrive(killLineFrameSent, robotState.estop,
+                          driveOut.failsafeActive || robotState.sbusSignalLost ||
+                              robotState.sbusHwFailsafe);
+#endif
         taskEXIT_CRITICAL(&robotStateMux);
 
         int16_t speed = driveOut.speed;
@@ -156,19 +192,24 @@ void driveTask(void* pvParameters) {
         // since power-up, and otherwise holds its last command for as long as
         // it is starved. Even a zero-speed frame goes out every cycle
         // (DriveArbiter has already zeroed speed/steer when failsafe is active).
-        driveBackendSend(driveSerial, speed, steer);
+        backend.send(driveSerial, speed, steer);
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        killLineFrameSent = true;
+#endif
 
         // Read drive backend feedback  --  non-blocking, drains available bytes.
         // Feedback is not universal, so this asks the profile rather than the
-        // controller: a backend that cannot report is compiled out of the
-        // block entirely instead of polling a wire nothing answers on.
+        // controller: a backend that cannot report skips the block every tick
+        // instead of polling a wire nothing answers on.
         // If no valid reading arrives within kFeedbackStaleMs, mark feedback
         // invalid so the UI does not display stale readings indefinitely.
         static constexpr uint32_t kFeedbackStaleMs = 5000;
 
-        if (kDriveBackend.reportsFeedback) {
-            DriveFeedback fb;
-            if (driveBackendPollFeedback(driveSerial, &fb)) {
+        if (profile.reportsFeedback) {
+            // Zeroed so a backend that fills only the fields it reports
+            // leaves the rest at "not reported" (killReported false).
+            DriveFeedback fb = {};
+            if (backend.pollFeedback(driveSerial, &fb)) {
                 taskENTER_CRITICAL(&robotStateMux);
                 robotState.driveFeedbackBatteryRaw   = fb.batteryRaw;
                 robotState.driveFeedbackBoardTempRaw = fb.boardTempRaw;
@@ -176,6 +217,9 @@ void driveTask(void* pvParameters) {
                 robotState.driveFeedbackSpeedL       = fb.speedL;
                 robotState.driveFeedbackCurrentL     = fb.currentL;
                 robotState.driveFeedbackCurrentR     = fb.currentR;
+                robotState.driveFeedbackKillReported = fb.killReported;
+                robotState.driveFeedbackKillL        = fb.killL;
+                robotState.driveFeedbackKillR        = fb.killR;
                 robotState.driveFeedbackValid        = true;
                 robotState.driveFeedbackAtMs         = millis();
                 taskEXIT_CRITICAL(&robotStateMux);

@@ -138,8 +138,7 @@ ROW_NAMES: dict[str, dict[str, str | None]] = {
         "Dome RX (UART2)": "PIN_DOME_RX",
         "I2C SDA": "PIN_I2C_SDA",
         "I2C SCL": "PIN_I2C_SCL",
-        # GPIO 52 in the LDO table: held free on purpose.
-        "deliberately unassigned \u2014 the board's sole free GPIO": None,
+        "Foot Drive kill line": "PIN_FOOT_KILL",
     },
 }
 

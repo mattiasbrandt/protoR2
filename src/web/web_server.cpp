@@ -22,6 +22,7 @@
 #include "../../include/api_profiler.h"
 #include "../../include/api_config.h"
 #include "../../include/drive_speed_preset.h"
+#include "../../include/drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "../../include/api_seq.h"
 #include "../../include/api_status.h"
 #include "../../include/api_system.h"
@@ -235,6 +236,9 @@ static void captureStatusJsonInputs(StatusJsonInputs* in) {
     in->fbSpeedL = robotState.driveFeedbackSpeedL;
     in->fbCurrentL = robotState.driveFeedbackCurrentL;
     in->fbCurrentR = robotState.driveFeedbackCurrentR;
+    in->fbKillReported = robotState.driveFeedbackKillReported;
+    in->fbKillL = robotState.driveFeedbackKillL;
+    in->fbKillR = robotState.driveFeedbackKillR;
     in->fbValid = robotState.driveFeedbackValid;
     in->enableArm1 = cfg.system.enable_arm1;
     in->enableArm2 = cfg.system.enable_arm2;
@@ -294,6 +298,13 @@ static void captureStatusJsonInputs(StatusJsonInputs* in) {
     in->wifiRssi = connectivity.wifiRssi;
     in->littleFsReady = littleFsReady;
     in->sound = audioSoundStatusIdentity();
+    // The Foot Drive bound at boot (#545): written once in setup() before any
+    // task exists, so read without a lock (include/drive_foot_member.h).
+    const ActiveFootDriveMember& footDrive = driveActiveFootDriveMember();
+    in->footDriveName = footDrive.part != nullptr ? footDrive.part->name : nullptr;
+    in->footDriveProtocol = footDrive.backend->profile->protocol;
+    in->footDriveReportsFeedback = footDrive.backend->profile->reportsFeedback;
+    in->footDriveLink = footDrive.backend->linkWord != nullptr ? footDrive.backend->linkWord() : nullptr;
 #if PA_CAP_HOSTED_WIFI
     hostedLinkQueryStatus(&in->hostedLink);
 #endif

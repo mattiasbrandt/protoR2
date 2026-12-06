@@ -139,7 +139,7 @@ bool formatIdentityJson(char* buf, size_t bufSize, const char* droidName, bool m
 // no name to put in front of a builder.
 //
 // It gets its own route rather than a key in GET /api/identity: that payload is
-// bounded at IDENTITY_JSON_MAX_BYTES (576 B) with 18 B of headroom, and the
+// bounded at IDENTITY_JSON_MAX_BYTES (640 B) with 40 B of headroom, and the
 // lineup is roughly 3 KB. Written by offset through JsonSliceWriter for the
 // same reason GET /api/actions is, so no backend holds the body whole.
 // -----------------------------------------------------------------------------
@@ -174,8 +174,9 @@ void appendCategoryJson(JsonSliceWriter& writer, const ComponentCategoryEntry& c
     writer.append(number);
 
     writer.append(",\"member_key\":");
-    if (category.memberKey != nullptr) {
-        writer.appendJsonString(category.memberKey);
+    const char* memberKey = componentCategoryMemberKey(category);
+    if (memberKey != nullptr) {
+        writer.appendJsonString(memberKey);
     } else {
         writer.append("null");
     }

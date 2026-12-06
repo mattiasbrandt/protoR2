@@ -113,11 +113,15 @@ PREAMBLE = f"""\
 //   id          the stable token the JSON payload reports it under
 //   name        the operator-visible category name
 //   member_key  the NVS key holding this family's Component Member, or nullptr
-//               where the family has no member setting. A member setting
-//               exists ONLY where identity reports more than one selectable
-//               member (GLOSSARY.md "Component Member"); the invariant is
-//               asserted in test/test_native/test_component_registry, not
-//               trusted to whoever edits this file.
+//               where the family has no member setting on any image. A member
+//               setting exists ONLY where identity reports more than one
+//               selectable member (GLOSSARY.md "Component Member"), and that
+//               count is per image: a family whose second member is behind a
+//               Board Capability Gate declares its key here, and
+//               componentCategoryMemberKey() reports it only on an image that
+//               carries both. The invariant is asserted in
+//               test/test_native/test_component_registry, not trusted to
+//               whoever edits this file.
 //
 // -----------------------------------------------------------------------------
 // PA_COMPONENT_PART(value, id, name, category, protocol, status,

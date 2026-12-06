@@ -403,6 +403,9 @@
     speedPresetNormal: { applies: "immediate", word: "normal preset", path: "drive.speedPresetNormal", clash: PRESET_CLASH },
     speedPresetTurbo: { applies: "immediate", word: "turbo preset", path: "drive.speedPresetTurbo", clash: PRESET_CLASH },
     webDriveTimeoutMs: { applies: "immediate", word: "web control timeout", unit: MS, path: "drive.webDriveTimeoutMs" },
+    footReverseLeft: { applies: "immediate", word: "reverse left foot", path: "drive.footReverseLeft" },
+    footReverseRight: { applies: "immediate", word: "reverse right foot", path: "drive.footReverseRight" },
+    footSwap: { applies: "immediate", word: "swap feet", path: "drive.footSwap" },
     stationary: { applies: "immediate", word: "stationary mode", path: "drive.stationary" },
     rcInputMode: {
       applies: "restart-required",
@@ -424,6 +427,15 @@
     enableAudio: { label: "Sound", applies: "at-reboot", word: "Sound", path: "components.audio.enabled" },
     soundMember: { applies: "at-reboot", word: "sound module", path: "components.audio.member", refused: NOT_LISTED },
     bodyServoMember: { applies: "at-reboot", word: "body servo controller", path: "components.bodyServo.member", refused: NOT_LISTED },
+    footDriveMember: { applies: "at-reboot", word: "foot drive", path: "components.footDrive.member", refused: NOT_LISTED },
+    footDriveProtocol: {
+      applies: "at-reboot",
+      word: "foot drive connection",
+      path: "components.footDrive.protocol",
+      values: { rc_pwm: "R/C PWM", vesc_uart: "VESC UART" },
+    },
+    footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
+    footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
     domeRotationNeutralUs: { applies: "immediate", word: "neutral pulse", unit: US, path: "domeRotation.neutralUs", clash: PULSE_CLASH },
@@ -682,6 +694,8 @@
   };
   const labelOf = (name) => entryFor(SETTING_WORDS, name, "label");
   const unsetOf = (name) => entryFor(SETTING_WORDS, name, "unset");
+  // A word-valued Setting's values, each with the word a builder reads.
+  const valuesOf = (name) => entryFor(SETTING_WORDS, name, "values");
 
   // An RC Channel as the builder reads it, "SBUS#1 CH 5", from the source and
   // channel GET /api/rc/map gives it. The RC page and the Dashboard both say a
@@ -865,6 +879,7 @@
     nameOutputsWith,
     labelOf,
     unsetOf,
+    valuesOf,
     isRcChannelSource,
     rcSourceLabel,
     rcChannelTitle,

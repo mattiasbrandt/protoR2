@@ -240,15 +240,19 @@ const char* wifiStatusApSsid(const char* activeApSsid);
 // params: buf            - output buffer (must not be null)
 //         bufSize        - size of buf in bytes
 //         driveLabel     - what this board prints at the drive connector
+//         driveName      - the Component Registry name of the Foot Drive bound
+//                          at boot (driveActiveFootDriveMember()), "" if none.
+//                          The JSON key stays "hoverboard" whatever is bound:
+//                          renaming it would change the API contract.
 //         soundLabel     - what this board prints at the sound connector
 //         domeLabel      - what this board prints at the dome-link connector
 //         domeLinkActive - true if dome heartbeat link is active
 //         domeHbRx       - dome heartbeat receive counter
 //         bodyHbTx       - body heartbeat transmit counter
 // thread-safe: yes (pure function, no globals)
-void formatSerialJson(char* buf, size_t bufSize, const char* driveLabel, const char* soundLabel,
-                      const char* domeLabel, bool domeLinkActive, unsigned long domeHbRx,
-                      unsigned long bodyHbTx);
+void formatSerialJson(char* buf, size_t bufSize, const char* driveLabel, const char* driveName,
+                      const char* soundLabel, const char* domeLabel, bool domeLinkActive,
+                      unsigned long domeHbRx, unsigned long bodyHbTx);
 
 // Write a JSON health/diagnostics object into a caller-supplied buffer.
 // Pure function - no globals, no Arduino, no FreeRTOS.
