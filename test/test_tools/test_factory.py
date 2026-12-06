@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -372,6 +374,32 @@ class ReviewStop(unittest.TestCase):
             with self.subTest(review=review):
                 decision, _ = self.run_hook([review])
                 self.assertEqual(decision["decision"], "block")
+
+    def test_each_firing_is_traced_for_the_guard(self):
+        # #552: the action hides the session; the trace shows the hook ran.
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "review-stop.log")
+            with mock.patch.dict(os.environ, {"FACTORY_REVIEW_TRACE": path}):
+                self.run_hook()
+                self.run_hook(active=True)
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertIn("stop_hook_active=False outcome=entered", lines[0])
+        self.assertIn("stop_hook_active=False outcome=block", lines[1])
+        self.assertIn("stop_hook_active=True outcome=entered", lines[2])
+        self.assertIn("stop_hook_active=True outcome=allow", lines[3])
+
+    def test_a_hung_lookup_still_leaves_the_entry_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "review-stop.log")
+            with mock.patch.dict(os.environ, {"FACTORY_REVIEW_TRACE": path}), \
+                    mock.patch.object(sys, "stdin", io.StringIO('{"stop_hook_active": false}')), \
+                    mock.patch.object(f, "comments_of", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    f.main(["--repo", "o/r", "review-stop", "--number", "548", "--since", self.SINCE])
+            with open(path, encoding="utf-8") as fh:
+                self.assertIn("outcome=entered", fh.read())
 
     def test_github_failure_is_reported_to_the_continuation(self):
         # Exercise the real gh() failure path, which raises SystemExit.

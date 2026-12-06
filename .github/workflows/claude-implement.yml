@@ -92,9 +92,13 @@ jobs:
           # Triage and failure filing dispatch this with the workflow token,
           # whose actor is github-actions[bot].
           allowed_bots: github-actions
-          # Only failure fixes ask for it: if the Claude app lacks it, the
-          # token exchange fails, and only those runs should pay for that.
-          additional_permissions: "${{ inputs.workflows && 'workflows: write' || '' }}"
+          # Naming any permission scopes the session token to the action's
+          # defaults plus these, so actions: read is listed for gh run view
+          # (#552). Only failure fixes ask for workflows: if the Claude app
+          # lacks it, the token exchange fails, and only those runs pay.
+          additional_permissions: |
+            actions: read
+            ${{ inputs.workflows && 'workflows: write' || '' }}
           prompt: |
             REPO: ${{ github.repository }}
             ISSUE: ${{ env.ISSUE }}
@@ -134,7 +138,7 @@ jobs:
                ran and their results), and `Closes #${{ env.ISSUE }}`, and
                ends with the line `//Claude Code implementer`.
           claude_args: |
-            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b agent/*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/*),Bash(make test-tools),Bash(make test-web),Bash(make lint-workflows),Bash(python3 -m unittest:*),Bash(node --test:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b agent/*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/*),Bash(make test-tools),Bash(make test-web),Bash(make lint-workflows),Bash(python3 -m unittest:*),Bash(node --test:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue comment:*),Bash(gh run view:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
             --strict-mcp-config
             --disallowedTools "mcp__playwright,Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*),Bash(pio:*),Bash(platformio:*)"
             --permission-mode default

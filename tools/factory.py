@@ -569,7 +569,10 @@ def cmd_review_stop(a) -> int:
     https://code.claude.com/docs/en/hooks#stop
     """
     event = json.load(sys.stdin)
+    # Before the GitHub lookup: a hook killed at its timeout still leaves a line.
+    review_stop_trace(event, "entered")
     if event.get("stop_hook_active"):
+        review_stop_trace(event, "allow")
         print("{}")
         return 0
     try:
@@ -582,6 +585,7 @@ def cmd_review_stop(a) -> int:
         print(f"review-stop: {e}", file=sys.stderr)
         missing = True
         problem = "Could not verify the review comment on GitHub; see the hook error."
+    review_stop_trace(event, "block" if missing else "allow")
     if missing:
         print(json.dumps({"decision": "block", "reason": (
             f"{problem} Finish the review and post it with gh pr comment {a.number} "
@@ -592,6 +596,23 @@ def cmd_review_stop(a) -> int:
     else:
         print("{}")
     return 0
+
+
+def review_stop_trace(event: dict, outcome: str) -> None:
+    """Record that the Stop hook fired, for the guard step to print (#552):
+    the action hides the session, so without this a silent finish cannot
+    say whether the hook ran."""
+    path = os.environ.get("FACTORY_REVIEW_TRACE")
+    if not path:
+        return
+    from datetime import datetime, timezone
+    line = (f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} review-stop "
+            f"stop_hook_active={bool(event.get('stop_hook_active'))} outcome={outcome}\n")
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError as e:
+        print(f"review-stop: cannot write trace {path}: {e}", file=sys.stderr)
 
 
 def cmd_file_failure(a) -> int:

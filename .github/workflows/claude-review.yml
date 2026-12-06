@@ -113,6 +113,8 @@ jobs:
         env:
           FACTORY_REVIEW_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           FACTORY_REVIEW_SINCE: ${{ steps.start.outputs.at }}
+          # The hook appends a line per firing; the guard prints it (#552).
+          FACTORY_REVIEW_TRACE: ${{ runner.temp }}/review-stop.log
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Rework (claude-rework.yml) asks for a fresh review as claude[bot],
@@ -187,6 +189,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           CONCLUSION: ${{ steps.claude.outputs.conclusion }}
         run: |
+          # The action hides the session: say whether the Stop hook fired
+          # before the guard can fail the step (#552).
+          echo "Stop hook trace:"
+          cat "$RUNNER_TEMP/review-stop.log" 2>/dev/null || echo "  none: no trace recorded"
           python3 "$RUNNER_TEMP/factory.py" guard \
             --number "$PR" \
             --since "$SINCE" \
