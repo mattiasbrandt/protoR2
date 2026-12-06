@@ -37,6 +37,7 @@
 #include "heap_reading_test_hooks.h"   // g_test_heap_internal_data, g_test_heap_buffer_largest
 #include "reset_reason.h"
 #include "status_json.h"
+#include "vesc_uart_link.h"  // vescUartLinkWord(): every footDrive.link word
 #include "web_admission.h"
 #include "web_event_stream.h"
 #include "web_response_deadline.h"
@@ -147,6 +148,26 @@ const char* longestFootDriveField(bool name) {
     return longest;
 }
 
+// The longest footDrive.link word the VESC UART link gives (#555), from every
+// state it can be in, so a new longer word widens the sweep by itself.
+const char* longestFootDriveLink() {
+    const VescUartLinkState states[] = {VescUartLinkState::Discovering, VescUartLinkState::Driving,
+                                        VescUartLinkState::RefusedNoId, VescUartLinkState::RefusedManyIds};
+    const char* longest = "";
+    static VescUartLink link;
+    for (VescUartLinkState state : states) {
+        for (int waiting = 0; waiting < 2; ++waiting) {
+            link.state = state;
+            link.waitingForBoth = waiting != 0;
+            const char* word = vescUartLinkWord(link);
+            if (strlen(word) > strlen(longest)) {
+                longest = word;
+            }
+        }
+    }
+    return longest;
+}
+
 StatusJsonInputs widestInputs() {
     StatusJsonInputs in = {};
     in.diag.estop = false;  // "false" is the longer word
@@ -228,6 +249,7 @@ StatusJsonInputs widestInputs() {
     in.footDriveName = longestFootDriveField(true);
     in.footDriveProtocol = longestFootDriveField(false);
     in.footDriveReportsFeedback = false;
+    in.footDriveLink = longestFootDriveLink();  // #555
     // A recorded run with the longest name its record holds and the widest
     // start time; "false" is the longer word (#451).
     in.seqRun.valid = true;
@@ -331,6 +353,30 @@ void test_the_worst_case_status_document_fits_its_buffer(void) {
     TEST_ASSERT_EQUAL_STRING(worst, bounded);
 }
 
+// The footDrive object carries the bound backend's link word where it keeps
+// one, and no "link" key where it does not (#555).
+void test_the_foot_drive_link_word_is_published_only_where_the_backend_keeps_one(void) {
+    static char out[STATUS_JSON_BUFFER_BYTES];
+    StatusJsonInputs in = widestInputs();
+    in.footDriveName = "Flipsky Mini V6 MK5";
+    in.footDriveProtocol = "vesc_uart";
+    in.footDriveReportsFeedback = true;
+    in.footDriveLink = "waiting_both";
+    TEST_ASSERT_TRUE(formatStatusJson(out, sizeof(out), in));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("waiting_both", doc["footDrive"]["link"].as<const char*>());
+    TEST_ASSERT_TRUE(doc["footDrive"]["reportsFeedback"].as<bool>());
+
+    in.footDriveLink = nullptr;
+    TEST_ASSERT_TRUE(formatStatusJson(out, sizeof(out), in));
+    doc.clear();
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_TRUE(doc["footDrive"].is<JsonObject>());
+    TEST_ASSERT_FALSE(doc["footDrive"]["link"].is<const char*>());
+    TEST_ASSERT_EQUAL_STRING("vesc_uart", doc["footDrive"]["protocol"].as<const char*>());
+}
+
 // Each heap key publishes one named reading (#381): heapFree, heapMin and
 // heapLargestBlock the Internal Data Heap, heapLargest8bit the Buffer Reading.
 // heapLargestBlock read a third mask here once, so the same key meant two
@@ -386,6 +432,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_the_worst_case_status_document_fits_its_buffer);
     RUN_TEST(test_the_heap_keys_publish_their_readings);
+    RUN_TEST(test_the_foot_drive_link_word_is_published_only_where_the_backend_keeps_one);
     RUN_TEST(test_modes_that_read_nothing_have_rc_channels_standby_without_sbus_words);
     return UNITY_END();
 }

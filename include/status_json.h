@@ -124,6 +124,10 @@ struct StatusJsonInputs {
     const char* footDriveName;
     const char* footDriveProtocol;
     bool footDriveReportsFeedback;
+    // The bound backend's link word (DriveBackend::linkWord(), #555), or
+    // nullptr for a backend that keeps none, which leaves "link" out of the
+    // footDrive object. A fixed lowercase word, nothing to escape.
+    const char* footDriveLink;
     SeqRunState seqRun;  // "seqRun": the Sequence run the droid last recorded, or null (#451)
 #if PA_CAP_HOSTED_WIFI
     HostedLinkStatusSnapshot hostedLink;
@@ -183,6 +187,11 @@ void captureStatusHeapReadings(StatusJsonInputs* in);
 // test_native/test_status_json, which carries that widest case, measured
 // 4,428 B on 2026-12-06 (it builds no hostedLink and its other inputs are
 // not every term above at once).
+//
+// #555 added the VESC UART link's word to the footDrive object,
+// `,"link":"refused_many_ids"` at its widest, 26 B. 4,507 + 26 = 4,533 B,
+// which the 4,544 B holds, so the buffer stays. The same native sweep, now
+// carrying the longest link word, measured 4,454 B on 2026-12-06.
 //
 // The hostedLink object (#189, #471) is 620 B at its widest: every count and
 // time at 4294967295, livenessAgeMs at 2147483647, both esp_err_t results at

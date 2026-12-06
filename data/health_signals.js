@@ -334,12 +334,30 @@
     noAnswer: linkAnswer("fail", "No answer"),
   });
 
+  // Why a Foot Drive over VESC UART is not driving: the frame's
+  // footDrive.link (#555). Each was "No answer" before, and stays red: the
+  // droid is not driving and the builder has the next move. Finding ESC 2 is
+  // grey, as nothing has been heard yet. `driving`, an absent word or one this
+  // table does not know reads as before.
+  const FOOT_DRIVE_LINK_WORDS = Object.freeze({
+    finding: linkAnswer("off", "Finding ESC 2"),
+    waiting_both: linkAnswer("fail", "Refusing to drive: ESC not answering"),
+    refused_no_id: linkAnswer("fail", "Refusing to drive: no ESC 2"),
+    refused_many_ids: linkAnswer("fail", "Refusing to drive: too many ESCs"),
+  });
+
   const runningFootDrive = (status) => (isObject(status) && isObject(status.footDrive) ? status.footDrive : null);
 
   const readFootDrive = (status) => {
     const entry = isObject(status) ? status.drive : undefined;
     if (entry === undefined) return { ...FOOT_DRIVE_WORDS.off, detail: "" };
     const running = runningFootDrive(status);
+    // Ahead of the readings: the last pair can still be fresh for a moment
+    // after an ESC goes quiet and the feet are held.
+    const link = running?.link;
+    if (typeof link === "string" && Object.hasOwn(FOOT_DRIVE_LINK_WORDS, link)) {
+      return commanded(FOOT_DRIVE_LINK_WORDS[link], entry);
+    }
     if (isObject(status.hoverboard)) {
       const name = typeof running?.name === "string" && running.name !== "" ? running.name : null;
       return commanded(name ? linkAnswer("ok", name) : FOOT_DRIVE_WORDS.heard, entry);

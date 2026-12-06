@@ -110,6 +110,7 @@ static bool hoverboardPollFeedback(HardwareSerial& uart, DriveFeedback* out) {
 const DriveBackend kHoverboardDriveBackend = {
     .profile = &kHoverboardDriveProfile,
     .currentReport = hoverboardCurrentReport,
+    .linkWord = nullptr,  // keeps no link state: "footDrive" carries no "link"
 #ifdef ARDUINO_ARCH_ESP32
     .begin = hoverboardBegin,
     .send = hoverboardSend,

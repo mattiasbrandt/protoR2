@@ -39,8 +39,8 @@ the patch releases, whose notes live on their own GitHub Release.
 - **Optional kill switch.** One wire from GPIO52 to both ESCs. It holds the
   feet off at boot, on estop and while the drive failsafe is active.
 - **Over VESC UART the droid reads the ESCs back.** Health shows each foot's
-  kill switch. With no ESC 2 found, or two, it refuses to drive and the log
-  says why. It drives only while both ESCs answer, so one foot never moves
+  kill switch. With no ESC 2 found, or two, it refuses to drive, and Health
+  and the log say why. It drives only while both ESCs answer, so one foot never moves
   alone. `GET /api/serial` now names the Foot Drive bound, not "Hoverboard".
 
 ## [1.7.0] - 2026-12-05

@@ -96,6 +96,7 @@ static bool flipskyVescPwmPollFeedback(HardwareSerial& /*uart*/, DriveFeedback* 
 const DriveBackend kFlipskyVescPwmDriveBackend = {
     .profile = &kFlipskyVescPwmDriveProfile,
     .currentReport = flipskyVescPwmCurrentReport,
+    .linkWord = nullptr,  // R/C pulse has no link to report on
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescPwmBegin,
     .send = flipskyVescPwmSend,

@@ -2999,7 +2999,13 @@ Returns controller status snapshot.
   whether a `hoverboard` object can arrive at all. Read this rather than the
   Foot Drive row's capability word in `GET /api/identity/components`: the
   Flipsky Mini V6 MK5 reports over VESC UART and not over R/C PWM, which the
-  one word per product cannot say (#545)
+  one word per product cannot say (#545). `link`, only where the backend
+  keeps a link state, today the Flipsky Mini V6 MK5 over VESC UART (#555):
+  `finding` (asking ESC 1 which CAN id is ESC 2), `driving`, `waiting_both`
+  (ESC 2's id is known, but an ESC has not answered a telemetry read in
+  600 ms, so both feet are held at zero), `refused_no_id` (no ESC 2 found on
+  CAN) or `refused_many_ids` (more than one CAN id answered). Absent for any
+  other Foot Drive
 - `hostedLink` object, on the FireBeetle 2 only (ESP-Hosted, the WiFi module
   reached over SDIO; absent on the Artoo PCB): the WiFi module link's recovery
   ladder (#189) and the liveness watch that can arm it (#471). The Console's

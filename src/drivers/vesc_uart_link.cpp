@@ -360,6 +360,20 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
     }
 }
 
+const char* vescUartLinkWord(const VescUartLink& link) {
+    switch (link.state) {
+        case VescUartLinkState::Discovering:
+            return "finding";
+        case VescUartLinkState::Driving:
+            return link.waitingForBoth ? "waiting_both" : "driving";
+        case VescUartLinkState::RefusedNoId:
+            return "refused_no_id";
+        case VescUartLinkState::RefusedManyIds:
+            return "refused_many_ids";
+    }
+    return "finding";  // unreachable: every state is named above
+}
+
 DriveFeedback vescUartDriveFeedback(const VescSelectiveValues& esc1, const VescSelectiveValues& esc2,
                                     uint8_t polePairs, const FootMixSettings& mix) {
     const int32_t pairs = polePairs == 0 ? 1 : polePairs;

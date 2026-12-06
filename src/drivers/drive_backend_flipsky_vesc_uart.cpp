@@ -65,6 +65,13 @@ static DriveCurrentReport flipskyVescUartCurrentReport() {
     return g_link.esc[kVescEsc1].valuesSeen ? DriveCurrentReport::Reported : DriveCurrentReport::Unknown;
 }
 
+// The link's state as GET /api/status's footDrive.link word (#555). Read
+// from the web tasks without a lock, as currentReport above: state and
+// waitingForBoth are one byte each, written by the drive tick.
+static const char* flipskyVescUartLinkWord() {
+    return vescUartLinkWord(g_link);
+}
+
 #ifdef ARDUINO_ARCH_ESP32
 static const char* TAG = "FootVesc";
 
@@ -298,6 +305,7 @@ static bool flipskyVescUartPollFeedback(HardwareSerial& /*uart*/, DriveFeedback*
 const DriveBackend kFlipskyVescUartDriveBackend = {
     .profile = &kFlipskyVescUartDriveProfile,
     .currentReport = flipskyVescUartCurrentReport,
+    .linkWord = flipskyVescUartLinkWord,
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescUartBegin,
     .send = flipskyVescUartSend,

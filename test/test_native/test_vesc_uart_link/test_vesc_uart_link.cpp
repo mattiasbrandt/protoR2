@@ -584,6 +584,21 @@ void test_telemetry_maps_onto_drive_feedback() {
     TEST_ASSERT_FALSE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
 }
 
+// The word GET /api/status carries for the link (#555), one per state, and
+// the hold told apart from driving.
+void test_the_link_word_names_each_state() {
+    vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
+    TEST_ASSERT_EQUAL_STRING("finding", vescUartLinkWord(g_link));
+    vescUartLinkBegin(&g_link, 7);
+    TEST_ASSERT_EQUAL_STRING("waiting_both", vescUartLinkWord(g_link));
+    untilBothAnswer(0, 7);
+    TEST_ASSERT_EQUAL_STRING("driving", vescUartLinkWord(g_link));
+    g_link.state = VescUartLinkState::RefusedNoId;
+    TEST_ASSERT_EQUAL_STRING("refused_no_id", vescUartLinkWord(g_link));
+    g_link.state = VescUartLinkState::RefusedManyIds;
+    TEST_ASSERT_EQUAL_STRING("refused_many_ids", vescUartLinkWord(g_link));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_duty_goes_to_esc1_and_forwarded_to_esc2);
@@ -601,5 +616,6 @@ int main() {
     RUN_TEST(test_esc2_going_quiet_mid_drive_holds_both_feet_until_it_answers);
     RUN_TEST(test_one_lost_reply_does_not_stop_the_feet);
     RUN_TEST(test_telemetry_maps_onto_drive_feedback);
+    RUN_TEST(test_the_link_word_names_each_state);
     return UNITY_END();
 }

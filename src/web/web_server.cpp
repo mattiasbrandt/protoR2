@@ -304,6 +304,7 @@ static void captureStatusJsonInputs(StatusJsonInputs* in) {
     in->footDriveName = footDrive.part != nullptr ? footDrive.part->name : nullptr;
     in->footDriveProtocol = footDrive.backend->profile->protocol;
     in->footDriveReportsFeedback = footDrive.backend->profile->reportsFeedback;
+    in->footDriveLink = footDrive.backend->linkWord != nullptr ? footDrive.backend->linkWord() : nullptr;
 #if PA_CAP_HOSTED_WIFI
     hostedLinkQueryStatus(&in->hostedLink);
 #endif

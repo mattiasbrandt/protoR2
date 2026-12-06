@@ -611,9 +611,17 @@ bool formatStatusJson(char* buffer, size_t bufferSize, const StatusJsonInputs& i
             ok = appendJsonChunk(pos, remaining, "\",\"protocol\":\"") && ok;
             ok = appendJsonChunk(pos, remaining, in.footDriveProtocol) && ok;
             ok = appendJsonChunk(pos, remaining,
-                                 in.footDriveReportsFeedback ? "\",\"reportsFeedback\":true}"
-                                                             : "\",\"reportsFeedback\":false}") &&
+                                 in.footDriveReportsFeedback ? "\",\"reportsFeedback\":true"
+                                                             : "\",\"reportsFeedback\":false") &&
                  ok;
+            // Why a VESC UART Foot Drive is or is not driving (#555), so a
+            // page can say it rather than "no answer".
+            if (in.footDriveLink != nullptr) {
+                ok = appendJsonChunk(pos, remaining, ",\"link\":\"") && ok;
+                ok = appendJsonChunk(pos, remaining, in.footDriveLink) && ok;
+                ok = appendJsonChunk(pos, remaining, "\"") && ok;
+            }
+            ok = appendJsonChunk(pos, remaining, "}") && ok;
         }
 
 #if PA_CAP_HOSTED_WIFI

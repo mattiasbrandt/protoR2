@@ -262,6 +262,14 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
                       int16_t leftFoot, int16_t rightFoot);
 
+// The link's state as GET /api/status's footDrive.link word (#555):
+// "finding" while discovering; "driving", or "waiting_both" while the feet
+// are held for an ESC that has not answered (waitingForBoth); and
+// "refused_no_id" / "refused_many_ids" for the two refusals. Reads state and
+// waitingForBoth only, each one byte.
+// thread-safe: yes, as the backend's linkWord() is (include/drive_backend.h).
+const char* vescUartLinkWord(const VescUartLink& link);
+
 // Encodes one foot command as a COMM_SET_DUTY frame to ESC 1, or, with
 // forwardToCanId, as the same request forwarded to that CAN id. Returns the
 // frame length, or 0 when out is too small (nothing written). Pure.

@@ -670,6 +670,15 @@
             "eventStreamTask"
           ],
           "frames": [],
+          "calls": [
+            {
+              "caller": "buildStatusJson",
+              "callees": [
+                "flipskyVescUartLinkWord"
+              ]
+            }
+          ],
+          "stitch_reason": "The status document asks the Foot Drive backend bound at boot for its link word, through linkWord in its DriveBackend row (include/drive_backend.h, #555), a call through a pointer. Only the VESC UART row sets it (the hoverboard's and the R/C PWM row's are null), so it is the one callee stitched, under buildStatusJson(), into which captureStatusJsonInputs() is inlined. artoo-esp32 links no row that sets it.",
           "chain_bytes": 7152,
           "stack_bytes": 9216,
           "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1568 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
