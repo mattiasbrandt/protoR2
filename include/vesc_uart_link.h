@@ -25,9 +25,11 @@
 //   - COMM_PING_CAN's reply takes seconds (ESC 1 scans ids 0..254), so
 //     discovery is a state advanced by the tick, never a wait.
 //   - The asking ESC never lists its own id; a dual-motor ESC does list its
-//     second motor. So exactly one id in the reply is ESC 2. None, or more
-//     than one, cannot be told apart from a miswired droid, and the link
-//     refuses to drive rather than guess.
+//     second motor. So exactly one id in the reply is ESC 2. More than one
+//     cannot be told apart from a miswired droid, and the link refuses to
+//     drive rather than guess. None is asked again for kVescEsc2SearchWindowMs
+//     from the first ping, because ESC 2 may still be starting; a reply with
+//     none after that refuses (operator, 2026-12-06 on #545).
 //   - A reply is decoded only as the kind of request in flight (#547): its
 //     command id must be that request's, so a reply to a request that already
 //     timed out, arriving during the next one of another kind, is dropped.
@@ -82,6 +84,15 @@ inline constexpr uint8_t kVescPolePairsDefault = 15;
 // each that does not answer (include/vesc_packet.h, comm_can_ping()), so a
 // full scan is about 2.6 s; this is twice that.
 inline constexpr uint32_t kVescPingReplyTimeoutMs = 5000;
+
+// How long an empty COMM_PING_CAN reply means "ask again" rather than "ESC 2
+// is not there", counted from the first ping (operator, 2026-12-06 on #545).
+// Two ESCs on one pack need not start together: ESC 1 can answer the first
+// ping before ESC 2 is on the CAN bus. A reply with no id that arrives this
+// long or longer after the first ping refuses (RefusedNoId). A reply with
+// more than one id refuses at once, inside the window or not: waiting cannot
+// make two ids one. About 10 s, so three or four full scans.
+inline constexpr uint32_t kVescEsc2SearchWindowMs = 10000;
 
 // The most received bytes one tick reads. At 115200 baud about 230 bytes
 // arrive in a 20 ms tick, so a tick drains everything a full-rate stream can
@@ -156,7 +167,8 @@ struct VescUartEscReadback {
 enum class VescUartLinkState : uint8_t {
     Discovering,    // looking for ESC 2's id; ESC 1 is held at zero duty
     Driving,        // ESC 2's id is known: both feet take the commanded duty
-    RefusedNoId,    // the ping reply listed no id: ESC 2 is not on the CAN bus
+    RefusedNoId,    // ping replies listed no id for kVescEsc2SearchWindowMs:
+                    // ESC 2 is not on the CAN bus
     RefusedManyIds, // it listed more than one: which is ESC 2 cannot be told
 };
 
@@ -174,6 +186,9 @@ struct VescUartLink {
     uint32_t readGateMs;        // 0 at begin: the first read waits for nothing
     uint8_t nextValuesEsc;      // whose telemetry is read next
     uint16_t pingTimeouts;      // pings that went unanswered since begin
+    uint16_t pingEmptyReplies;  // ping replies with no id, asked again inside the window
+    bool searchStarted;         // the first ping has been sent, at searchFromMs
+    uint32_t searchFromMs;      // when the first ping was sent: the search window's start
     // What the last ping reply listed, for the refusal's message: how many
     // ids, and the first two of them (copied out of the receiver's buffer,
     // which the next byte overwrites).
@@ -191,8 +206,9 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 
 // One drive tick. In this order:
 //   1. reads what ESC 1 sent (at most kVescUartLinkRxBytesPerTick bytes),
-//      settles discovery if the ping reply is complete, and decodes a reply
-//      to the read in flight;
+//      settles discovery if the ping reply is complete -- or, for a reply
+//      with no id inside kVescEsc2SearchWindowMs, clears the slot so the
+//      ping is sent again -- and decodes a reply to the read in flight;
 //   2. times the request in flight out (kVescPingReplyTimeoutMs for the ping,
 //      kVescReadReplyTimeoutMs for a read), with a receiver reset;
 //   3. writes ESC 1's duty frame, and ESC 2's forwarded one when its id is
@@ -234,6 +250,8 @@ size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t can
 //     DriveFeedback. Both ESCs are on one pack, and ESC 1 is the one on the
 //     wire.
 //   - board temperature: the hotter of the two FETs, degC x 10 on both sides.
+//   - kill switch: each ESC's status bit, on its foot by the same swap
+//     (#545); killReported is always true here.
 // Every value is held to int16 rather than wrapped.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------

@@ -506,6 +506,11 @@ const install = async (context, options = {}) => {
   };
   if (droid === 'dome') domeWrite(0);
 
+  // The status frame's footDrive (#545, docs/api.md): the Foot Drive the
+  // droid booted on. The fixture is an artoo-esp32, whose only Foot Drive is
+  // the hoverboard, which reports readings. A page that wants another answer
+  // routes /api/status itself.
+  const FIXTURE_FOOT_DRIVE = { name: 'Hoverboard, hacked firmware', protocol: 'hoverboard_gen2x', reportsFeedback: true };
   const status = () => {
     if (droid === 'bench') {
       return {
@@ -518,6 +523,8 @@ const install = async (context, options = {}) => {
         sleepMode: state.sleep,
         // Enough beyond them for every Status Plate chip to read a value.
         drive: { backend: 'none' },
+        // The Foot Drive this boot runs (#545): the artoo-esp32's only one.
+        footDrive: FIXTURE_FOOT_DRIVE,
         speedLimitMax: 40,
         rcCh1: { state: 'not_seen' },
         stationary: false,
@@ -533,6 +540,7 @@ const install = async (context, options = {}) => {
       webControlEnabled: false,
       sleepMode: state.sleep,
       drive: { state: 'idle', detail: 'Enabled' },
+      footDrive: FIXTURE_FOOT_DRIVE,
       speedLimitMax: 40,
       speedPreset: 'normal',
       stationary: false,

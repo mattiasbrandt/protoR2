@@ -63,8 +63,10 @@ serial port, Section 8.3).
   driven over is a Setting read at boot, R/C PWM unless changed (#544).
 - **The second ESC over UART:** ESC 1 is the left foot on the drive UART and
   ESC 2 the right, behind it on CAN. ESC 2's CAN id is found at start with
-  `COMM_PING_CAN` unless a Setting names it; no id, or more than one, refuses
-  to drive and logs why (#544).
+  `COMM_PING_CAN` unless a Setting names it. A reply with no id is asked
+  again for about 10 s from the first ping, since ESC 2 may start after
+  ESC 1; no id after that, or more than one at any time, refuses to drive and
+  logs why (#544, #545).
 - **Mixing:** below the drive seam, in the Foot Mixer both drivers share (#534).
 - **ESC timeout:** protoR2 reads `timeout_msec` and `timeout_brake_current` and
   warns on the 1000 ms / 0 A defaults. It never writes the ESC's config (#536).
@@ -420,7 +422,10 @@ Tool. The PWM path cannot read either.
 `KILL_SW_MODE` (`datatypes.h:899-910`) lets the ESC watch a pin itself and stop
 on it, independently of the serial link. It needs **firmware >= 5.03** (the
 firmware CHANGELOG adds kill-switch support under 5.03), so a 6.7 PRO on 5.2 has
-none. Ten modes:
+none. The table is `master`'s ten modes; `release_6_02`, which the Flipsky Mini
+V6 MK5 ships, has only the first five: disabled, PPM low and high, ADC2 low and
+high (`datatypes.h:915-921` at that tag). ADC2 low, the one protoR2 uses, is in
+both:
 
 | Mode | Watches |
 | --- | --- |
@@ -693,7 +698,113 @@ e-bike hub motors modified for R2 feet.
 > sensors. Combined with Section 10.1, that leaves **zero** documented astromech
 > builds of a Flipsky V6.
 
-## 11. Quick Reference
+## 11. Setting it up for protoR2 (#545)
+
+> [!WARNING]
+> **Built from the spec. Not yet run on a droid.** Every step below is read from
+> the VESC 6.02 source and protoR2's own firmware. Every claim about what a motor
+> does is *expected, unverified*. Values marked *a starting point, untested* are
+> where to begin, not settled numbers.
+
+**Test reports:** `TBD` -- the pinned issue for builders' reports is linked here
+when #545 merges. A report from a running droid is what moves this product from
+Supported to Tested.
+
+Each ESC is set up in VESC Tool, one at a time, over its own USB. protoR2 never
+writes an ESC's configuration (Section 7.3). Settings are named below by their
+firmware names (`datatypes.h`, `appconf_default.h` at `release_6_02`), not by
+VESC Tool's labels.
+
+### 11.1 Before either protocol
+
+- **Motor detection and FOC tuning** in VESC Tool, per motor. Out of this
+  sheet's scope (Section 1); without it the ESC cannot run the motor at all.
+- **Pole pairs.** Over VESC UART protoR2 turns each ESC's electrical RPM into
+  wheel speed with the Foot Drive's pole pairs Setting (#547). Count the motor's
+  poles (Section 10.2's `motorpolecounter`) and enter half of them. Wrong, and
+  wheel speed reads wrong; nothing else changes.
+- **Which foot is which.** ESC 1 is the left foot, ESC 2 the right. Swap and
+  reverse each foot with the Foot Drive's Settings on Configuration (#541),
+  not by re-crimping motor phases.
+
+### 11.2 R/C PWM
+
+- **App:** `app_to_use` = `APP_PPM`. The firmware default is `APP_UART`
+  (`appconf_default.h:81-82`), which ignores the pulse; what a shipped unit is
+  set to is `UNKNOWN` (Section 13 item 1).
+- **Control type:** `PPM_CTRL_TYPE_DUTY`, not `PPM_CTRL_TYPE_DUTY_NOREV`.
+  protoR2 commands duty (#532), forward and reverse.
+- **Pulse range:** start / centre / end **1.0 / 1.5 / 2.0 ms**, the ESC's own
+  defaults (Section 8.2). protoR2 sends exactly these: 1500 us is stop, and
+  1000 / 2000 us are full reverse / forward (`include/foot_pulse.h`). Calibrate
+  to them, or leave the defaults.
+- **Safe start:** leave it on. protoR2 starts each foot on the neutral pulse, so
+  the ESC sees its idle pulses first. *Expected, unverified.*
+- **Signal pin:** PB6. Which COMM or PPM connector pin carries it is `UNKNOWN`
+  (Section 4.3, Section 13 item 2).
+- Nothing reads back over R/C PWM: no battery, no fault, no kill-switch state.
+
+### 11.3 VESC UART
+
+- **App:** `app_to_use` = `APP_UART` on **both** ESCs, the firmware default; a
+  shipped unit may differ (Section 13 item 1). An app that reads its own pins
+  writes setpoints of its own, and PPM wins over serial (Section 8.3).
+- **Baud:** `app_uart_baudrate` = **115200**, the default and what protoR2 opens.
+- **Wiring:** ESC 1's COMM `TX` to the board's Foot Drive RX, `RX` to its TX,
+  and `GND` to its ground. 3.3 V both ways, no level shifter (Section 4.2).
+- **CAN:** ESC 2 sits behind ESC 1 on CAN (Section 8.1).
+  - Each ESC needs its own `controller_id`. The default (-1) derives one from
+    the chip's UUID; set both by hand so they are known.
+  - Same `can_baud_rate` on both. The default is `CAN_BAUD_500K`; leave both
+    there.
+  - `can_mode` = `CAN_MODE_VESC`, the default.
+  - **Termination:** about **60 ohm** between `CAL` and `CAH`. Whether the
+    Flipsky Mini V6 MK5 carries its own terminator is `UNKNOWN`: measure before
+    fitting one.
+- **ESC 2's id in protoR2:** left empty, protoR2 asks ESC 1 for the ids on its
+  CAN bus at start (#544). A reply naming no ESC is asked again for about
+  **10 s**, since ESC 2 may start after ESC 1. No id after that, or more than
+  one, refuses to drive: ESC 1 is held at zero and nothing goes to ESC 2.
+  **If ESC 2 is not found,** check ESC 2's power and the CAN cable, then power
+  both ESCs off and on and reboot the droid. Setting ESC 2's CAN id Setting to
+  its `controller_id` skips the search.
+
+### 11.4 Timeout and brake current
+
+- **`timeout_msec`:** about **250 ms**, *a starting point, untested*. The
+  default is 1000 ms.
+- **`timeout_brake_current`:** a modest non-zero value, *a starting point,
+  untested*. The default 0 A releases the motor: a starved ESC coasts (Section
+  7.1). The amps to start at are `UNKNOWN` (Section 13 item 3). Too much, and a
+  dropped link stops the droid hard. *Expected, unverified.*
+- **The brake fades at standstill.** Regenerative braking falls towards zero
+  torque as the wheel stops, so a timed-out droid on a slope still creeps. It
+  does not hold. *Expected, unverified.*
+- Over VESC UART protoR2 reads both values from each ESC and warns while the
+  brake current is still 0 A (#536). Over R/C PWM it cannot read them.
+
+### 11.5 Kill switch (optional)
+
+- **ESC side:** `kill_sw_mode` = `KILL_SW_MODE_ADC2_LOW` on both ESCs. ADC2 is
+  COMM pin 2; the threshold is 1.65 V (Section 7.4). Needs firmware 6.02 as
+  shipped; the mode is disabled by default.
+- **Wire:** one wire from the board's Foot Drive kill line to both ESCs' ADC2,
+  and a ground between them (#533). The line is high only while driving is
+  allowed; low stops both ESCs whatever the serial link or pulse says.
+  *Expected, unverified.*
+- **Pull-down at the ESC end:** fit one from the kill wire to GND, near the
+  ESCs. 10 kohm is *a starting point, untested* (#542). Without it the wire
+  floats while the controller resets or before it starts, and a floating ADC2
+  may not read as a kill. Check: with the wire connected and the controller held
+  in reset, the ESC reports a kill.
+- **What the wire adds:** a stop the ESC enforces itself, which works when the
+  serial link or the pulse does not (Section 7.4). Over VESC UART each foot's
+  kill-switch state shows on the Dashboard's Health; on when the estop is
+  latched, by design (#542).
+- The kill line and battery sense both want GPIO52 on firebeetle2
+  (`docs/pin_map.md`); a build has one or the other.
+
+## 12. Quick Reference
 
 - Field: Framing. Value: `<start> <len> <payload> <crc-hi> <crc-lo> 0x03`.
 - Field: Start byte. Value: **2** for payload 1-255, **3** for 256-65535, **4** above. The start byte is also the header length in bytes.
@@ -721,12 +832,12 @@ e-bike hub motors modified for R2 feet.
 - Field: Motor timeout. Value: **1000 ms** default. No command sets it on its own; `COMM_SET_APPCONF_NO_STORE` (6.00+) rewrites the whole app config for one boot. protoR2 reads it and warns, never writes.
 - Field: Timeout brake current. Value: **0.0 A** default -- the motor is **released**, not braked.
 - Field: Commands that reset the timeout. Value: the seven `COMM_SET_*` motor commands and `COMM_ALIVE`. **`COMM_GET_VALUES` does not.**
-- Field: Kill switch. Value: `KILL_SW_MODE`, ten modes on the PPM, ADC2, ADC3, SWDIO or SWCLK pins; **disabled by default**; **firmware >= 5.03**.
+- Field: Kill switch. Value: `KILL_SW_MODE`; on `release_6_02` five modes, on the PPM or ADC2 pin (`master` adds ADC3, SWDIO and SWCLK); **disabled by default**; **firmware >= 5.03**.
 - Field: ESC independent watchdog. Value: STM32 IWDG, **12 ms** window, fed by thread progress.
 - Field: App required for serial control. Value: **`APP_UART`**, `APP_PPM_UART` or `APP_ADC_UART` (`APP_BALANCE` also starts it with the internal IMU). With `APP_PPM` the COMM header UART is **not started**.
 - Field: PPM defaults. Value: control type **`NONE`** (disabled), 1.0/1.5/2.0 ms, safe start **on**, ramp 0.4 s up / 0.2 s down.
 
-## 12. Open Items
+## 13. Open Items
 
 1. **What does a shipped Flipsky Mini V6 MK5 report as `HW_NAME`, and what app,
    timeout and brake current is it pre-configured for?** The vendor names it
@@ -751,7 +862,7 @@ e-bike hub motors modified for R2 feet.
    because builders measure poles themselves. An astromech.net brushless thread
    or a build log would settle it.
 
-## 13. Sources
+## 14. Sources
 
 **Normative (primary): VESC firmware source**
 

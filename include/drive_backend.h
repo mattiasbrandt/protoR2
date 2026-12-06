@@ -95,6 +95,15 @@ struct DriveFeedback {
     int16_t speedL;        // left wheel, RPM
     int16_t currentL;      // left wheel current x 100 = A (0 where unreported)
     int16_t currentR;      // right wheel current x 100 = A (0 where unreported)
+    // Each foot's ESC kill switch, where the far end reports one: the Flipsky
+    // Mini V6 MK5 over VESC UART, from status bit 21 of its telemetry (#547),
+    // put on a foot the way speed and current are. killReported false says
+    // this backend has no kill switch to report, and killL/killR are false.
+    // A caller zero-initialises the struct, so a backend that never sets them
+    // reports none.
+    bool killReported;
+    bool killL;
+    bool killR;
 };
 
 // Whether this backend's feedback frames carry a motor current. A frame that
@@ -270,8 +279,8 @@ extern const DriveBackend kFlipskyVescPwmDriveBackend;
 // differs by protocol"). This row therefore declares its own answer instead
 // of reading the word, and only while the word stays 0: the static_assert
 // below fails the build the day a protocol-aware declaration sets it, so the
-// two are then made one again rather than left to drift. Until then the
-// browser, which reads the word, does not show these readings (#547).
+// two are then made one again rather than left to drift. The browser reads
+// this profile's answer from the status frame's footDrive (#545), not the word.
 inline constexpr DriveBackendProfile kFlipskyVescUartDriveProfile = {
     .id = kFlipskyVescRegistryId,
     .protocol = "vesc_uart",

@@ -3,8 +3,8 @@
 //
 // The Flipsky Mini V6 MK5 VESC UART link (#544, include/vesc_uart_link.h),
 // driven through a fake serial: duty to ESC 1 and forwarded to ESC 2, one
-// request in flight, ESC 2's id found (one, none, two) or set, and the
-// refusal; and the reads back (#547): each ESC's app config judged (coasts,
+// request in flight, ESC 2's id found (one, none, two) or set, the search
+// window that asks again on none, and the refusal; and the reads back (#547): each ESC's app config judged (coasts,
 // brakes, unreadable), the telemetry mapped onto DriveFeedback, and duty
 // every tick while a read waits. What the link writes is split back into
 // frames by the codec's own receiver, so a frame counts only if a VESC would
@@ -235,9 +235,11 @@ void test_one_id_found_is_esc2() {
     assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
-// No id: ESC 2 is not on the bus. The link refuses to drive -- ESC 1 is held
-// at zero every tick, nothing is forwarded -- and asks nothing more.
-void test_no_id_refuses_to_drive() {
+// No id inside the search window: ESC 2 may still be starting, so the link
+// asks again rather than refusing (kVescEsc2SearchWindowMs, operator
+// 2026-12-06 on #545). ESC 1 stays held at zero and nothing is forwarded
+// until the id is known; one id in a later reply drives.
+void test_no_id_inside_the_window_asks_again_then_one_id_drives() {
     vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
     takeWritten();
@@ -246,12 +248,48 @@ void test_no_id_refuses_to_drive() {
     vescUartLinkTick(&g_link, kPort, 2600, 600, 600);
     Written w = takeWritten();
 
+    TEST_ASSERT_EQUAL(VescUartLinkState::Discovering, g_link.state);
+    TEST_ASSERT_EQUAL_UINT16(1, g_link.pingEmptyReplies);
+    TEST_ASSERT_EQUAL(VescUartRequest::PingCan, g_link.inFlight);
+    TEST_ASSERT_EQUAL_UINT(2, w.frames);
+    assertDuty(w.payload[0], w.len[0], 0);
+    TEST_ASSERT_TRUE(isPing(w.payload[1], w.len[1]));
+
+    const uint8_t id = 42;
+    pingReplies(&id, 1);
+    vescUartLinkTick(&g_link, kPort, 5200, 300, 400);
+    w = takeWritten();
+
+    TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
+    TEST_ASSERT_EQUAL_UINT8(42, g_link.esc2CanId);
+    assertDuty(w.payload[0], w.len[0], 30000);
+    assertForwardedDuty(w.payload[1], w.len[1], 42, 40000);
+}
+
+// No id once the window has run out, counted from the first ping: ESC 2 is
+// not on the bus. The link refuses to drive -- ESC 1 is held at zero every
+// tick, nothing is forwarded -- and asks nothing more.
+void test_no_id_after_the_window_refuses_to_drive() {
+    vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    takeWritten();
+
+    // Asked again once inside the window; the reply to that comes too late.
+    pingReplies(nullptr, 0);
+    vescUartLinkTick(&g_link, kPort, kVescEsc2SearchWindowMs - 1, 600, 600);
+    takeWritten();
+    TEST_ASSERT_EQUAL(VescUartLinkState::Discovering, g_link.state);
+
+    pingReplies(nullptr, 0);
+    vescUartLinkTick(&g_link, kPort, kVescEsc2SearchWindowMs, 600, 600);
+    Written w = takeWritten();
+
     TEST_ASSERT_EQUAL(VescUartLinkState::RefusedNoId, g_link.state);
     TEST_ASSERT_EQUAL_UINT8(0, g_link.pingIdCount);
     TEST_ASSERT_EQUAL_UINT(1, w.frames);
     assertDuty(w.payload[0], w.len[0], 0);
 
-    vescUartLinkTick(&g_link, kPort, 2600 + 2 * kVescPingReplyTimeoutMs, 600, 600);
+    vescUartLinkTick(&g_link, kPort, kVescEsc2SearchWindowMs + 2 * kVescPingReplyTimeoutMs, 600, 600);
     w = takeWritten();
     TEST_ASSERT_EQUAL_UINT(1, w.frames);
     assertDuty(w.payload[0], w.len[0], 0);
@@ -388,6 +426,10 @@ void test_telemetry_maps_onto_drive_feedback() {
     TEST_ASSERT_EQUAL_INT16(-200, fb.speedR);
     TEST_ASSERT_EQUAL_INT16(-120, fb.currentL);
     TEST_ASSERT_EQUAL_INT16(-250, fb.currentR);
+    // Swapped, ESC 2's kill bit is the left foot's.
+    TEST_ASSERT_TRUE(fb.killReported);
+    TEST_ASSERT_TRUE(fb.killL);
+    TEST_ASSERT_FALSE(fb.killR);
     TEST_ASSERT_FALSE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
 }
 
@@ -396,7 +438,8 @@ int main() {
     RUN_TEST(test_duty_goes_to_esc1_and_forwarded_to_esc2);
     RUN_TEST(test_one_request_in_flight_and_zero_frames_while_it_is_pending);
     RUN_TEST(test_one_id_found_is_esc2);
-    RUN_TEST(test_no_id_refuses_to_drive);
+    RUN_TEST(test_no_id_inside_the_window_asks_again_then_one_id_drives);
+    RUN_TEST(test_no_id_after_the_window_refuses_to_drive);
     RUN_TEST(test_two_ids_refuse_to_drive);
     RUN_TEST(test_the_override_is_used_without_a_ping);
     RUN_TEST(test_appconf_defaults_warn_and_a_brake_current_is_ok);

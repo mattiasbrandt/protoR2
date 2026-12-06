@@ -157,15 +157,13 @@ families:
       The capability word is the ONE declaration of whether a Foot Drive reports
       readings back (include/drive_capabilities.h). The drive backend profile reads
       the hoverboard's bit from this row rather than restating it
-      (include/drive_backend.h), and the Foot Drive page reads it off the lineup,
-      so neither can disagree with the row. The two roadmap rows declare 0: whether
+      (include/drive_backend.h), so the two cannot disagree. The two roadmap rows declare 0: whether
       a Sabertooth or a VESC reports back over the seam is #304's open follow-up,
       and a bit on either row would answer it here. One exception, because a row
       carries one protocol: the Flipsky Mini V6 MK5 declares 0, its R/C PWM
       answer, and its VESC UART profile declares feedback itself (#547,
-      include/drive_backend.h). The Foot Drive page does not show those
-      readings, and Health and Wiring still describe the row's capability word
-      until #545 makes them protocol-aware.
+      include/drive_backend.h). So the pages read the bound profile's answer
+      from the status frame's footDrive (#545), not this word.
 
   - id: sound
     enumerator: COMPONENT_CATEGORY_SOUND
@@ -1773,6 +1771,22 @@ products:
     gate: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     included: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     sheet: flipsky-vesc-foot-drive.md
+    wiring_card:
+      supply: "its own drive battery, 14-60 V, 4S-12S. None from the board"
+      draw: "UNKNOWN. Each ESC is rated 70 A continuous"
+      logic: "3.3 V both ways. No level shifter"
+      wires:
+        - { from: "ESC 1 TX", to: "the board's Foot Drive RX", note: "VESC UART, crossed" }
+        - { from: "ESC 1 RX", to: "the board's Foot Drive TX", note: "VESC UART, crossed" }
+        - { from: "CAL, CAH", to: "ESC 2's CAL, CAH", note: "VESC UART, about 60 ohm across them" }
+        - { from: "PPM signal", to: "that foot's pin", note: "R/C PWM. Which ESC pin carries it is UNKNOWN" }
+        - { from: "GND", to: "the board's ground" }
+        - { from: "ADC2, both ESCs", to: "the board's Foot Drive kill line", note: "optional, pull-down to GND at the ESCs" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "A 12 V droid cannot use it. 14 V is the floor."
+        - "A starved ESC coasts until a timeout brake current is set in VESC Tool."
+      source: "1.1, 4.1, 4.2, 4.3, 7.1, 7.4, 8.1, 11"
     notes: |
       The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a
       droid: the support is written from the VESC 6.02 firmware source, and the
@@ -1850,12 +1864,13 @@ products:
       state have none. Over PPM it reports nothing and its presence cannot be
       detected. The row's capability word is 0, the R/C PWM answer, because the
       answer differs by protocol and a row carries one: the VESC UART backend
-      declares feedback in its own profile (#547), and the browser, which reads
-      the word, does not show those readings yet. Wheel RPM is the ESC's
+      declares feedback in its own profile (#547), and the browser reads that
+      profile's answer from the status frame's footDrive, not the word (#545). Wheel RPM is the ESC's
       electrical RPM over the motor's pole pairs, a builder Setting (default 15,
       a hoverboard hub motor), since the ESC's own count is in its motor config,
       which protoR2 does not read. Over UART the kill switch's state is read
-      from status bit 21 and logged on each change.
+      from status bit 21, logged on each change, and shown per foot on Health
+      (operator, 2026-12-06, #545).
 
       Kill switch and the estop chain (#533): KILL_SW_MODE is the only stop the
       ESC itself enforces, independent of the serial link, and the nearest thing in

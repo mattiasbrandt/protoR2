@@ -201,7 +201,9 @@ void driveTask(void* pvParameters) {
         static constexpr uint32_t kFeedbackStaleMs = 5000;
 
         if (profile.reportsFeedback) {
-            DriveFeedback fb;
+            // Zeroed so a backend that fills only the fields it reports
+            // leaves the rest at "not reported" (killReported false).
+            DriveFeedback fb = {};
             if (backend.pollFeedback(driveSerial, &fb)) {
                 taskENTER_CRITICAL(&robotStateMux);
                 robotState.driveFeedbackBatteryRaw   = fb.batteryRaw;
@@ -210,6 +212,9 @@ void driveTask(void* pvParameters) {
                 robotState.driveFeedbackSpeedL       = fb.speedL;
                 robotState.driveFeedbackCurrentL     = fb.currentL;
                 robotState.driveFeedbackCurrentR     = fb.currentR;
+                robotState.driveFeedbackKillReported = fb.killReported;
+                robotState.driveFeedbackKillL        = fb.killL;
+                robotState.driveFeedbackKillR        = fb.killR;
                 robotState.driveFeedbackValid        = true;
                 robotState.driveFeedbackAtMs         = millis();
                 taskEXIT_CRITICAL(&robotStateMux);

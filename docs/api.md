@@ -2163,9 +2163,12 @@ Updates supported config fields and persists to NVS.
 - components: `footDriveEsc2CanId(0..255)` — ESC 2's CAN id over VESC UART
   (#544). `255`, the default, finds it at start: ESC 1 is asked which ids
   answer on CAN (`COMM_PING_CAN`, a few seconds), and exactly one id is ESC 2.
-  If none answers, or more than one does (a dual-motor ESC 1 lists its own
-  second motor), the droid refuses to drive - ESC 1 is held at zero and ESC 2 is sent nothing - and
-  the log says why; setting the id here is the way past it. `0`..`254` uses
+  If none answers, ESC 1 is asked again for about 10 s from the first ask,
+  since ESC 2 may start after ESC 1 (#545). If none has answered by then, or
+  more than one does at any time (a dual-motor ESC 1 lists its own second
+  motor), the droid refuses to drive - ESC 1 is held at zero and ESC 2 is sent
+  nothing, throughout the asking too - and the log says why; setting the id
+  here is the way past it. `0`..`254` uses
   that id without asking. Declared on `firebeetle2` only. Takes effect at the
   next reboot.
 - components: `footDrivePolePairs(1..64)` — the Flipsky Mini V6 MK5 motors'
@@ -2981,7 +2984,20 @@ Returns controller status snapshot.
   where sound and protoR2link share one UART) and `uart_owned_by_dome`
 - `hoverboard` object, present while Foot Drive feedback is valid: `batteryV`,
   `boardTempC`, `speedL`, `speedR`, `currentL`, `currentR`. The key keeps the
-  hoverboard's name whichever Foot Drive reports it (#346)
+  hoverboard's name whichever Foot Drive reports it (#346). A Foot Drive that
+  reports a kill switch per foot adds `killSwitchL` and `killSwitchR`, true
+  while that foot's ESC has its kill switch on: the Flipsky Mini V6 MK5 over
+  VESC UART, from each ESC's telemetry status (#545). Absent for any other
+  Foot Drive
+- `footDrive` object, always present: the Foot Drive this boot runs, as
+  DriveTask was bound to it at start (it changes only at a reboot). `name`, the
+  product's name (`Hoverboard, hacked firmware`, `Flipsky Mini V6 MK5`);
+  `protocol`, the protocol its backend speaks (`hoverboard_gen2x`, `rc_pwm`,
+  `vesc_uart`); `reportsFeedback`, whether that backend reports readings, so
+  whether a `hoverboard` object can arrive at all. Read this rather than the
+  Foot Drive row's capability word in `GET /api/identity/components`: the
+  Flipsky Mini V6 MK5 reports over VESC UART and not over R/C PWM, which the
+  one word per product cannot say (#545)
 - `hostedLink` object, on the FireBeetle 2 only (ESP-Hosted, the WiFi module
   reached over SDIO; absent on the Artoo PCB): the WiFi module link's recovery
   ladder (#189) and the liveness watch that can arm it (#471). The Console's

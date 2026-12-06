@@ -69,6 +69,7 @@ static const char* TAG = "FootVesc";
 // What the link logged last, so each change is said once rather than per tick.
 static VescUartLinkState g_loggedState = VescUartLinkState::Discovering;
 static bool g_loggedTimeout = false;
+static bool g_loggedEmptyReply = false;
 static VescAppconfVerdict g_loggedAppconf[kVescEscCount];
 static bool g_loggedKill[kVescEscCount];
 static bool g_loggedEscTimeout[kVescEscCount];
@@ -91,6 +92,13 @@ static void logLinkChange() {
                     (unsigned long)kVescPingReplyTimeoutMs);
         g_loggedTimeout = true;
     }
+    if (g_link.pingEmptyReplies > 0 && !g_loggedEmptyReply) {
+        PA_LOG_WARN(TAG,
+                    "ESC 1 found no ESC 2 on CAN yet - asking again for up to %lu s; ESC 1 held at zero,"
+                    " ESC 2 sent nothing",
+                    (unsigned long)(kVescEsc2SearchWindowMs / 1000));
+        g_loggedEmptyReply = true;
+    }
     if (g_link.state == g_loggedState) {
         return;
     }
@@ -102,9 +110,10 @@ static void logLinkChange() {
             break;
         case VescUartLinkState::RefusedNoId:
             PA_LOG_ERROR(TAG,
-                         "refusing to drive: ESC 1 found no ESC 2 on CAN - ESC 2 may have started after"
-                         " ESC 1, so power both off and on to ask again; else check the CAN cable or"
-                         " set ESC 2's id, and reboot");
+                         "refusing to drive: ESC 1 found no ESC 2 on CAN in %lu s of asking - check"
+                         " ESC 2's power and the CAN cable, then power both ESCs off and on and"
+                         " reboot; or set ESC 2's id and reboot",
+                         (unsigned long)(kVescEsc2SearchWindowMs / 1000));
             break;
         case VescUartLinkState::RefusedManyIds:
             PA_LOG_ERROR(TAG,
@@ -196,6 +205,7 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
     vescUartLinkBegin(&g_link, esc2CanIdSetting);
     g_loggedState = g_link.state;
     g_loggedTimeout = false;
+    g_loggedEmptyReply = false;
     for (uint8_t i = 0; i < kVescEscCount; ++i) {
         g_loggedAppconf[i] = VescAppconfVerdict::Pending;
         g_loggedKill[i] = false;

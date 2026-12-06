@@ -46,6 +46,13 @@ const surfaceDocument = (set) => {
   return new MiniDOMParser().parseFromString(page);
 };
 
+// The Board Capability Gates a registry row may name, per board, as
+// include/config.h sets them. A gate missing here fails the read rather than
+// guessing whether that board carries the row.
+const BOARD_CAPABILITIES = {
+  PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: { artoo_esp32: false, firebeetle2: true },
+};
+
 // GET /api/identity/components, read out of the registry itself.
 const lineupFor = (board) => {
   const inc = readFileSync(join(root, "include", "component_registry.inc"), "utf8");
@@ -53,9 +60,14 @@ const lineupFor = (board) => {
     ([, enumerator, id, name, key]) => ({ enumerator, id, name, member_key: key === "nullptr" ? null : key.slice(1, -1) }),
   );
   const byEnum = new Map(categories.map((category) => [category.enumerator, category.id]));
-  const parts = [...inc.matchAll(/^PA_COMPONENT_PART\(\s*\d+,\s*"(\w+)",\s*"([^"]+)",\s*(\w+),\s*"(\w+)",\s*COMPONENT_STATUS_(\w+),\s*COMPONENT_(NOT_)?CONFIRMED_ON_DROID,/gm)].map(
-    ([, id, name, category, protocol, status, notConfirmed]) => {
+  const parts = [...inc.matchAll(/^PA_COMPONENT_PART\(\s*\d+,\s*"(\w+)",\s*"([^"]+)",\s*(\w+),\s*"(\w+)",\s*COMPONENT_STATUS_(\w+),\s*COMPONENT_(NOT_)?CONFIRMED_ON_DROID,([^\n]*)/gm)].map(
+    ([, id, name, category, protocol, status, notConfirmed, tail]) => {
       let included = status === "SUPPORTED";
+      const gate = /"(PA_CAP_\w+)"/.exec(tail);
+      if (gate) {
+        if (!Object.hasOwn(BOARD_CAPABILITIES, gate[1])) throw new Error(`${id}: no board answer for ${gate[1]}`);
+        included = included && BOARD_CAPABILITIES[gate[1]][board] === true;
+      }
       if (id === "artoo_pcb") included = board === "artoo_esp32";
       if (id === "firebeetle2") included = board === "firebeetle2";
       return {
@@ -69,11 +81,16 @@ const lineupFor = (board) => {
       };
     },
   );
+  // As the firmware sends it (api_identity_serializers.cpp,
+  // componentCategoryMemberKey()): a family names its member setting only
+  // where this image can run more than one of its products.
+  const selectableIn = (id) => parts.filter((part) => part.category === id && part.status === "supported" && part.included).length;
   return {
     categories: categories.map(({ id, name, member_key: memberKey }) => ({
       id,
       name,
-      member_key: memberKey,
+      selectable: selectableIn(id),
+      member_key: selectableIn(id) > 1 ? memberKey : null,
       active_member: id === "sound" ? "dy_sv5w" : id === "radio_controller" ? "hotrc_ds650" : null,
     })),
     parts,

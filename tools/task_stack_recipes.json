@@ -659,9 +659,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4816,
+          "chain_bytes": 4832,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1472 B, eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1488 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B.",
           "created": "always"
         },
         "esp32p4": {
@@ -670,9 +670,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 7136,
+          "chain_bytes": 7152,
           "stack_bytes": 9216,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() const -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1552 B, _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1568 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
           "created": "always"
         }
       }

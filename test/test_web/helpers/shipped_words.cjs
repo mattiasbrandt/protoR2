@@ -24,9 +24,9 @@ const shippedWords = () => {
   // The caller's Error, so sayRefusal() knows a refusal the harness throws as
   // one: an Error from this context's own realm would fail its instanceof.
   vm.runInNewContext(source, { window, URLSearchParams, Error });
-  const { labelOf, unsetOf, timingOf, rowTimingOf, isRcChannelSource, rcSourceLabel, rcChannelTitle, sayRefusal } =
+  const { labelOf, unsetOf, valuesOf, timingOf, rowTimingOf, isRcChannelSource, rcSourceLabel, rcChannelTitle, sayRefusal } =
     window.PAApi;
-  return { labelOf, unsetOf, timingOf, rowTimingOf, isRcChannelSource, rcSourceLabel, rcChannelTitle, sayRefusal };
+  return { labelOf, unsetOf, valuesOf, timingOf, rowTimingOf, isRcChannelSource, rcSourceLabel, rcChannelTitle, sayRefusal };
 };
 
 module.exports = { shippedWords };

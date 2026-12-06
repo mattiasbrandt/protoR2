@@ -131,6 +131,22 @@ void setCountersToTheirWidest() {
 }
 
 // Everything the sweep below does not vary, at its longest.
+// The longest name, or protocol, of any Foot Drive row in the registry.
+const char* longestFootDriveField(bool name) {
+    const char* longest = "";
+    for (size_t i = 0; i < COMPONENT_PART_COUNT; ++i) {
+        const ComponentPartEntry& part = COMPONENT_PARTS[i];
+        if (part.category != COMPONENT_CATEGORY_FOOT_DRIVE) {
+            continue;
+        }
+        const char* field = name ? part.name : part.protocol;
+        if (strlen(field) > strlen(longest)) {
+            longest = field;
+        }
+    }
+    return longest;
+}
+
 StatusJsonInputs widestInputs() {
     StatusJsonInputs in = {};
     in.diag.estop = false;  // "false" is the longer word
@@ -202,6 +218,16 @@ StatusJsonInputs widestInputs() {
     in.fbSpeedL = INT16_MIN;
     in.fbCurrentL = INT16_MIN;
     in.fbCurrentR = INT16_MIN;
+    // Both kill switches reported, and off: "false" is the longer word (#545).
+    in.fbKillReported = true;
+    in.fbKillL = false;
+    in.fbKillR = false;
+    // The Foot Drive at its widest (#545): the longest Foot Drive name in the
+    // registry, a protocol as long as the longest Foot Drive row's (the
+    // backend profiles' own are shorter), and "false".
+    in.footDriveName = longestFootDriveField(true);
+    in.footDriveProtocol = longestFootDriveField(false);
+    in.footDriveReportsFeedback = false;
     // A recorded run with the longest name its record holds and the widest
     // start time; "false" is the longer word (#451).
     in.seqRun.valid = true;

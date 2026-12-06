@@ -694,6 +694,8 @@
   };
   const labelOf = (name) => entryFor(SETTING_WORDS, name, "label");
   const unsetOf = (name) => entryFor(SETTING_WORDS, name, "unset");
+  // A word-valued Setting's values, each with the word a builder reads.
+  const valuesOf = (name) => entryFor(SETTING_WORDS, name, "values");
 
   // An RC Channel as the builder reads it, "SBUS#1 CH 5", from the source and
   // channel GET /api/rc/map gives it. The RC page and the Dashboard both say a
@@ -877,6 +879,7 @@
     nameOutputsWith,
     labelOf,
     unsetOf,
+    valuesOf,
     isRcChannelSource,
     rcSourceLabel,
     rcChannelTitle,
