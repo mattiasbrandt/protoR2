@@ -1771,6 +1771,22 @@ products:
     gate: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     included: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     sheet: flipsky-vesc-foot-drive.md
+    wiring_card:
+      supply: "its own drive battery, 14-60 V, 4S-12S. None from the board"
+      draw: "UNKNOWN. Each ESC is rated 70 A continuous"
+      logic: "3.3 V both ways. No level shifter"
+      wires:
+        - { from: "ESC 1 TX", to: "the board's Foot Drive RX", note: "VESC UART, crossed" }
+        - { from: "ESC 1 RX", to: "the board's Foot Drive TX", note: "VESC UART, crossed" }
+        - { from: "CAL, CAH", to: "ESC 2's CAL, CAH", note: "VESC UART, about 60 ohm across them" }
+        - { from: "PPM signal", to: "that foot's pin", note: "R/C PWM. Which ESC pin carries it is UNKNOWN" }
+        - { from: "GND", to: "the board's ground" }
+        - { from: "ADC2, both ESCs", to: "the board's Foot Drive kill line", note: "optional, pull-down to GND at the ESCs" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "A 12 V droid cannot use it. 14 V is the floor."
+        - "A starved ESC coasts until a timeout brake current is set in VESC Tool."
+      source: "1.1, 4.1, 4.2, 4.3, 7.1, 7.4, 8.1, 11"
     notes: |
       The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a
       droid: the support is written from the VESC 6.02 firmware source, and the
