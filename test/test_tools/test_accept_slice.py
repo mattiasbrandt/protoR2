@@ -168,6 +168,28 @@ class AcceptSlice(unittest.TestCase):
         self.block["gate"]["dirty"] = True
         self.assert_fails("gate result")
 
+    def test_a_failed_gate_run_names_each_failed_check_and_its_last_notes(self):
+        # The checks of a real slice_verify --json block, two of them failed.
+        fixture = json.loads((ROOT / "test" / "test_tools" / "fixtures"
+                              / "accept_slice_failed_checks.json").read_text())
+        self.block.update(fixture)
+        out = self.assert_fails("gate result")
+        self.assertIn("gate check failed: pio run -e artoo_esp32: exit 1", out)
+        self.assertIn("gate check failed: fenced paths: 1 touched", out)
+        self.assertIn("fenced path touched: src/drive_arbiter.cpp", out)
+        self.assertNotIn("gate self-tests", out)
+        # The last eight note lines, the error included; a multi-line note
+        # counts as its lines, so the oldest ones drop.
+        self.assertIn("error: 'kWindow' was not declared", out)
+        self.assertIn("note line 5", out)
+        self.assertNotIn("note line 4", out)
+
+    def test_a_block_without_checks_still_reports_ok_false(self):
+        self.block["ok"] = False
+        out = self.assert_fails("gate result")
+        self.assertIn("ok False", out)
+        self.assertNotIn("gate check failed", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,9 @@
 The coordinate-epic critic protocol, step 1, as one command. Each row prints
 PASS or FAIL, and a FAIL row says what to do next:
 
-  gate result      the block's `ok` is true and its tree was not dirty
+  gate result      the block's `ok` is true and its tree was not dirty; each
+                   gate check with `passed: false` is listed under it with
+                   its detail and the last lines of its notes
   head             the block's head is the worktree's HEAD
   base tip         the block's merge-base is the base's CURRENT tip
                    (`git rev-parse <base>`, not `git merge-base`). When the
@@ -81,11 +83,33 @@ def names(worktree: Path, *diff_args: str) -> set[str]:
     return set(git(worktree, "diff", "--name-only", *diff_args).stdout.split())
 
 
-def check_result(gate: dict, ok) -> Row:
+# Lines of a failed check's notes printed under the gate result row: the tail
+# is where a build or a test runner puts its error.
+NOTES_TAIL = 8
+
+
+def failed_checks(checks) -> list[str]:
+    """Each gate check with passed false, as lines: its label and detail, then
+    the last NOTES_TAIL lines of its notes. A block without a checks list
+    yields nothing; the row's detail still says ok false."""
+    lines = []
+    for check in checks if isinstance(checks, list) else []:
+        if not isinstance(check, dict) or check.get("passed") is not False:
+            continue
+        lines.append(f"gate check failed: {check.get('label', '?')}: {check.get('detail', '')}")
+        notes = check.get("notes")
+        notes = [line for note in notes if isinstance(note, str) for line in note.splitlines()] \
+            if isinstance(notes, list) else []
+        lines.extend(f"  {line}" for line in notes[-NOTES_TAIL:])
+    return lines
+
+
+def check_result(gate: dict, ok, checks=None) -> Row:
     dirty = gate.get("dirty")
     passed = ok is True and dirty is False
     return Row("gate result", passed, f"ok {ok}  dirty {dirty}",
-               "" if passed else "read the block's FAIL rows; fix, commit, and re-run the gate on a clean tree")
+               "" if passed else "fix what the failed checks say, commit, and re-run the gate on a clean tree",
+               failed_checks(checks))
 
 
 def check_head(worktree: Path, gate: dict) -> Row:
@@ -200,7 +224,7 @@ def evaluate(block: dict, worktree: Path, base: str, allow_gate_edit: bool = Fal
         raise Unreadable(f"--base {base!r} does not name a commit in {worktree}")
     tip = proc.stdout.strip()
     return [
-        check_result(gate, block.get("ok")),
+        check_result(gate, block.get("ok"), block.get("checks")),
         check_head(worktree, gate),
         check_base_tip(worktree, gate, base, tip),
         check_hashes(worktree, gate, tip, allow_gate_edit),

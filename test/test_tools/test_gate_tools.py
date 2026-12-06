@@ -9,6 +9,7 @@ suite as its first check.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -625,6 +626,68 @@ class OldGlossaryNameCheckReadsProse(unittest.TestCase):
 
     def test_unrelated_context_identifier_passes(self):
         self.assertFalse(self.fails("CONTEXT_HANDOFF_RE = re.compile("))
+
+
+@unittest.skipUnless(shutil.which("node"), "the load smoke runs node")
+class LoadSmoke(unittest.TestCase):
+    """Check 15: every data/*.js module loads in the web suites' harness,
+    suites paused or not. A copy of data/ and the harness, broken one way."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def copy(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copytree(self.ROOT / "data", tmp / "data")
+        shutil.copytree(self.ROOT / "test" / "test_web" / "helpers", tmp / "test" / "test_web" / "helpers")
+        return tmp
+
+    def test_the_shipped_modules_all_load(self):
+        result = slice_verify.check_load_smoke(self.ROOT)
+        self.assertTrue(result.passed, result.notes)
+        self.assertRegex(result.detail, r"^\d+ on \d+ pages$")
+
+    def test_a_module_that_throws_at_load_fails_and_is_named(self):
+        root = self.copy()
+        drive = root / "data" / "drive.js"
+        drive.write_text('throw new Error("deliberate break");\n' + drive.read_text())
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.detail, "1 throw at load")
+        self.assertIn("drive.js (drive.html): Error: deliberate break at drive.js:1", result.notes[0])
+
+    def test_a_missing_stand_in_fails_where_the_module_reaches_for_it(self):
+        # #545: a page called a PAApi lookup the stand-in did not pass through.
+        root = self.copy()
+        words = root / "test" / "test_web" / "helpers" / "shipped_words.cjs"
+        words.write_text(words.read_text().replace(
+            "return { labelOf, unsetOf,", "return { unsetOf,"))
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertTrue(any("labelOf" in note for note in result.notes), result.notes)
+
+    def test_a_module_on_no_page_fails(self):
+        root = self.copy()
+        (root / "data" / "orphan.js").write_text("window.PAOrphan = {};\n")
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertIn("orphan.js (-): on no page's data-scripts", result.notes[0])
+
+    def test_a_clean_report_from_a_failed_run_fails(self):
+        # The report line prints, then node exits 1 on a throw at teardown.
+        root = self.copy()
+        env = root / "test" / "test_web" / "helpers" / "page_module_env.js"
+        env.write_text(env.read_text() + '\nprocess.once("beforeExit", () => { throw new Error("harness cleanup failure"); });\n')
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.detail, "node exit 1")
+        self.assertTrue(any("harness cleanup failure" in note for note in result.notes), result.notes)
+
+    def test_no_report_is_a_failure_not_a_pass(self):
+        root = self.copy()
+        shutil.rmtree(root / "test")
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertTrue(result.detail.startswith("no report (exit "), result.detail)
 
 
 class RedBaseSelfTests(unittest.TestCase):

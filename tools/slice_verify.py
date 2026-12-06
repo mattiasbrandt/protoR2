@@ -63,6 +63,14 @@ files are never reported. Checks:
     not runtime heap: WiFi and lwIP buffers, the HTTP server, conditionally
     created tasks and transient allocations are outside it, and `make
     bench-auto`'s memory log stays the runtime truth (#468)
+15. every data/*.js module loads without throwing in the web suites' own
+    harness (test/test_web/helpers/page_module_env.js and the stand-ins it
+    uses, PAApi from helpers/shipped_words.cjs among them): each page's
+    data-scripts chain, the page staged with its default-set partials, run
+    once - and a module on no page fails too. It runs while the per-slice
+    suites are off (#464) and on a web-only diff: a module that throws at
+    load crashes every suite that boots it, which is how #545 broke three
+    suites on a missing stand-in with nothing in the gate to say so
 
 A web-only diff - every path in merge-base..HEAD matches WEB_ONLY_RES - cannot
 fail the native suite, the build budget or the task stack chains, so those
@@ -1273,6 +1281,114 @@ def check_gate_script(base_sha: str, expect_gate_edit: bool) -> CheckResult:
     return CheckResult("gate script in diff", f"{len(names)} files", False, notes)
 
 
+# The load smoke's driver: node, an ES module, given the repo root in
+# LOAD_SMOKE_ROOT_ENV. It prints ONE JSON line: {"pages", "modules", "loaded",
+# "failures": [{"page", "module", "error"}]}; anything else is a failed run.
+# It lives here rather than in a file of its own so it is hashed with the gate.
+LOAD_SMOKE_ROOT_ENV = "PROTOR2_LOAD_SMOKE_ROOT"
+LOAD_SMOKE_TIMEOUT = 180
+LOAD_SMOKE_DRIVER = r"""
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const root = process.env.PROTOR2_LOAD_SMOKE_ROOT;
+const data = join(root, "data");
+const failures = [];
+const late = [];
+// A rejection no module handles: recorded against the page, never left to
+// decide node's exit code.
+process.on("unhandledRejection", (error) => late.push(error));
+// The error and where it was thrown: vm puts "file.js:line" on the stack's
+// first line, the source excerpt after it, and the message below that.
+const say = (error) => {
+  const message = error instanceof Object && "message" in error ? `${error.name}: ${error.message}` : String(error);
+  const where = /([\w.-]+\.js:\d+)/.exec(String((error && error.stack) || "").split("\n")[0]);
+  return (where ? `${message} at ${where[1]}` : message).slice(0, 400);
+};
+const moduleOf = (error, fallback) => {
+  const hit = /([\w.-]+\.js):\d+/.exec(String((error && error.stack) || ""));
+  return hit ? hit[1] : fallback;
+};
+const { loadPageModule, HARNESS_SCRIPTS } = await import(
+  pathToFileURL(join(root, "test/test_web/helpers/page_module_env.js")).href);
+const harness = new Set(HARNESS_SCRIPTS);
+// A page as a build stages it: each PA:INCLUDE partial from the default asset
+// set when it has one, else from the data root (tools/gzip_fsdata.py, ADR 0065).
+const staged = (page) => readFileSync(join(data, page), "utf-8").replace(
+  /<!--\s*PA:INCLUDE\s+([\w.-]+\.html)(?:#[\w-]+)?\s*-->/g, (_d, partial) => {
+    const fromSet = join(data, "asset-sets", "default", partial);
+    return readFileSync(existsSync(fromSet) ? fromSet : join(data, partial), "utf-8");
+  });
+const declared = new Set();
+const loaded = new Set();
+let pages = 0;
+for (const page of readdirSync(data).filter((n) => n.endsWith(".html")).sort()) {
+  const html = staged(page);
+  const list = /data-scripts="([^"]*)"/.exec(html);
+  if (!list) continue;
+  const scripts = list[1].split(",").map((s) => s.trim().replace(/^\//, "")).filter((s) => s && !harness.has(s));
+  if (!scripts.length) continue;
+  pages += 1;
+  scripts.forEach((s) => declared.add(s));
+  const seed = {};
+  for (const island of html.matchAll(/<script\s+type="application\/json"\s+id="([^"]+)"\s*>([\s\S]*?)<\/script>/g)) {
+    seed[island[1]] = { textContent: island[2] };
+  }
+  late.length = 0;
+  try {
+    const env = loadPageModule(scripts.at(-1), { chain: scripts.slice(0, -1), seed });
+    await env.settle();
+  } catch (error) {
+    failures.push({ page, module: moduleOf(error, scripts.at(-1)), error: say(error) });
+    continue;
+  }
+  scripts.forEach((s) => loaded.add(s));
+  for (const error of late) {
+    failures.push({ page, module: moduleOf(error, scripts.at(-1)), error: "rejected at load: " + say(error) });
+  }
+}
+const modules = readdirSync(data).filter((n) => n.endsWith(".js") && !harness.has(n)).sort();
+for (const module of modules) {
+  if (!declared.has(module)) failures.push({ page: "-", module, error: "on no page's data-scripts, so never loaded" });
+}
+console.log(JSON.stringify({ pages, modules: modules.length, loaded: loaded.size, failures }));
+"""
+
+
+def check_load_smoke(root: Path = ROOT) -> CheckResult:
+    """Every data/*.js module loads in the web suites' harness (check 15)."""
+    label = "web modules load"
+    proc = run(["node", "--no-warnings", "--input-type=module", "-e", LOAD_SMOKE_DRIVER],
+               cwd=root, timeout=LOAD_SMOKE_TIMEOUT,
+               env={**os.environ, LOAD_SMOKE_ROOT_ENV: str(root)},
+               memory_limit=TEST_MEMORY_LIMIT_BYTES)
+    report = None
+    for line in reversed(proc.stdout.splitlines()):
+        try:
+            report = json.loads(line)
+            break
+        except json.JSONDecodeError:
+            continue
+    if not isinstance(report, dict) or not isinstance(report.get("failures"), list):
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-8:]
+        return CheckResult(label, f"no report (exit {proc.returncode})", False,
+                           ["the load smoke printed no report; tail:", *tail])
+    failures = report["failures"]
+    # A clean report from a run that then failed (a teardown throw, a timeout
+    # after the line) is still a failed run: the exit code is evidence too.
+    if proc.returncode != 0:
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-8:]
+        notes = [f"{f.get('module')} ({f.get('page')}): {f.get('error')}" for f in failures]
+        return CheckResult(label, f"node exit {proc.returncode}", False,
+                           [*notes, f"the load smoke exited {proc.returncode}; tail:", *tail])
+    if not failures:
+        return CheckResult(label, f"{report.get('modules')} on {report.get('pages')} pages", True, [])
+    notes = [f"{f.get('module')} ({f.get('page')}): {f.get('error')}" for f in failures]
+    notes.append("a module that throws at load in the harness crashes every suite that boots it;"
+                 " fix the module, or the stand-in it needs in test/test_web/helpers/")
+    return CheckResult(label, f"{len(failures)} throw at load", False, notes)
+
+
 def check_fenced_paths(base_sha: str, fences: list[str]) -> CheckResult:
     if not fences:
         return CheckResult("fenced paths", "none declared", True, [])
@@ -1566,6 +1682,9 @@ def main() -> int:
             ),
         )),
         check_deleted_tests(base_sha, args.expect_test_shrink),
+        # Outside the #464 pause and the web-only skip on purpose: loading is
+        # not the suite, and a load crash is what the paused suites hid (#545).
+        stage("load smoke", check_load_smoke),
     ]
 
     # pio run with explicit PLATFORMIO_CORE_DIR to avoid inheriting from shell,

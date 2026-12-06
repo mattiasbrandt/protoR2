@@ -25,6 +25,8 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-05
+
 ### Added
 
 #### How protoR2 is built
