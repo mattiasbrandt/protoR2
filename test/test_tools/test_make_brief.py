@@ -172,6 +172,14 @@ class ReviewBrief(unittest.TestCase):
         self.assertNotIn("{CHECK_SPECIFICALLY}", brief)
         self.assertNotIn("make_brief.py", brief)
 
+    def test_a_deeper_heading_stays_in_its_section(self):
+        sections = make_brief.focus_sections(
+            "## What the slice does\nChanges the gate.\n\n## Check specifically\n"
+            "Inspect the change.\n### Safety\nDo not bypass estop.\n## Notes\nnot ours\n")
+        self.assertEqual(sections["{CHECK_SPECIFICALLY}"],
+                         "Inspect the change.\n### Safety\nDo not bypass estop.")
+        self.assertEqual(sections["{SLICE_DOES}"], "Changes the gate.")
+
     def test_a_focus_missing_a_section_is_refused(self):
         rc, brief, err = self.render("## What the slice does\nSomething.\n\n## Check specifically\n\n")
         self.assertEqual((rc, brief), (1, None))

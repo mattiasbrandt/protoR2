@@ -56,7 +56,7 @@ REVIEW_TEMPLATE = SKILL_DIR / "reviewer-brief.md"
 # The --focus file's two headings, in this order; each fills one placeholder.
 FOCUS_SECTIONS = (("what the slice does", "{SLICE_DOES}"),
                   ("check specifically", "{CHECK_SPECIFICALLY}"))
-FOCUS_HEADING_RE = re.compile(r"^#+\s*(.+?)\s*$")
+FOCUS_HEADING_RE = re.compile(r"^(#+)\s*(.+?)\s*$")
 
 # A slug lands inside an HTML comment and inside a --jq string literal, so
 # quotes, whitespace and "--" are refused rather than escaped.
@@ -181,11 +181,14 @@ def focus_sections(text: str) -> dict[str, str]:
     naming what is missing when a heading is absent or its section empty."""
     wanted = dict(FOCUS_SECTIONS)
     found: dict[str, list[str]] = {}
-    current = None
+    current, level = None, 0
     for line in text.splitlines():
         heading = FOCUS_HEADING_RE.match(line)
-        if heading:
-            current = wanted.get(heading.group(1).lower())
+        # A section runs to the next heading at its own level or above; a
+        # deeper heading ("### Safety") and its text belong to it.
+        if heading and (current is None or len(heading.group(1)) <= level):
+            current = wanted.get(heading.group(2).lower())
+            level = len(heading.group(1))
             if current is not None:
                 found[current] = []
             continue
