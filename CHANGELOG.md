@@ -25,6 +25,8 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-06
+
 ### Added
 
 #### Foot Drive
