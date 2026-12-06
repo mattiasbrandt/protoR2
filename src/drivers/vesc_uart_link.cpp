@@ -360,6 +360,10 @@ DriveFeedback vescUartDriveFeedback(const VescSelectiveValues& esc1, const VescS
     fb.speedR = mix.swap ? rpm1 : rpm2;
     fb.currentL = mix.swap ? current2 : current1;
     fb.currentR = mix.swap ? current1 : current2;
+    // Each ESC's kill switch (status bit 21, bit 1), on its foot the same way.
+    fb.killReported = true;
+    fb.killL = mix.swap ? esc2.killSwitchActive : esc1.killSwitchActive;
+    fb.killR = mix.swap ? esc1.killSwitchActive : esc2.killSwitchActive;
     return fb;
 }
 

@@ -250,6 +250,8 @@ size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t can
 //     DriveFeedback. Both ESCs are on one pack, and ESC 1 is the one on the
 //     wire.
 //   - board temperature: the hotter of the two FETs, degC x 10 on both sides.
+//   - kill switch: each ESC's status bit, on its foot by the same swap
+//     (#545); killReported is always true here.
 // Every value is held to int16 rather than wrapped.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------

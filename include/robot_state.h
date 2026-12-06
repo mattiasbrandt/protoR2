@@ -393,6 +393,11 @@ struct RobotState {
     int16_t driveFeedbackSpeedL;
     int16_t driveFeedbackCurrentL;
     int16_t driveFeedbackCurrentR;
+    // Each foot's ESC kill switch, where the backend reports one
+    // (DriveFeedback.killReported, include/drive_backend.h; #545).
+    bool driveFeedbackKillReported;
+    bool driveFeedbackKillL;
+    bool driveFeedbackKillR;
     bool driveFeedbackValid;
     uint32_t driveFeedbackAtMs;
 
