@@ -281,6 +281,13 @@ VERIFICATION (software-verified cap)
 - Per-commit verification is the build, when you changed
   something that compiles. Do not run the existing tests "to be sure"; the
   one suite of a test file you edit is the only exception (the banner).
+- After touching any function on a task's deepest call route (the status
+  frame `buildStatusJson()` is on WebEvents'; `tools/task_stack_recipes.json`
+  names each task's chain), run
+  `python3 tools/check_task_stack_chains.py --env <env>` against the build you
+  already made, before the gate. It re-walks that image and fails a chain the
+  rule no longer allows; the gate's `task stack chains` row is otherwise where
+  you first hear of it (#545: +16 B). `--chip` is only for `--rewrite`.
 - Run the gate once, as your last step, on every slice, docs and CI-only
   slices included:
   `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its
