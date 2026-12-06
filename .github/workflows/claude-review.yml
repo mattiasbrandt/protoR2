@@ -111,6 +111,9 @@ jobs:
         id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
         env:
+          # The comment depends on the delegated review. Do not end the
+          # session while its reviewer is still running (#556).
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
           FACTORY_REVIEW_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           FACTORY_REVIEW_SINCE: ${{ steps.start.outputs.at }}
           # The hook appends a line per firing; the guard prints it (#552).
@@ -132,7 +135,8 @@ jobs:
             Review this pull request into main. The PR branch is checked out.
             Use the repo's own reviewer: by default, delegate the diff review
             to the `code-reviewer` subagent (.claude/agents/code-reviewer.md)
-            and hold it to AGENTS.md, including the safety-critical
+            and wait for its completed report before writing the review.
+            Hold it to AGENTS.md, including the safety-critical
             invariants. For a tiny diff you may read it directly instead; say
             which you did in the comment.
 
@@ -158,9 +162,11 @@ jobs:
             files.
 
             The comment's first line is exactly
-            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N fix=M -->`
+            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N fix=M complete=C -->`
             with N the number of numbered findings (0 when there are none)
-            and M how many of them are tagged `[fix]`.
+            and M how many of them are tagged `[fix]`. C is 1 only when the
+            diff review is finished, otherwise 0. An unfinished review is a
+            failed run even when its blocker comment was posted.
             The rework task reads both values, and the run fails without
             them. The comment's text never starts with `@claude`.
 
@@ -169,8 +175,8 @@ jobs:
             top-level comment posted with `gh pr comment`, even when you found
             nothing or could not finish; never reply in messages instead.
             If you could not finish, number the blocker as a `[decide]`
-            finding and include it in N, so it goes to the operator instead
-            of labelling the PR ready to merge.
+            finding and include it in N, and set C to 0. The failed run and
+            its failure issue then explain what blocked the review.
           claude_args: |
             --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
             --strict-mcp-config
@@ -196,7 +202,7 @@ jobs:
           python3 "$RUNNER_TEMP/factory.py" guard \
             --number "$PR" \
             --since "$SINCE" \
-            --mark "<!-- factory:review" --require-findings --what "review comment" \
+            --mark "<!-- factory:review" --require-findings --what "completed review comment" \
             --workflow .github/workflows/claude-review.yml \
             --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
           # The review is current again: clear the "commits since" note.

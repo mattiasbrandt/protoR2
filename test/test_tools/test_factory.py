@@ -329,6 +329,28 @@ class PinnedTools(unittest.TestCase):
 
 
 class Guard(unittest.TestCase):
+    def test_review_guard_requires_completed_review(self):
+        since = "2026-12-06T14:33:56Z"
+        # The known #555 failure posted a blocker and passed the old guard.
+        for header, expected in (
+                ("findings=1 fix=0", 1),
+                ("findings=1 fix=0 complete=0", 1),
+                ("findings=1 fix=0 complete=1", 0)):
+            review = c(f.BOT, f"<!-- factory:review sha=abcdef0 {header} -->\n"
+                       "1. [decide] Review result.", "2026-12-06T14:34:27Z")
+            with self.subTest(header=header), \
+                    mock.patch.object(f, "comments_of", return_value=[review]), \
+                    mock.patch.object(sys, "stdout", io.StringIO()):
+                self.assertEqual(f.main(["--repo", "o/r", "guard", "--number", "555",
+                                         "--since", since, "--mark", f.REVIEW_MARK,
+                                         "--require-findings", "--what", "completed review"]), expected)
+
+    def test_unfinished_body_cannot_claim_completion(self):
+        review = c(f.BOT, "<!-- factory:review sha=abcdef0 findings=1 fix=0 complete=1 -->\n"
+                   "Review not finished. This is not a clean review.\n"
+                   "1. [decide] Whole PR: no review was completed.", "2026-12-06T14:34:27Z")
+        self.assertFalse(f.review_complete(review))
+
     def test_counts_marked_comments_since_start(self):
         since = "2026-11-30T10:00:00Z"
         cs = [c(f.BOT, f"{f.REVIEW_MARK} old", "2026-11-30T09:00:00Z"),
@@ -361,10 +383,17 @@ class ReviewStop(unittest.TestCase):
         read.assert_not_called()
 
     def test_completed_review_can_stop(self):
-        review = c(f.BOT, "<!-- factory:review sha=abcdef0 findings=0 fix=0 -->\nNo findings.",
+        review = c(f.BOT, "<!-- factory:review sha=abcdef0 findings=0 fix=0 complete=1 -->\nNo findings.",
                    "2026-12-05T22:04:00Z")
         decision, _ = self.run_hook([review])
         self.assertNotIn("decision", decision)
+
+    def test_unfinished_review_gets_completion_reminder(self):
+        review = c(f.BOT, "<!-- factory:review sha=abcdef0 findings=1 fix=0 complete=0 -->\n"
+                   "Review not finished.\n1. [decide] Reviewer still running.",
+                   "2026-12-05T22:04:00Z")
+        decision, _ = self.run_hook([review])
+        self.assertEqual(decision["decision"], "block")
 
     def test_only_a_fresh_bot_review_with_findings_counts(self):
         for review in (
