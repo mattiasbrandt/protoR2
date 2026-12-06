@@ -99,7 +99,7 @@ void handleStatusGet(WebRequest& req) {
 // counters substituted, so it is bounded by the format string and the longest
 // registry name rather than by device state. The worst case - firebeetle2's
 // labels, "Hoverboard, hacked firmware" (27 chars, the longest part name) and
-// both counters at ULONG_MAX - is 589 bytes plus the terminator (#546), so
+// both counters at ULONG_MAX - is 590 bytes plus the terminator (#546), so
 // 768 bytes keeps headroom and fits a stack frame.
 void handleSerialGet(WebRequest& req) {
     char body[768];
