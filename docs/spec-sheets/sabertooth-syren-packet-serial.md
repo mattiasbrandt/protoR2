@@ -173,6 +173,7 @@ From DE's *Sabertooth 2x32* manual, read 2026-12-06.
 | Peak current | 64 A per channel |
 | 5 V output | 1 A |
 | S1, S2, A1, A2 input range | 0-5 V typical |
+| Digital logic high | 2.7-5 V; *"3.3 or 2.7 volt microcontrollers without the need for level translators"* |
 
 **Legacy packet serial.** *"For compatibility with existing programs, Sabertooth
 2x32 supports the same 4 character packet serial commands as previous generation
@@ -201,7 +202,10 @@ currents to be read back from the Sabertooth."*
   To enable the M2 output, connect the A2 terminal to 5V. If these connections
   are broken and emergency stops are enabled, the motors will stop immediately."*
   This is the opposite pull from the 2x25's and SyRen's S2 (Section 7.2).
-- **S2** is the serial RX return for the readback commands, not a stop input.
+- **S2 is the 2x32's serial TX, an output**: *"When using serial, S1 is the RX
+  port and S2 is the TX port."* Wire it to the host's RX only for readback. It is
+  not a stop input, so never tie it to the other S2 lines or to the Foot Kill
+  Line.
 
 **Configured in DEScribe**, DE's PC configuration tool, over USB:
 
@@ -473,8 +477,9 @@ Verbatim, and near-identical in the Sabertooth 2x25 V2 and SyRen 10 manuals:
 > liveness, or an armed timeout. It works when the MCU has hung.
 
 > [!NOTE]
-> **The Sabertooth 2x32 is different:** in serial mode its S2 is the RX return,
-> and its stop inputs are A1 and A2, active low and *pulled down*, enabled by
+> **The Sabertooth 2x32 is different:** S2 is the 2x32's serial TX, an output;
+> wire it to the host's RX only for readback. It is not a stop input, so never tie
+> it to the other S2 lines or to the Foot Kill Line. Its stop inputs are A1 and A2, active low and *pulled down*, enabled by
 > DIP 6 OFF (Section 4.5). One line held low still stops all three, but a 2x32
 > needs it driven high to run.
 
@@ -485,7 +490,14 @@ Verbatim, and near-identical in the Sabertooth 2x25 V2 and SyRen 10 manuals:
 > stays pulled high and nothing happens -- harmless but useless. It becomes
 > *harmful* if that pin is ever driven low (misconfiguration, or boot state), which
 > would e-stop both controllers. Do not copy that wiring without understanding it.
-> Whether it serves some other purpose in that build is `UNKNOWN`.
+>
+> On Printed Droid's **2x32A** page (read 2026-12-06) the same `S2 -> Rx2`
+> row, for Padawan 360 and Padawan Shadow, is the 2x32's TX readback wire, as
+> DE's manual describes. That page also says *"S1 & S2 are daisy chained:
+> Controller - Sabertooth - Syren10"*. Chaining a 2x32's S2 to a SyRen's S2
+> drives the SyRen's stop input from the Sabertooth's TX, so **a SyRen's S2 must
+> not be chained to a 2x32**. Whether the SyRen page's table means the same is
+> `UNKNOWN`.
 
 ### 7.3 The floating-S1 pull-down
 
@@ -650,7 +662,7 @@ it is not optional.
 - Field: Serial timeout on Sabertooth 2x32. Value: a DEScribe setting; cmd 14 over legacy packets *expected, unverified*.
 - Field: Serial timeout on SyRen 10. Value: **not documented; UNKNOWN.**
 - Field: Serial timeout on Sabertooth 2x25 V1. Value: **not documented; UNKNOWN.**
-- Field: Hardware e-stop. Value: **S2 active-low**, 2x25 and SyRen, tie all S2 together. 2x32: **A1/A2**, DIP 6 OFF, active low, pulled down, tie to 5 V to run.
+- Field: Hardware e-stop. Value: **S2 active-low**, 2x25 and SyRen, tie all S2 together. 2x32: **A1/A2**, DIP 6 OFF, active low, pulled down, tie to 5 V to run; its S2 is its serial TX, never tied to the other S2 lines.
 - Field: Readback. Value: none over legacy packets; 2x32 only over its CRC protocol with an RX wire.
 - Field: Ramping and deadband. Value: cmd 16 / 17, **persist in EEPROM, apply in all modes**.
 - Field: Library throttle clamp. Value: **+/-126**, not the documented +/-127.
@@ -668,13 +680,18 @@ it is not optional.
    brake state"*), but no document states it. Matters for a droid on a slope. Test:
    with the driver powered and the timeout expired, compare shaft resistance by
    hand against the driver unpowered.
-4. **What Printed Droid's `S2 -> Rx2` wiring is for.** In packet serial S2 is the
-   e-stop input. Harmless as drawn, harmful if that pin is ever driven low.
+4. **What Printed Droid's `S2 -> Rx2` wiring is for.** On a 2x25 or a SyRen, in
+   packet serial S2 is the e-stop input: harmless as drawn, harmful if that pin
+   is ever driven low. On the 2x32A page it is the 2x32's TX readback wire
+   (Section 7.2); the SyRen page's intent is still `UNKNOWN`.
 5. **Foot motor current draw.** No project states figures for NPC-2212 or scooter
    motors; the only proxy is Padawan360's wire-gauge advice (12 AWG feet, 14 AWG
    dome). The NPC datasheet or an astromech.net drive-motor thread would settle it.
 6. **Brownout on motor inrush.** Not mentioned in any project source read.
    `UNKNOWN` whether it is a real problem in these builds.
+7. **Does a Sabertooth 2x32 honour commands 14-17 over legacy packets?** Settled
+   by DE's legacy packet serial application note (unread), then the Section 7.1
+   bench test.
 
 ## 13. Sources
 

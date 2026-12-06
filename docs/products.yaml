@@ -1192,8 +1192,9 @@ products:
       send 0xAA once (#562); a SyRen power-cycled on its own stays deaf until the droid
       reboots, so it is powered together with the controller. Boot noise on the TX
       line can mis-baud it until a power cycle, so the 10k pull-down from S1 to 0V
-      is required wiring. On a shared line the Sabertooth stays at its factory 9600
-      and the SyRen autobauds to it; the driver never sends command 15.
+      is required wiring. On a shared line the Sabertooth keeps its rate (factory
+      9600, or whatever the builder set and matched in the droid setting), the
+      SyRen autobauds to it, and the driver never sends command 15.
 
       S2 e-stop (#566): in packet serial, firebeetle2's Foot Kill Line may also run
       to the SyRen's S2, held low while the Latching Estop is latched. Optional for
@@ -1706,8 +1707,9 @@ products:
       Starving it does not reliably stop it. #308 records that the serial timeout
       "stops the motors when starved -- unlike the hoverboard, which drifts", and
       include/drive_backend.h used to say that starving a packet-serial controller
-      "makes the wheels STOP". That holds only for a 2x25 V2 (or newer) on which
-      command 14 was sent since its last power-up:
+      "makes the wheels STOP". That holds only for a 2x25 V2 on which command 14
+      was sent since its last power-up (on a 2x32, expected, unverified: see
+      below):
       - the timeout is off by default and does not survive a controller power
         cycle or brownout, which the host cannot detect on a one-way bus;
       - the 2x25 V1 manual documents commands 0-13 only, so a V1 may have no
@@ -1722,7 +1724,8 @@ products:
 
       What the driver's begin() has to do (#562, #563, #564):
       - send 0xAA once at the line's baud, at least 2 s after power-up (needed by
-        V1 devices such as a SyRen on the same line; harmless on a V2);
+        V1 devices such as a SyRen on the same line; harmless on a 2x25 V2; on a
+        2x32 expected, unverified);
       - send command 14 with a 200 ms timeout on every boot, because on a 2x25 V2
         it does not persist and cannot be read back;
       - never send baud (15), ramping (16) or deadband (17): all persist in EEPROM,
@@ -1742,10 +1745,13 @@ products:
       2x25's S2 or the 2x32's A1 and A2, low while the Latching Estop is latched and
       from boot until driving is allowed. Optional for the builder, packet serial
       only. Whether a 2x32 reads 3.3 V on A1/A2 as run is expected, unverified (its
-      manual says 5 V). artoo-esp32 has no stop line (#567).
+      manual says to tie them to 5 V, and also that logic high is 2.7-5 V in
+      digital input modes). The 2x32's S2 is its serial TX, an output: never tie
+      it to the Foot Kill Line or to another S2. artoo-esp32 has no stop line
+      (#567).
 
-      Baud: 9600, the factory default of the 2x32, the 2x25 V2 and the SyRen, so
-      nothing needs provisioning; a builder whose controller was set to another rate
+      Baud: 9600, the factory default of the 2x32 and the 2x25 V2; the SyRen
+      autobauds to it. So nothing needs provisioning; a builder whose controller was set to another rate
       changes one droid setting to match. The driver never sends command 15 (#562).
       The drive tick is 20 ms: at 9600 a drive update (two packets) plus a dome
       update (one) takes 12.5 ms, 62 % of the tick. The UART buffers it, so DriveTask
