@@ -1174,26 +1174,26 @@ products:
         observes that a SyRen in R/C mode needs no new code there; not tried on
         this project's hardware. This is the way with any Foot Drive.
       - Packet serial shares the Foot Drive wire, and only when the Foot Drive is a
-        Sabertooth on that wire (SyRen at 129, Sabertooth at 128). Neither board has
-        a free pin for a second wire (#559, #560).
+        Sabertooth on that wire (SyRen at 129, Sabertooth at 128). artoo-esp32 has
+        no spare UART for a second wire, and firebeetle2 no free pin (#559, #560).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
 
       No documented serial failsafe. The SyRen manuals document commands 0-3 only,
       so whether one honours command 14 is UNKNOWN (the sheet's Open Item 1), and
-      the droid does not send it (#563). The dome relies on the 50 Hz zero frames
-      and the dome command timeout above the seam. The Foot Drive seam's
+      the driver will not send it (#563). The dome is to rely on the 50 Hz zero
+      frames and the dome command timeout above the seam. The Foot Drive seam's
       packet-serial case (include/drive_backend.h: a 2x25 V2 armed with command 14
       stops when starved) must not be read across to the SyRen: an unarmed one holds
       its last command, and the dome keeps turning.
 
-      It is a V1 autobaud device. The droid waits at least 2 s after boot and sends
-      0xAA once (#562); a SyRen power-cycled on its own stays deaf until the droid
+      It is a V1 autobaud device. The driver is to wait at least 2 s after boot and
+      send 0xAA once (#562); a SyRen power-cycled on its own stays deaf until the droid
       reboots, so it is powered together with the controller. Boot noise on the TX
       line can mis-baud it until a power cycle, so the 10k pull-down from S1 to 0V
       is required wiring. On a shared line the Sabertooth stays at its factory 9600
-      and the SyRen autobauds to it; the droid never sends command 15.
+      and the SyRen autobauds to it; the driver never sends command 15.
 
       S2 e-stop (#566): in packet serial, firebeetle2's Foot Kill Line may also run
       to the SyRen's S2, held low while the Latching Estop is latched. Optional for
@@ -1717,10 +1717,10 @@ products:
       - an unarmed or V1 controller holds its last command, which is what the
         header's DriveStarvation::Drifts means ("holds the last command it was
         given"), not Stops. A held throttle does not decay the way a drift does.
-      So the row declares Drifts (#563), and its continuity deadline means
+      So the row is to declare Drifts (#563), and its continuity deadline means
       something only while the timeout is armed. The header comment says so.
 
-      What the driver's begin() does (#562, #563, #564):
+      What the driver's begin() has to do (#562, #563, #564):
       - send 0xAA once at the line's baud, at least 2 s after power-up (needed by
         V1 devices such as a SyRen on the same line; harmless on a V2);
       - send command 14 with a 200 ms timeout on every boot, because on a 2x25 V2
@@ -1746,10 +1746,10 @@ products:
 
       Baud: 9600, the factory default of the 2x32, the 2x25 V2 and the SyRen, so
       nothing needs provisioning; a builder whose controller was set to another rate
-      changes one droid setting to match. The droid never sends command 15 (#562).
+      changes one droid setting to match. The driver never sends command 15 (#562).
       The drive tick is 20 ms: at 9600 a drive update (two packets) plus a dome
       update (one) takes 12.5 ms, 62 % of the tick. The UART buffers it, so DriveTask
-      does not block. For comparison the hoverboard's 8-byte frame at 115200 takes
+      need not block. For comparison the hoverboard's 8-byte frame at 115200 takes
       0.69 ms.
 
       Telemetry: the legacy packets are write-only, so nothing comes back - no
@@ -1759,9 +1759,9 @@ products:
       and out of scope (#568). The row's capability word is 0 (no feedback), and
       every surface already decides by that bit.
 
-      Board sets: firebeetle2 drives it on the Foot Drive lane (#559). On
-      artoo-esp32 it replaces the hoverboard on S1, picked at runtime; ADR 0029 and
-      ADR 0042 were amended 2026-12-06 (#567).
+      Board sets: on firebeetle2 it is to take the Foot Drive lane (#559). On
+      artoo-esp32 it may replace the hoverboard on S1, picked at runtime; ADR 0029
+      and ADR 0042 were amended 2026-12-06 (#567). No driver exists yet.
 
       Builder provisioning is work for the docs, not the code: DIP switches,
       address 128, the battery-type switch, the baud setting, and on a 2x32 the

@@ -635,8 +635,8 @@ it is not optional.
 - Field: Address range. Value: 128 to 135, set by DIP 4/5/6. 2x32: DIP 5 ON = 128, OFF = alternate (default 129).
 - Field: Foot Sabertooth address. Value: **128** (hobby convention).
 - Field: Dome SyRen address. Value: **129** (hobby convention).
-- Field: Mode DIP. Value: packet serial = SW1 DOWN, SW2 DOWN.
-- Field: Battery DIP. Value: SW3 UP = non-lithium, DOWN = lithium 3.0 V/cell.
+- Field: Mode DIP. Value: 2x25 and SyRen: packet serial = SW1 DOWN, SW2 DOWN. 2x32: DIP 1 and 2 also pick the mode; its positions are in the manual's figures, not transcribed here.
+- Field: Battery DIP. Value: 2x25 and SyRen: SW3 UP = non-lithium, DOWN = lithium 3.0 V/cell. 2x32: DIP 3 OFF = battery protect, type set in DEScribe.
 - Field: Direction. Value: **one-way, transmit only**. No ACK, no telemetry.
 - Field: Devices per line. Value: 8 total across both product families.
 - Field: Baud rates. Value: 2400, 9600, 19200, 38400; also 115200 on the 2x32 (set in DEScribe).
