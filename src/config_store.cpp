@@ -775,7 +775,7 @@ uint32_t configCacheSbusTimeoutMs() {
     return timeoutMs;
 }
 
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
 void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax) {
     taskENTER_CRITICAL(&configCacheMux);
     settings->reverseLeft = configCache.drive.footReverseLeft;
@@ -784,6 +784,9 @@ void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax) {
     *speedLimitMax = configCache.drive.speedLimitMax;
     taskEXIT_CRITICAL(&configCacheMux);
 }
+#endif
+
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 
 uint8_t configCacheVescEsc2CanId() {
     taskENTER_CRITICAL(&configCacheMux);

@@ -70,12 +70,14 @@ void configCacheReadRcAxes(uint8_t mode, RcBindingConfig* driveSpeed, RcBindingC
 // configCacheSbusTimeoutMs: drive.sbusTimeoutMs, the RC signal watchdog's
 // timeout.
 uint32_t configCacheSbusTimeoutMs();
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
 // configCacheReadFootMix: the three Foot Mixer Settings and drive.speedLimitMax,
-// read together under one lock. The Flipsky Mini V6 MK5 drive backend reads
-// them every tick (#541, #543), which is what keeps each Setting Immediate,
-// without a second whole ConfigSnapshot on DriveTask's stack.
+// read together under one lock. The Flipsky Mini V6 MK5 and Sabertooth drive
+// backends read them every tick (#541, #543, #571), which is what keeps each
+// Setting Immediate, without a second whole ConfigSnapshot on DriveTask's stack.
 void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax);
+#endif
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 // configCacheVescEsc2CanId: components.footDrive.esc2CanId, the second Flipsky
 // Mini V6 MK5's CAN id as the builder set it, or kVescEsc2CanIdFind
 // (include/vesc_uart_link.h) to find it. The VESC UART backend reads it once,

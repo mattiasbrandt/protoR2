@@ -1682,11 +1682,11 @@ products:
     name: Sabertooth 2x32
     family: foot_drive
     protocol: de_packet_serial
-    status: roadmap
+    status: supported
     confirmed_on_droid: false
     capabilities: []
-    gate: null
-    included: 0
+    gate: PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    included: PA_CAP_DRIVE_BACKEND_SABERTOOTH
     sheet: sabertooth-syren-packet-serial.md
     notes: |
       The lineup names the Sabertooth 2x32 (#561). Dimension Engineering marks the

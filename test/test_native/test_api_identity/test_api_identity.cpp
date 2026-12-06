@@ -33,6 +33,7 @@ constexpr const char* kCapabilities =
     "\"PA_CAP_NATIVE_WIFI\":true,\"PA_CAP_HOSTED_WIFI\":false,"
     "\"PA_CAP_DRIVE_BACKEND_HOVERBOARD\":true,"
     "\"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC\":false,"
+    "\"PA_CAP_DRIVE_BACKEND_SABERTOOTH\":false,"
     "\"PA_CAP_DEDICATED_AUDIO_UART\":false}";
 
 constexpr const char* kBuildFlags =

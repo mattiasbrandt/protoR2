@@ -35,7 +35,7 @@
 // changes the driver, not the product (GLOSSARY.md "Component Protocol"), so
 // it is not a second registry row: it is the components.footDrive.protocol
 // Setting, boot-latched like the member. A member with one backend, the
-// hoverboard, ignores it. The value's word is the protocol id the backend's
+// hoverboard or the Sabertooth 2x32 (#571), ignores it. The value's word is the protocol id the backend's
 // profile carries, so the Setting, the profile and the log say one word.
 // -----------------------------------------------------------------------------
 enum class FootDriveProtocol : uint8_t {
