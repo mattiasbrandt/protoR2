@@ -6,7 +6,8 @@
 // request in flight, ESC 2's id found (one, none, two) or set, the search
 // window that asks again on none, and the refusal; and the reads back (#547): each ESC's app config judged (coasts,
 // brakes, unreadable), the telemetry mapped onto DriveFeedback, and duty
-// every tick while a read waits. What the link writes is split back into
+// every tick while a read waits. Both feet or neither (#555): the commanded
+// duty only while both ESCs answer, zero to both while either is quiet. What the link writes is split back into
 // frames by the codec's own receiver, so a frame counts only if a VESC would
 // accept it.
 // =============================================================================
@@ -159,6 +160,41 @@ void valuesReplies(int16_t tempX10, int32_t currentX100, int32_t erpm, int16_t v
 
 VescUartLink g_link;
 
+// The two ESCs on the far end of the fake serial, each answering or not: one
+// 50 Hz tick, and a read it starts is answered by the ESC it was asked of
+// when that ESC answers. ESC 2's reads are the ones forwarded over CAN; its
+// app config names esc2Id. What the tick wrote is returned.
+Written tickWithEscs(uint32_t t, int16_t left, int16_t right, bool esc1Answers, bool esc2Answers,
+                     uint8_t esc2Id) {
+    vescUartLinkTick(&g_link, kPort, t, left, right);
+    Written w = takeWritten();
+    if (w.frames < 3) {
+        return w;
+    }
+    const uint8_t* read = w.payload[w.frames - 1];
+    const bool toEsc2 = read[0] == kVescCommForwardCan;
+    const uint8_t command = toEsc2 ? read[2] : read[0];
+    if (toEsc2 ? !esc2Answers : !esc1Answers) {
+        return w;
+    }
+    if (command == kVescCommGetAppconf) {
+        appconfReplies(kVescAppconfSignature, toEsc2 ? esc2Id : 0, 1000, 5.0f);
+    } else if (command == kVescCommGetValuesSelective) {
+        valuesReplies(300, 0, 0, 252, 0x00);
+    }
+    return w;
+}
+
+// Ticks from t, both ESCs answering, until both have answered a telemetry
+// read; returns the next tick's time.
+uint32_t untilBothAnswer(uint32_t t, uint8_t esc2Id) {
+    for (int i = 0; i < 50 && g_link.waitingForBoth; ++i, t += 20) {
+        tickWithEscs(t, 0, 0, true, true, esc2Id);
+    }
+    TEST_ASSERT_FALSE_MESSAGE(g_link.waitingForBoth, "both ESCs answered and the feet are still held");
+    return t;
+}
+
 }  // namespace
 
 void setUp() {
@@ -167,19 +203,29 @@ void setUp() {
 void tearDown() {}
 
 // The builder set ESC 2's id: no ping, and every tick carries both feet's
-// duty, ESC 1's direct and ESC 2's forwarded to that id.
+// duty, ESC 1's direct and ESC 2's forwarded to that id. Until both ESCs have
+// answered, that duty is zero; once both have, it is the commanded one.
 void test_duty_goes_to_esc1_and_forwarded_to_esc2() {
     vescUartLinkBegin(&g_link, 7);
     TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
+    TEST_ASSERT_TRUE(g_link.waitingForBoth);
 
     vescUartLinkTick(&g_link, kPort, 0, 600, -250);
     Written w = takeWritten();
 
     // Then, after both duty frames, the first read: ESC 1's app config.
     TEST_ASSERT_EQUAL_UINT(3, w.frames);
+    assertDuty(w.payload[0], w.len[0], 0);
+    assertForwardedDuty(w.payload[1], w.len[1], 7, 0);
+    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
+    TEST_ASSERT_TRUE(g_link.waitingForBoth);
+
+    const uint32_t t = untilBothAnswer(20, 7);
+    vescUartLinkTick(&g_link, kPort, t, 600, -250);
+    w = takeWritten();
+    TEST_ASSERT_TRUE(w.frames >= 2);
     assertDuty(w.payload[0], w.len[0], 60000);
     assertForwardedDuty(w.payload[1], w.len[1], 7, -25000);
-    assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
 // Discovery starts with one ping, and while it is unanswered no second one
@@ -214,7 +260,8 @@ void test_one_request_in_flight_and_zero_frames_while_it_is_pending() {
     TEST_ASSERT_EQUAL(VescUartLinkState::Discovering, g_link.state);
 }
 
-// ESC 1 lists exactly one id: that is ESC 2, and the next frames drive both.
+// ESC 1 lists exactly one id: that is ESC 2, and the next frames go to both,
+// held at zero until both ESCs answer a read.
 void test_one_id_found_is_esc2() {
     vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
@@ -229,16 +276,18 @@ void test_one_id_found_is_esc2() {
     TEST_ASSERT_EQUAL_UINT8(42, g_link.esc2CanId);
     TEST_ASSERT_TRUE(g_link.esc2CanIdFound);
     TEST_ASSERT_EQUAL(VescUartRequest::Appconf, g_link.inFlight);
+    TEST_ASSERT_TRUE(g_link.waitingForBoth);
     TEST_ASSERT_EQUAL_UINT(3, w.frames);
-    assertDuty(w.payload[0], w.len[0], 30000);
-    assertForwardedDuty(w.payload[1], w.len[1], 42, 40000);
+    assertDuty(w.payload[0], w.len[0], 0);
+    assertForwardedDuty(w.payload[1], w.len[1], 42, 0);
     assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
 // No id inside the search window: ESC 2 may still be starting, so the link
 // asks again rather than refusing (kVescEsc2SearchWindowMs, operator
 // 2026-12-06 on #545). ESC 1 stays held at zero and nothing is forwarded
-// until the id is known; one id in a later reply drives.
+// until the id is known; one id in a later reply addresses both, held at
+// zero until both ESCs answer.
 void test_no_id_inside_the_window_asks_again_then_one_id_drives() {
     vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
@@ -262,8 +311,8 @@ void test_no_id_inside_the_window_asks_again_then_one_id_drives() {
 
     TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
     TEST_ASSERT_EQUAL_UINT8(42, g_link.esc2CanId);
-    assertDuty(w.payload[0], w.len[0], 30000);
-    assertForwardedDuty(w.payload[1], w.len[1], 42, 40000);
+    assertDuty(w.payload[0], w.len[0], 0);
+    assertForwardedDuty(w.payload[1], w.len[1], 42, 0);
 }
 
 // No id once the window has run out, counted from the first ping: ESC 2 is
@@ -328,8 +377,8 @@ void test_the_override_is_used_without_a_ping() {
     TEST_ASSERT_EQUAL(VescUartLinkState::Driving, g_link.state);
     TEST_ASSERT_FALSE(g_link.esc2CanIdFound);
     TEST_ASSERT_EQUAL_UINT(3, w.frames);
-    assertDuty(w.payload[0], w.len[0], -100000);
-    assertForwardedDuty(w.payload[1], w.len[1], 0, 100000);
+    assertDuty(w.payload[0], w.len[0], 0);
+    assertForwardedDuty(w.payload[1], w.len[1], 0, 0);
     assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
 }
 
@@ -371,7 +420,8 @@ void test_appconf_unknown_signature_is_unreadable() {
 
 // A read whose reply has not come holds the slot, and every tick still sends
 // both duty frames at 50 Hz and nothing else, until the read times out; a
-// quiet window follows before the read is asked again.
+// quiet window follows before the read is asked again. Neither ESC has
+// answered yet, so both frames carry zero.
 void test_duty_every_tick_while_a_read_is_pending() {
     vescUartLinkBegin(&g_link, 7);
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
@@ -381,14 +431,115 @@ void test_duty_every_tick_while_a_read_is_pending() {
         vescUartLinkTick(&g_link, kPort, t, 400, -400);
         Written w = takeWritten();
         TEST_ASSERT_EQUAL_UINT(2, w.frames);
-        assertDuty(w.payload[0], w.len[0], 40000);
-        assertForwardedDuty(w.payload[1], w.len[1], 7, -40000);
+        assertDuty(w.payload[0], w.len[0], 0);
+        assertForwardedDuty(w.payload[1], w.len[1], 7, 0);
     }
     vescUartLinkTick(&g_link, kPort, 2 * kVescReadReplyTimeoutMs, 400, -400);
     Written w = takeWritten();
     TEST_ASSERT_EQUAL_UINT(3, w.frames);
     assertRead(w.payload[2], w.len[2], -1, kVescCommGetAppconf);
     TEST_ASSERT_EQUAL_UINT8(2, g_link.esc[kVescEsc1].appconfAttempts);
+}
+
+// Both ESCs answering: a telemetry read that waits for its reply does not
+// stop the commanded duty, which goes to both every tick until the read
+// times out.
+void test_commanded_duty_every_tick_while_a_read_is_pending() {
+    vescUartLinkBegin(&g_link, 7);
+    uint32_t t = untilBothAnswer(0, 7);
+
+    // The next read goes out and is not answered.
+    bool asked = false;
+    for (int i = 0; i < 10 && !asked; ++i, t += 20) {
+        asked = tickWithEscs(t, 400, -400, false, false, 7).frames == 3;
+    }
+    TEST_ASSERT_TRUE(asked);
+    const uint32_t askedAt = t - 20;
+    for (; t < askedAt + kVescReadReplyTimeoutMs; t += 20) {
+        vescUartLinkTick(&g_link, kPort, t, 400, -400);
+        Written w = takeWritten();
+        TEST_ASSERT_EQUAL_UINT(2, w.frames);
+        assertDuty(w.payload[0], w.len[0], 40000);
+        assertForwardedDuty(w.payload[1], w.len[1], 7, -40000);
+    }
+}
+
+// ESC 2's id set, and ESC 2 never answers -- a wrong id, or ESC 2 not on the
+// CAN bus. ESC 1 answers every read, and still neither foot moves: both get
+// zero duty every tick, ESC 2's forwarded to the id set, for as long as it
+// stays quiet (#555: one foot driven alone pivots the droid).
+void test_an_esc2_that_never_answers_holds_both_feet_at_zero() {
+    vescUartLinkBegin(&g_link, 7);
+    for (uint32_t t = 0; t <= 3000; t += 20) {
+        const Written w = tickWithEscs(t, 800, 800, true, false, 7);
+        TEST_ASSERT_TRUE(w.frames >= 2);
+        assertDuty(w.payload[0], w.len[0], 0);
+        assertForwardedDuty(w.payload[1], w.len[1], 7, 0);
+        TEST_ASSERT_TRUE(g_link.waitingForBoth);
+    }
+    // ESC 1 did answer: it is ESC 2 the feet wait for.
+    TEST_ASSERT_TRUE(g_link.esc[kVescEsc1].valuesFresh);
+    TEST_ASSERT_FALSE(g_link.esc[kVescEsc2].valuesSeen);
+}
+
+// Both answering, the droid drives; ESC 2 drops off mid-drive. Within
+// kVescBothAnsweredWindowMs of its last reply both feet are held at zero,
+// every tick, while ESC 1 goes on answering; when ESC 2 answers again the
+// commanded duty comes back. A hold, not a latch.
+void test_esc2_going_quiet_mid_drive_holds_both_feet_until_it_answers() {
+    vescUartLinkBegin(&g_link, 7);
+    uint32_t t = untilBothAnswer(0, 7);
+    const uint32_t esc2LastAnswer = g_link.esc[kVescEsc2].valuesAtMs;
+
+    bool held = false;
+    for (; t <= esc2LastAnswer + kVescBothAnsweredWindowMs + 2000; t += 20) {
+        const Written w = tickWithEscs(t, 500, 500, true, false, 7);
+        TEST_ASSERT_TRUE(w.frames >= 2);
+        if (t < esc2LastAnswer + kVescBothAnsweredWindowMs) {
+            assertDuty(w.payload[0], w.len[0], 50000);
+            assertForwardedDuty(w.payload[1], w.len[1], 7, 50000);
+        } else {
+            // Past the window, and every tick after it: zero to both.
+            held = true;
+            assertDuty(w.payload[0], w.len[0], 0);
+            assertForwardedDuty(w.payload[1], w.len[1], 7, 0);
+            TEST_ASSERT_TRUE(g_link.waitingForBoth);
+        }
+    }
+    TEST_ASSERT_TRUE(held);
+    TEST_ASSERT_TRUE(g_link.esc[kVescEsc1].valuesFresh);
+
+    t = untilBothAnswer(t, 7);
+    const Written w = tickWithEscs(t, 500, 500, true, true, 7);
+    assertDuty(w.payload[0], w.len[0], 50000);
+    assertForwardedDuty(w.payload[1], w.len[1], 7, 50000);
+}
+
+// One lost telemetry reply, from either ESC, is ridden out: its timeout and
+// quiet window keep the reads from going round for 400 ms, and the window is
+// sized so the droid does not stop mid-move for that
+// (kVescBothAnsweredWindowMs). Each ESC drops exactly one reply here.
+void test_one_lost_reply_does_not_stop_the_feet() {
+    vescUartLinkBegin(&g_link, 7);
+    uint32_t t = untilBothAnswer(0, 7);
+    bool droppedEsc1 = false;
+    bool droppedEsc2 = false;
+    const uint32_t end = t + 4000;
+    for (; t < end; t += 20) {
+        // Drop the first read to ESC 2 after 1 s, the first to ESC 1 after 2.5 s.
+        const bool dropEsc2Now = !droppedEsc2 && t >= end - 3000;
+        const bool dropEsc1Now = !droppedEsc1 && t >= end - 1500;
+        const Written w = tickWithEscs(t, -300, 300, !dropEsc1Now, !dropEsc2Now, 7);
+        if (w.frames == 3) {
+            const bool toEsc2 = w.payload[2][0] == kVescCommForwardCan;
+            droppedEsc2 = droppedEsc2 || (toEsc2 && dropEsc2Now);
+            droppedEsc1 = droppedEsc1 || (!toEsc2 && dropEsc1Now);
+        }
+        assertDuty(w.payload[0], w.len[0], -30000);
+        assertForwardedDuty(w.payload[1], w.len[1], 7, 30000);
+    }
+    TEST_ASSERT_TRUE(droppedEsc1);
+    TEST_ASSERT_TRUE(droppedEsc2);
 }
 
 // Telemetry: ESC 1 then ESC 2 answer, and the pair becomes one DriveFeedback.
@@ -445,6 +596,10 @@ int main() {
     RUN_TEST(test_appconf_defaults_warn_and_a_brake_current_is_ok);
     RUN_TEST(test_appconf_unknown_signature_is_unreadable);
     RUN_TEST(test_duty_every_tick_while_a_read_is_pending);
+    RUN_TEST(test_commanded_duty_every_tick_while_a_read_is_pending);
+    RUN_TEST(test_an_esc2_that_never_answers_holds_both_feet_at_zero);
+    RUN_TEST(test_esc2_going_quiet_mid_drive_holds_both_feet_until_it_answers);
+    RUN_TEST(test_one_lost_reply_does_not_stop_the_feet);
     RUN_TEST(test_telemetry_maps_onto_drive_feedback);
     return UNITY_END();
 }

@@ -45,6 +45,14 @@
 // forwarded to an ESC 2 whose id is not known. The same holds while discovery
 // is pending. The drive path's own zero frames (src/tasks/drive.cpp) are never
 // suppressed here.
+//
+// Both feet or neither (operator, 2026-12-06 on #555): with ESC 2's id known,
+// the commanded duty goes out only while both ESCs have answered a telemetry
+// read within kVescBothAnsweredWindowMs. Otherwise both get a zero duty frame,
+// every tick, ESC 2's forwarded to its id. An ESC 2 that never answers (a
+// wrong id set) or stops answering (off the CAN bus) would leave ESC 1 driving
+// one foot alone, and the droid pivots. This is a hold, not a latch: the feet
+// take the commanded duty again once both answer.
 // =============================================================================
 #pragma once
 
@@ -129,6 +137,20 @@ inline constexpr uint32_t kVescReadIntervalMs = 25;
 // builder's, made in VESC Tool, and does not change while the droid runs.
 inline constexpr uint8_t kVescAppconfAttempts = 3;
 
+// How recent a telemetry reply from each ESC must be for the link to send the
+// commanded duty rather than zero to both (both feet or neither, above).
+// Healthy, each ESC answers about every 80 ms (kVescReadIntervalMs). One lost
+// reply costs its kVescReadReplyTimeoutMs and the quiet window of the same
+// length after it, 400 ms, before the reads go round again: the longest gap
+// between one ESC's replies is then 500 ms at the 50 Hz tick (measured with
+// test_native/test_vesc_uart_link's lost-reply case: a 500 ms window stops
+// the feet there, 520 ms does not). Three reply timeouts,
+// 600 ms, rides out one lost reply without stopping the droid mid-move; a
+// second lost reply in a row from the same ESC takes it past the window, and
+// both feet are held at zero. 600 ms is also under the 1000 ms an ESC times
+// itself out after by default (#536).
+inline constexpr uint32_t kVescBothAnsweredWindowMs = 3 * kVescReadReplyTimeoutMs;
+
 // The two ESCs, as the link indexes them: ESC 1 on the UART, ESC 2 on CAN.
 inline constexpr uint8_t kVescEsc1 = 0;
 inline constexpr uint8_t kVescEsc2 = 1;
@@ -162,21 +184,33 @@ struct VescUartEscReadback {
     VescSelectiveValues values;   // the last telemetry reply, raw wire units
     bool valuesSeen;              // a telemetry reply has arrived since begin
     bool valuesNew;               // one has arrived since the last feedback taken
+    // One has arrived within kVescBothAnsweredWindowMs: set on the reply,
+    // cleared by the tick once valuesAtMs is that old. A flag rather than the
+    // time alone, so an ESC that never answered is never read as fresh.
+    bool valuesFresh;
+    uint32_t valuesAtMs;          // when the last telemetry reply arrived
 };
 
 enum class VescUartLinkState : uint8_t {
     Discovering,    // looking for ESC 2's id; ESC 1 is held at zero duty
-    Driving,        // ESC 2's id is known: both feet take the commanded duty
+    Driving,        // ESC 2's id is known: both feet take the commanded duty while
+                    // both ESCs answer, and zero while either does not
+                    // (waitingForBoth)
     RefusedNoId,    // ping replies listed no id for kVescEsc2SearchWindowMs:
                     // ESC 2 is not on the CAN bus
     RefusedManyIds, // it listed more than one: which is ESC 2 cannot be told
 };
 
 struct VescUartLink {
-    // About 620 B, the receiver (522 B) plus the link state and what the ESCs
+    // About 640 B, the receiver (522 B) plus the link state and what the ESCs
     // read back: keep the whole link static, never on a task's stack.
     VescRxParser rx;
     VescUartLinkState state;
+    // In Driving: either ESC has not answered a telemetry read within
+    // kVescBothAnsweredWindowMs, so both feet get zero duty this tick. True
+    // from the first tick in Driving until both have answered. Written by the
+    // tick only; one byte, so another task may read it without a lock.
+    bool waitingForBoth;
     uint8_t esc2CanId;          // valid in Driving
     bool esc2CanIdFound;        // true when the ping found it, false when the setting named it
     VescUartRequest inFlight;   // the request whose reply has not arrived or timed out
@@ -200,7 +234,8 @@ struct VescUartLink {
 };
 
 // Starts the link. esc2CanIdSetting is the builder's ESC 2 id: 0..254 names
-// it and the link drives from the first tick; kVescEsc2CanIdFind (or any
+// it and the link is in Driving from the first tick, its feet held at zero
+// until both ESCs answer; kVescEsc2CanIdFind (or any
 // value above 254) makes the first tick send COMM_PING_CAN. Writes nothing.
 void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 
@@ -212,14 +247,17 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 //   2. times the request in flight out (kVescPingReplyTimeoutMs for the ping,
 //      kVescReadReplyTimeoutMs for a read), with a receiver reset;
 //   3. writes ESC 1's duty frame, and ESC 2's forwarded one when its id is
-//      known -- every tick, whatever the state and whatever is in flight;
+//      known -- every tick, whatever the state and whatever is in flight.
+//      The commanded duty only while both ESCs have answered within
+//      kVescBothAnsweredWindowMs, zero to both otherwise (waitingForBoth);
 //   4. when nothing is in flight, starts one request: COMM_PING_CAN while
 //      discovering; while driving, each ESC's app config until it is answered
 //      (ESC 1 first), then their telemetry in turn, no more often than
 //      kVescReadIntervalMs.
 // leftFoot and rightFoot are the Foot Mixer's commands (include/foot_mixer.h),
 // -1000..1000, sent as duty value / 1000 (#532). ESC 1 is the left foot and
-// ESC 2 the right. Outside Driving both are ignored and ESC 1 gets zero.
+// ESC 2 the right. Outside Driving both are ignored and ESC 1 gets zero; in
+// Driving with waitingForBoth both are ignored and both ESCs get zero.
 // thread-safe: only from the task that owns the port and the link.
 void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
                       int16_t leftFoot, int16_t rightFoot);

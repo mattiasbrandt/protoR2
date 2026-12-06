@@ -2169,8 +2169,10 @@ Updates supported config fields and persists to NVS.
   motor), the droid refuses to drive - ESC 1 is held at zero and ESC 2 is sent
   nothing, throughout the asking too - and the log says why; setting the id
   here is the way past it. `0`..`254` uses
-  that id without asking. Declared on `firebeetle2` only. Takes effect at the
-  next reboot.
+  that id without asking. Either way, both feet are held at zero until both
+  ESCs answer the droid's telemetry reads, and again whenever either has not
+  answered for 600 ms; both ESCs answering, they drive again (#555). Declared
+  on `firebeetle2` only. Takes effect at the next reboot.
 - components: `footDrivePolePairs(1..64)` — the Flipsky Mini V6 MK5 motors'
   pole pairs over VESC UART (#547), default 15 (a hoverboard hub motor). The
   ESCs report electrical RPM; wheel RPM in the drive feedback is that divided

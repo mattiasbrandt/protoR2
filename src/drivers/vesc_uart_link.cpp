@@ -164,7 +164,9 @@ void onAppconfReply(VescUartLink* link, const uint8_t* payload, size_t len) {
     link->inFlight = VescUartRequest::None;
 }
 
-void onValuesReply(VescUartLink* link, const uint8_t* payload, size_t len) {
+// nowMs is when the reply arrived: what kVescBothAnsweredWindowMs is held
+// against.
+void onValuesReply(VescUartLink* link, const uint8_t* payload, size_t len, uint32_t nowMs) {
     VescSelectiveValues values = {};
     if (!vescDecodeSelectiveDriveValues(payload, len, &values)) {
         return;
@@ -173,6 +175,8 @@ void onValuesReply(VescUartLink* link, const uint8_t* payload, size_t len) {
     esc.values = values;
     esc.valuesSeen = true;
     esc.valuesNew = true;
+    esc.valuesFresh = true;
+    esc.valuesAtMs = nowMs;
     link->inFlight = VescUartRequest::None;
 }
 
@@ -197,7 +201,7 @@ void onFrame(VescUartLink* link, const uint8_t* payload, size_t len, uint32_t no
             break;
         case VescUartRequest::Values:
             if (payload[0] == kVescCommGetValuesSelective) {
-                onValuesReply(link, payload, len);
+                onValuesReply(link, payload, len, nowMs);
             }
             break;
         case VescUartRequest::None:
@@ -286,6 +290,7 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting) {
         link->esc2CanId = esc2CanIdSetting;
         link->esc2CanIdFound = false;
         link->state = VescUartLinkState::Driving;
+        link->waitingForBoth = true;  // neither ESC has answered yet
     } else {
         link->state = VescUartLinkState::Discovering;
     }
@@ -317,13 +322,27 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
 
     // 3. Duty, every tick. Outside Driving the commanded duty is not the
     // link's to send: ESC 1 is held at zero and ESC 2, whose id is unknown or
-    // in doubt, is not addressed at all.
+    // in doubt, is not addressed at all. In Driving it is sent only while both
+    // ESCs have answered within kVescBothAnsweredWindowMs: both feet or
+    // neither, so one ESC that has gone quiet holds both at zero. A reply that
+    // has aged out is cleared here, every tick, so the check is wrap-safe.
+    bool bothAnswering = true;
+    for (uint8_t i = 0; i < kVescEscCount; ++i) {
+        VescUartEscReadback& esc = link->esc[i];
+        if (esc.valuesFresh && (uint32_t)(nowMs - esc.valuesAtMs) >= kVescBothAnsweredWindowMs) {
+            esc.valuesFresh = false;
+        }
+        bothAnswering = bothAnswering && esc.valuesFresh;
+    }
     const bool driving = link->state == VescUartLinkState::Driving;
+    link->waitingForBoth = driving && !bothAnswering;
+    const bool commanded = driving && bothAnswering;
     uint8_t frame[kVescForwardedDutyFrameLen];
-    writeFrame(port, frame, vescUartLinkEncodeDuty(frame, sizeof(frame), driving ? leftFoot : 0));
+    writeFrame(port, frame, vescUartLinkEncodeDuty(frame, sizeof(frame), commanded ? leftFoot : 0));
     if (driving) {
         writeFrame(port, frame,
-                   vescUartLinkEncodeForwardedDuty(frame, sizeof(frame), link->esc2CanId, rightFoot));
+                   vescUartLinkEncodeForwardedDuty(frame, sizeof(frame), link->esc2CanId,
+                                                   commanded ? rightFoot : 0));
     }
 
     // 4. The one request, once nothing is in flight and after this tick's

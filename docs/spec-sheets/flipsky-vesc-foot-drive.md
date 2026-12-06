@@ -66,7 +66,9 @@ serial port, Section 8.3).
   `COMM_PING_CAN` unless a Setting names it. A reply with no id is asked
   again for about 10 s from the first ping, since ESC 2 may start after
   ESC 1; no id after that, or more than one at any time, refuses to drive and
-  logs why (#544, #545).
+  logs why (#544, #545). With ESC 2's id known, both feet stay at zero until
+  both ESCs answer a telemetry read, and go back to zero when either has not
+  answered for 600 ms: one foot never drives alone (#555).
 - **Mixing:** below the drive seam, in the Foot Mixer both drivers share (#534).
 - **ESC timeout:** protoR2 reads `timeout_msec` and `timeout_brake_current` and
   warns on the 1000 ms / 0 A defaults. It never writes the ESC's config (#536).
@@ -767,7 +769,8 @@ VESC Tool's labels.
   one, refuses to drive: ESC 1 is held at zero and nothing goes to ESC 2.
   **If ESC 2 is not found,** check ESC 2's power and the CAN cable, then power
   both ESCs off and on and reboot the droid. Setting ESC 2's CAN id Setting to
-  its `controller_id` skips the search.
+  its `controller_id` skips the search. A wrong id set there does not drive
+  one foot: both feet stay at zero until ESC 2 answers at that id (#555).
 
 ### 11.4 Timeout and brake current
 

@@ -72,6 +72,7 @@ static const char* TAG = "FootVesc";
 static VescUartLinkState g_loggedState = VescUartLinkState::Discovering;
 static bool g_loggedTimeout = false;
 static bool g_loggedEmptyReply = false;
+static bool g_loggedWaiting = true;  // in Driving, both feet start held until both ESCs answer
 static VescAppconfVerdict g_loggedAppconf[kVescEscCount];
 static bool g_loggedKill[kVescEscCount];
 static bool g_loggedEscTimeout[kVescEscCount];
@@ -107,7 +108,7 @@ static void logLinkChange() {
     g_loggedState = g_link.state;
     switch (g_link.state) {
         case VescUartLinkState::Driving:
-            PA_LOG_INFO(TAG, "ESC 2 found on CAN id %u - driving both feet",
+            PA_LOG_INFO(TAG, "ESC 2 found on CAN id %u - both feet held at zero until both ESCs answer",
                         (unsigned)g_link.esc2CanId);
             break;
         case VescUartLinkState::RefusedNoId:
@@ -144,6 +145,25 @@ static const char* brakeAmpsText(float amps, char* out, size_t outSize) {
     const long magnitude = deciA < 0 ? -deciA : deciA;
     snprintf(out, outSize, "%s%ld.%ld", deciA < 0 ? "-" : "", magnitude / 10, magnitude % 10);
     return out;
+}
+
+// Says when the feet start or stop being held at zero because an ESC has not
+// answered (both feet or neither, include/vesc_uart_link.h), once per change.
+// Integers and fixed words only: this runs on Core 1.
+static void logBothAnswering() {
+    if (g_link.state != VescUartLinkState::Driving || g_link.waitingForBoth == g_loggedWaiting) {
+        return;
+    }
+    g_loggedWaiting = g_link.waitingForBoth;
+    if (!g_loggedWaiting) {
+        PA_LOG_INFO(TAG, "ESC 1 and ESC 2 answering - driving both feet");
+        return;
+    }
+    const bool esc1 = g_link.esc[kVescEsc1].valuesFresh;
+    const bool esc2 = g_link.esc[kVescEsc2].valuesFresh;
+    PA_LOG_WARN(TAG, "%s not answered in %lu ms - both feet held at zero until both ESCs answer",
+                (!esc1 && !esc2) ? "ESC 1 and ESC 2 have" : (!esc1 ? "ESC 1 has" : "ESC 2 has"),
+                (unsigned long)kVescBothAnsweredWindowMs);
 }
 
 // Says what one ESC's app config means for a starved ESC, once, when the read
@@ -228,13 +248,14 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
     g_loggedState = g_link.state;
     g_loggedTimeout = false;
     g_loggedEmptyReply = false;
+    g_loggedWaiting = true;
     for (uint8_t i = 0; i < kVescEscCount; ++i) {
         g_loggedAppconf[i] = VescAppconfVerdict::Pending;
         g_loggedKill[i] = false;
         g_loggedEscTimeout[i] = false;
     }
     if (g_link.state == VescUartLinkState::Driving) {
-        PA_LOG_INFO(TAG, "ESC 2 on CAN id %u, as set - driving both feet",
+        PA_LOG_INFO(TAG, "ESC 2 on CAN id %u, as set - both feet held at zero until both ESCs answer",
                     (unsigned)g_link.esc2CanId);
     } else {
         PA_LOG_INFO(TAG, "finding ESC 2 on CAN - ESC 1 held at zero and ESC 2 sent nothing until it answers");
@@ -254,6 +275,7 @@ static void flipskyVescUartSend(HardwareSerial& uart, int16_t speed, int16_t ste
     const VescUartPort port = {&uart, uartPortWrite, uartPortRead};
     vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right);
     logLinkChange();
+    logBothAnswering();
     for (uint8_t i = 0; i < kVescEscCount; ++i) {
         logAppconf(i);
         logEscStatus(i);
