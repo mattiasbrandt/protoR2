@@ -162,9 +162,11 @@ jobs:
             files.
 
             The comment's first line is exactly
-            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N fix=M -->`
+            `<!-- factory:review sha=${{ steps.start.outputs.head }} findings=N fix=M complete=C -->`
             with N the number of numbered findings (0 when there are none)
-            and M how many of them are tagged `[fix]`.
+            and M how many of them are tagged `[fix]`. C is 1 only when the
+            diff review is finished, otherwise 0. An unfinished review is a
+            failed run even when its blocker comment was posted.
             The rework task reads both values, and the run fails without
             them. The comment's text never starts with `@claude`.
 
@@ -173,8 +175,8 @@ jobs:
             top-level comment posted with `gh pr comment`, even when you found
             nothing or could not finish; never reply in messages instead.
             If you could not finish, number the blocker as a `[decide]`
-            finding and include it in N, so it goes to the operator instead
-            of labelling the PR ready to merge.
+            finding and include it in N, and set C to 0. The failed run and
+            its failure issue then explain what blocked the review.
           claude_args: |
             --allowedTools "Task,Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
             --strict-mcp-config
@@ -200,7 +202,7 @@ jobs:
           python3 "$RUNNER_TEMP/factory.py" guard \
             --number "$PR" \
             --since "$SINCE" \
-            --mark "<!-- factory:review" --require-findings --what "review comment" \
+            --mark "<!-- factory:review" --require-findings --what "completed review comment" \
             --workflow .github/workflows/claude-review.yml \
             --event "$EVENT" --sha "$SHA" --conclusion "$CONCLUSION"
           # The review is current again: clear the "commits since" note.

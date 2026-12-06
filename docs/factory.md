@@ -55,9 +55,11 @@ run if the comment is missing; the hook neither posts a substitute review
 nor starts another workflow run.
 
 The review step sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` so its delegated
-reviewer finishes before the parent continues and posts the comment. A posted
-blocker satisfies the comment guard; it does not establish that the diff was
-reviewed.
+reviewer finishes before the parent continues and posts the comment. The marker
+records `complete=1` only for a finished diff review. An unfinished review posts
+its blocker with `complete=0`; both the Stop hook and the post-run guard require
+`complete=1`, so posting a blocker leaves the run red. The hook still gives one
+continuation, rather than looping indefinitely on a blocker.
 
 ## Where it lives
 

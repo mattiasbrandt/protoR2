@@ -97,7 +97,9 @@ def marked(comment: dict, mark: str) -> bool:
 
 _REVIEW_META = re.compile(
     r"^<!-- factory:review(?:[ \t]+sha=([0-9a-f]{7,40}))?(?:[ \t]+findings=(\d+))?"
-    r"(?:[ \t]+fix=(\d+))?[ \t]*-->")
+    r"(?:[ \t]+fix=(\d+))?(?:[ \t]+complete=([01]))?[ \t]*-->")
+_UNFINISHED_REVIEW = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+)?Review not finished\b",
+                                re.IGNORECASE | re.MULTILINE)
 
 
 def review_meta(comment: dict) -> tuple[str | None, int | None]:
@@ -114,6 +116,15 @@ def review_fix_count(comment: dict) -> int | None:
     None when the marker does not say (older reviews)."""
     m = _REVIEW_META.match((comment.get("body") or "").lstrip())
     return int(m.group(3)) if m and m.group(3) is not None else None
+
+
+def review_complete(comment: dict) -> bool:
+    """Fresh runs must explicitly report completion; a blocker is not a review.
+    Older markers remain readable by rework and staleness, but cannot satisfy
+    the current run's completion guard."""
+    m = _REVIEW_META.match((comment.get("body") or "").lstrip())
+    return bool(m and m.group(2) is not None and m.group(4) == "1"
+                and not _UNFINISHED_REVIEW.search(comment.get("body") or ""))
 
 
 def after_review(pr: dict, review: dict | None) -> str:
@@ -553,8 +564,9 @@ def cmd_guard(a) -> int:
             return 0
     comments = comments_of(a.repo, a.number)
     if a.require_findings:
-        # The review's marker must carry a finding count: rework reads it.
-        comments = [c for c in comments if review_meta(c)[1] is not None]
+        # A posted blocker must fail too, rather than report a review that
+        # never happened as successful (#556).
+        comments = [c for c in comments if review_complete(c)]
     n = marked_since(comments, a.user, a.mark, a.since)
     print(f"{a.user} comments on #{a.number} since {a.since} starting with {a.mark or 'anything'}: {n}")
     if n < 1:
@@ -576,9 +588,9 @@ def cmd_review_stop(a) -> int:
         print("{}")
         return 0
     try:
-        comments = [c for c in comments_of(a.repo, a.number) if review_meta(c)[1] is not None]
+        comments = [c for c in comments_of(a.repo, a.number) if review_complete(c)]
         missing = marked_since(comments, BOT, REVIEW_MARK, a.since) == 0
-        problem = "No marked review comment was posted during this run."
+        problem = "No completed review comment was posted during this run."
     except (SystemExit, json.JSONDecodeError) as e:
         # gh() exits on transport/API failure; keep stdout valid hook JSON
         # while preserving the real error on stderr.
@@ -590,9 +602,10 @@ def cmd_review_stop(a) -> int:
         print(json.dumps({"decision": "block", "reason": (
             f"{problem} Finish the review and post it with gh pr comment {a.number} "
             f"--repo {a.repo}, using the factory:review marker and counts from the prompt. "
-            "If you cannot finish, number the blocker as a [decide] finding and include it in N; "
+            "Wait for the delegated reviewer to finish before posting. "
+            "If you cannot finish, post complete=0, number the blocker as a [decide] finding and include it in N; "
             "do not claim a clean review. "
-            "This is the only completion reminder; the workflow guard still requires the comment.")}))
+            "This is the only completion reminder; the workflow guard still requires complete=1.")}))
     else:
         print("{}")
     return 0
