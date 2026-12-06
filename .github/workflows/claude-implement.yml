@@ -134,7 +134,7 @@ jobs:
                ran and their results), and `Closes #${{ env.ISSUE }}`, and
                ends with the line `//Claude Code implementer`.
           claude_args: |
-            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b agent/*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/*),Bash(make test-tools),Bash(make test-web),Bash(make lint-workflows),Bash(python3 -m unittest:*),Bash(node --test:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b agent/*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/*),Bash(make test-tools),Bash(make test-web),Bash(make lint-workflows),Bash(python3 -m unittest:*),Bash(node --test:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue comment:*),Bash(gh run view:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
             --strict-mcp-config
             --disallowedTools "mcp__playwright,Bash(python3 -m http.server:*),Bash(curl:*),Bash(npx:*),Bash(pio:*),Bash(platformio:*)"
             --permission-mode default
