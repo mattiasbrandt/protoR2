@@ -320,26 +320,50 @@
   // key with no drive running behind it - which reads "No answer" here until
   // the restart. Telling those apart needs a boot-state field in the frame.
   //
-  // The word for a drive heard is keyed off that block's own name: the frame
-  // carries no name for the backend, and the hoverboard is the only one the
-  // firmware builds (include/drive_backend.h). A second backend needs a name
-  // field in the frame before this word can be its. "No answer" is red for the
-  // same reason: the hoverboard declares that it reports back
-  // (DRIVE_CAP_REPORTS_FEEDBACK), so its silence is a fault. A backend that
-  // declares no feedback must read grey instead, as Wiring's Foot Drive row
-  // does from GET /api/identity/components; this reader does not ask, so
-  // such a backend needs that question added here.
+  // Which Foot Drive this boot runs is the frame's `footDrive` (#545): its
+  // name is the word for a drive heard, and its reportsFeedback says whether
+  // silence is a fault. One that reports nothing - the Flipsky Mini V6 MK5 on
+  // R/C PWM - reads grey, as Wiring's row does. Never the family's capability
+  // word: the same product reports over VESC UART and not over R/C PWM. A
+  // frame without `footDrive` comes from a firmware older than #545, which
+  // names nothing, so the heard word is a neutral one.
   const FOOT_DRIVE_WORDS = Object.freeze({
     off: linkAnswer("off", "Off"),
-    hoverboard: linkAnswer("ok", "Hoverboard"),
+    heard: linkAnswer("ok", "Readings arriving"),
+    reportsNothing: linkAnswer("off", "Reports nothing back"),
     noAnswer: linkAnswer("fail", "No answer"),
   });
+
+  const runningFootDrive = (status) => (isObject(status) && isObject(status.footDrive) ? status.footDrive : null);
 
   const readFootDrive = (status) => {
     const entry = isObject(status) ? status.drive : undefined;
     if (entry === undefined) return { ...FOOT_DRIVE_WORDS.off, detail: "" };
-    if (isObject(status.hoverboard)) return commanded(FOOT_DRIVE_WORDS.hoverboard, entry);
+    const running = runningFootDrive(status);
+    if (isObject(status.hoverboard)) {
+      const name = typeof running?.name === "string" && running.name !== "" ? running.name : null;
+      return commanded(name ? linkAnswer("ok", name) : FOOT_DRIVE_WORDS.heard, entry);
+    }
+    if (running?.reportsFeedback === false) return commanded(FOOT_DRIVE_WORDS.reportsNothing, entry);
     return commanded(FOOT_DRIVE_WORDS.noAnswer, entry);
+  };
+
+  // Each foot's ESC kill switch (operator, 2026-12-06 on #545), from the
+  // `hoverboard` block's killSwitchL / killSwitchR, which a Foot Drive sends
+  // only where it reports one: the Flipsky Mini V6 MK5 over VESC UART. null -
+  // no row at all - on any other droid, or with the Foot Drive switched off.
+  // On is amber, not red: the droid holds the kill line low itself while the
+  // estop is latched (#542), and either way the next move is the builder's.
+  // Off is green, because it was heard. Readings that have not arrived read
+  // the Live Reading's Unknown, grey.
+  const KILL_SWITCH_KEYS = Object.freeze({ left: "killSwitchL", right: "killSwitchR" });
+  const readFootKillSwitch = (status, side, { unknown } = {}) => {
+    if (!isObject(status) || status.drive === undefined) return null;
+    if (runningFootDrive(status)?.protocol !== "vesc_uart") return null;
+    const value = isObject(status.hoverboard) ? status.hoverboard[KILL_SWITCH_KEYS[side]] : undefined;
+    if (value === true) return linkAnswer("warn", "Kill switch on");
+    if (value === false) return linkAnswer("ok", "Kill switch off");
+    return linkAnswer("off", unknown);
   };
 
   // ---------------------------------------------------------------------------
@@ -412,6 +436,13 @@
     return healthSignal(state, word);
   };
 
+  // A row only on a droid that has the signal (readFootKillSwitch): null
+  // leaves it out of the grid and the count.
+  const evaluateFootKillSwitch = (side) => (payload, unknown) => {
+    const answer = readFootKillSwitch(payload, side, { unknown });
+    return answer ? healthSignal(answer.state, answer.word) : null;
+  };
+
   const HEALTH_EVALUATORS = Object.freeze({
     "h-sbus": evaluateSbus,
     "h-wifi": evaluateWifi,
@@ -420,6 +451,8 @@
     "h-dome-link": evaluateDomeLink,
     "h-sound": evaluateSound,
     "h-dome-esc": evaluateDomeRotation,
+    "h-foot-kill-l": evaluateFootKillSwitch("left"),
+    "h-foot-kill-r": evaluateFootKillSwitch("right"),
   });
 
   // `unknown` is the Live Reading's word for a field the frame does not carry
@@ -434,16 +467,19 @@
     }
     const safePayload = payload && typeof payload === "object" ? payload : {};
 
-    return Object.entries(HEALTH_EVALUATORS).map(([id, evaluate]) => {
+    // An evaluator's null is a signal this droid does not have (the kill
+    // switch rows): it is left out, not drawn as an invalid state.
+    return Object.entries(HEALTH_EVALUATORS).flatMap(([id, evaluate]) => {
       const signal = evaluate(safePayload, unknown, { positiveTurn });
+      if (signal === null) return [];
       const resolved = signal && typeof signal === "object"
         ? signal
         : healthSignal("off", "Invalid state");
-      return {
+      return [{
         id,
         state: resolved.state,
         reason: resolved.reason || "",
-      };
+      }];
     });
   };
 
@@ -458,6 +494,7 @@
     domeRotationWord,
     domeRotationSentPct,
     readFootDrive,
+    readFootKillSwitch,
     readRcLink,
     RC_LINK_WORDS,
   });

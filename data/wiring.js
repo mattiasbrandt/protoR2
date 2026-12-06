@@ -997,8 +997,10 @@
   };
 
   // The Foot Drive: fitted is the builder's answer, and the wheel controller's
-  // readings are the droid's. Only a foot drive that declares it reports
-  // anything can be asked (DRIVE_CAP_REPORTS_FEEDBACK, #446); the firmware
+  // readings are the droid's. Only a Foot Drive that reports anything can be
+  // asked, which the frame's `footDrive.reportsFeedback` says for the one this
+  // boot runs (#545) - not the family's capability word, since the Flipsky
+  // Mini V6 MK5 reports over VESC UART and not over R/C PWM. The firmware
   // sends the `hoverboard` block only while its readings are valid
   // (src/web/status_json.cpp).
   const footDriveRow = (base, { status, reportsFeedback, words, restart }) => {
@@ -1562,7 +1564,9 @@
       // no row (#369); the picker's own rule for that answer.
       rcFitted: rc !== null && !(picker?.isRadioNotFitted?.() ?? rc.inputMode === "not_fitted"),
       rcName: picker?.chosenPart?.("radio_controller")?.name || picker?.chosenReceiverPart?.()?.name || "",
-      reportsFeedback: picker?.footDriveReportsFeedback?.() ?? null,
+      // The Foot Drive this boot runs, from the frame (#545); null until a
+      // frame that carries it has arrived.
+      reportsFeedback: typeof status?.footDrive?.reportsFeedback === "boolean" ? status.footDrive.reportsFeedback : null,
       difference: window.DomeLayout?.statedDesignDifference?.() ?? null,
       designLabel: domeDesignLabel(),
       restart: window.PAApplyTiming?.RESTART_ROUTE || null,
