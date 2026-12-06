@@ -1194,7 +1194,7 @@ products:
       dome and feet in hardware, independent of serial state or a hung MCU. A
       design proposal for #308 and #309; not decided.
 
-      Baud: on a shared line run 38400 rather than 9600 (see sabertooth_2x25): drive
+      Baud: on a shared line run 38400 rather than 9600 (see sabertooth_2x32): drive
       plus dome takes 3.13 ms of the 20 ms drive tick instead of 12.5 ms.
 
       The product has not run on this project's hardware.
@@ -1670,8 +1670,8 @@ products:
       The hoverboard has not been confirmed turning wheels on an assembled droid.
 
   - value: 16
-    id: sabertooth_2x25
-    name: Sabertooth 2x25
+    id: sabertooth_2x32
+    name: Sabertooth 2x32
     family: foot_drive
     protocol: de_packet_serial
     status: roadmap

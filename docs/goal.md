@@ -41,7 +41,7 @@ It also explicitly targets builders whose droids are primarily static display pi
 | Body Controller | Artoo PCB (artoo.uk, a generic ESP32 clone; Tested); FireBeetle 2 (ESP32-P4) | a new board is a Board Variant: pin map, build environment and size budget, not a fork |
 | Radio Controller | HotRC DS-650 (Tested); RC Radio; RC Receiver - PWM and SBUS; or none fitted, driving from the web | Roadmap: RC Receiver - ELRS, Xbox Controller |
 | Body servo controller | Body controller board GPIO (Tested); PCA9685 | Roadmap: Pololu Maestro |
-| Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 (FireBeetle 2 only) | Roadmap: Sabertooth 2x25; protocol-contract compatibility over vendor lock |
+| Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 (FireBeetle 2 only) | Roadmap: Sabertooth 2x32; protocol-contract compatibility over vendor lock |
 | Dome Rotation | ISDT ESC70 RC ESC (Tested) | Roadmap: SyRen 10 |
 | Dome Controller | AstroPixels Plus over protoR2link (Tested) | Roadmap: Teeces; explicit command/status ownership boundaries |
 | Sound | body-side ownership; DY-SV5W (Tested), MP3 Trigger and CHIRP Audio Trigger (Tested) behind one interface, picked at runtime | Roadmap: DFPlayer Mini |
