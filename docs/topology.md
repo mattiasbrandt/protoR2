@@ -69,7 +69,7 @@ From the Component Registry, `docs/products.yaml`. **Supported**: in the project
 | Body servo controller | Body controller board GPIO (Tested); PCA9685 | Pololu Maestro | LEDC PWM on the board's Outputs; I2C |
 | Dome Rotation | ISDT ESC70 (RC ESC) (Tested) | SyRen 10 | LEDC PWM |
 | Dome Controller | AstroPixels Plus (Tested) | Teeces | protoR2link |
-| Foot Drive | Hoverboard, hacked firmware | Sabertooth 2x25; Flipsky Mini V6 VESC | UART (Gen2.x 8-byte frames for the hoverboard) |
+| Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 | Sabertooth 2x25 | UART (Gen2.x 8-byte frames for the hoverboard); R/C PWM or VESC UART for the Flipsky Mini V6 MK5 |
 | Sound | DY-SV5W (Tested); MP3 Trigger; CHIRP Audio Trigger (Tested) | DFPlayer Mini | UART |
 
 ## Classic Baseline vs protoR2
@@ -79,7 +79,7 @@ From the Component Registry, `docs/products.yaml`. **Supported**: in the project
 | Body controller class | ATmega/Arduino body master patterns | ESP32 Body Controller: the Artoo PCB or the FireBeetle 2 |
 | Dome serial model | Primarily one-way body-to-dome command direction | Bidirectional body-dome command and status flow (protoR2link) |
 | Sound ownership | Commonly dome-side module ownership | Body-side audio authority |
-| Drive transport | Sabertooth/SyRen ecosystems are common | A pluggable Foot Drive behind one interface; the hoverboard is Supported, Sabertooth and VESC are Roadmap |
+| Drive transport | Sabertooth/SyRen ecosystems are common | A pluggable Foot Drive behind one interface; the hoverboard and the Flipsky Mini V6 MK5 are Supported, Sabertooth is Roadmap |
 | RC/control posture | Gamepad-centric and mixed legacy patterns | RC receivers plus browser-first operation, or the browser alone |
 
 ## Physical Topology

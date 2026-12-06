@@ -120,12 +120,14 @@ run on a real droid.
 | <img src="docs/images/families/dome-controller.svg" width="20" height="20" alt=""> **Dome Controller** | AstroPixels Plus | ✓ | ✓ |  |
 |  | Teeces |  |  | ✓ |
 | <img src="docs/images/families/foot-drive.svg" width="20" height="20" alt=""> **Foot Drive** | Hoverboard, hacked firmware | ✓ |  |  |
+|  | Flipsky Mini V6 MK5 | ✓ |  |  |
 |  | Sabertooth 2x25 |  |  | ✓ |
-|  | Flipsky Mini V6 VESC |  |  | ✓ |
 | <img src="docs/images/families/sound.svg" width="20" height="20" alt=""> **Sound** | DY-SV5W | ✓ | ✓ |  |
 |  | MP3 Trigger | ✓ |  |  |
 |  | CHIRP Audio Trigger | ✓ | ✓ |  |
 |  | DFPlayer Mini |  |  | ✓ |
+
+The Flipsky Mini V6 MK5 runs on the FireBeetle 2 only, and is waiting for a builder to test it.
 
 [Full support detail](docs/goal.md#target-hardware-profile)
 

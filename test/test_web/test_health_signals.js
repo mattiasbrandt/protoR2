@@ -320,3 +320,53 @@ test("nothing that means 'we have not heard' reads amber or green", () => {
     assert.notEqual(state, "warn", `${id} must not claim degradation for a state we cannot read`);
   });
 });
+
+// -----------------------------------------------------------------------------
+// Foot Drive over VESC UART: why it is not driving (#555)
+// -----------------------------------------------------------------------------
+
+const { readFootDrive } = require("../../data/health_signals.js");
+
+const VESC_UART_FOOT_DRIVE = Object.freeze({ name: "Flipsky Mini V6 MK5", protocol: "vesc_uart", reportsFeedback: true });
+const footDriveFrame = (link, extra = {}) => ({
+  drive: { state: "idle", detail: "" },
+  footDrive: link === undefined ? { ...VESC_UART_FOOT_DRIVE } : { ...VESC_UART_FOOT_DRIVE, link },
+  ...extra,
+});
+const READINGS = Object.freeze({ batteryV: 36.2, boardTempC: 30.1, speedL: 0, speedR: 0, currentL: 0, currentR: 0 });
+
+test("the Foot Drive over VESC UART says why it is not driving, in place of No answer", () => {
+  const cases = [
+    ["refused_no_id", "fail", "Refusing to drive: no ESC 2"],
+    ["refused_many_ids", "fail", "Refusing to drive: too many ESCs"],
+    ["waiting_both", "fail", "Refusing to drive: ESC not answering"],
+    ["finding", "off", "Finding ESC 2"],
+  ];
+  for (const [link, state, word] of cases) {
+    const answer = readFootDrive(footDriveFrame(link));
+    assert.equal(answer.state, state, link);
+    assert.equal(answer.word, word, link);
+  }
+});
+
+test("an ESC gone quiet is said even while the last readings are still in the frame", () => {
+  const answer = readFootDrive(footDriveFrame("waiting_both", { hoverboard: { ...READINGS } }));
+  assert.equal(answer.state, "fail");
+  assert.equal(answer.word, "Refusing to drive: ESC not answering");
+});
+
+test("driving, no link word, or one this page does not know reads as it did before #555", () => {
+  assert.deepEqual(
+    [readFootDrive(footDriveFrame("driving", { hoverboard: { ...READINGS } })).state,
+      readFootDrive(footDriveFrame("driving", { hoverboard: { ...READINGS } })).word],
+    ["ok", "Flipsky Mini V6 MK5"]);
+  for (const link of ["driving", undefined, "something_new", "toString", "__proto__", 3]) {
+    const answer = readFootDrive(footDriveFrame(link));
+    assert.equal(answer.state, "fail", String(link));
+    assert.equal(answer.word, "No answer", String(link));
+  }
+  // The Foot Drive switched off still reads Off, whatever the link says.
+  const off = readFootDrive({ footDrive: { ...VESC_UART_FOOT_DRIVE, link: "refused_no_id" } });
+  assert.equal(off.state, "off");
+  assert.equal(off.word, "Off");
+});

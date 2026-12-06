@@ -87,6 +87,8 @@
     'h-dome-link': 'ht-dome-link',
     'h-sound':     'ht-sound',
     'h-dome-esc': 'ht-dome-esc',
+    'h-foot-kill-l': 'ht-foot-kill-l',
+    'h-foot-kill-r': 'ht-foot-kill-r',
   };
   const HEALTH_SIGNAL_MODEL = window.PAHealthSignals;
   const INDICATOR_STATE_LABELS = HEALTH_SIGNAL_MODEL?.INDICATOR_STATE_LABELS || {
@@ -202,6 +204,13 @@
       positiveTurn: domePositiveTurn,
     });
     signals.forEach(({ id, state, reason }) => setIndicator(id, state, reason));
+    // A row the model left out is a signal this droid does not have (each
+    // foot's kill switch, on a VESC UART droid only): its item is hidden.
+    const shown = new Set(signals.map(({ id }) => id));
+    Object.keys(INDICATOR_TEXT).forEach((id) => {
+      const item = document.getElementById(id)?.closest(".health-item");
+      if (item) item.hidden = !shown.has(id);
+    });
     renderHealthSummary(signals);
   };
 

@@ -341,6 +341,22 @@ constexpr bool everyOutputWordDistinct(const char* board) {
 }
 }  // namespace board_outputs_detail
 
+// Every Output sits on a servo or Dome ESC channel, never past LEDC_CH_MAX: the
+// foot channels above it (LEDC_CH_FOOT_LEFT/RIGHT, include/ledc_pwm.h) carry a
+// Flipsky Mini V6 MK5's pulses, and no servo address may reach them (#543).
+namespace board_outputs_detail {
+constexpr bool everyOutputBelowFootChannels() {
+    for (const BoardOutput& output : BOARD_OUTPUTS) {
+        if (output.channel >= LEDC_CH_MAX) {
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace board_outputs_detail
+static_assert(board_outputs_detail::everyOutputBelowFootChannels(),
+              "a BOARD_OUTPUTS row sits on LEDC_CH_MAX or above, where the foot channels are");
+
 static_assert(board_outputs_detail::everyOutputLabelled("artoo_esp32"),
               "include/component_labels.inc: artoo_esp32 leaves an Output unlabelled");
 static_assert(board_outputs_detail::everyOutputLabelled("firebeetle2"),

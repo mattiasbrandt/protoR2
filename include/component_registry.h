@@ -234,6 +234,18 @@ constexpr uint8_t componentCategorySelectableCount(ComponentCategoryId category)
     return count;
 }
 
+// The NVS key of this family's Component Member Setting in THIS image, or
+// nullptr where it has none here. A member setting exists only where more than
+// one member is selectable (GLOSSARY.md "Component Member"), and that count is
+// the image's: the Foot Drive declares "ftd_member", but only firebeetle2
+// carries a second Foot Drive (the Flipsky Mini V6 MK5, #543), so on artoo-esp32 the
+// family has one member and no setting. Every reader that reports a key asks
+// here rather than reading ComponentCategoryEntry::memberKey, so the key a
+// surface sees and the Setting the image declares are one condition.
+inline const char* componentCategoryMemberKey(const ComponentCategoryEntry& category) {
+    return componentCategorySelectableCount(category.id) > 1 ? category.memberKey : nullptr;
+}
+
 // The stored member value to use when a controller has never chosen one, or
 // chose a part this image no longer carries. Returns 0 when the family has no
 // selectable member at all, which no caller can act on and every caller can

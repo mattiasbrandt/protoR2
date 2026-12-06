@@ -25,6 +25,24 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+### Added
+
+#### Foot Drive
+- **Flipsky Mini V6 MK5, on a FireBeetle 2.** Two of them, one per foot.
+  Pick it in the Component Picker, then pick the connection: R/C PWM, or
+  VESC UART with the second ESC reached over CAN. It applies at the next
+  start, and hoverboard stays a choice. Built from the spec. Not yet run on
+  a droid: if you run it, post on #554.
+- **Foot Mixer settings.** Reverse either foot, or swap them, when a foot
+  turns the wrong way. Configuration shows them while the Flipsky Mini V6
+  MK5 is picked.
+- **Optional kill switch.** One wire from GPIO52 to both ESCs. It holds the
+  feet off at boot, on estop and while the drive failsafe is active.
+- **Over VESC UART the droid reads the ESCs back.** Health shows each foot's
+  kill switch. With no ESC 2 found, or two, it refuses to drive, and Health
+  and the log say why. It drives only while both ESCs answer, so one foot never moves
+  alone. `GET /api/serial` now names the Foot Drive bound, not "Hoverboard".
+
 ## [1.7.0] - 2026-12-05
 
 ### Added

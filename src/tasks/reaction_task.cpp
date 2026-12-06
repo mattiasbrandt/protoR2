@@ -32,7 +32,7 @@
 
 #include "config_cache.h"
 #include "config_store.h"         // RC_TRIGGER_SLOT_COUNT
-#include "drive_backend.h"        // kDriveBackend, driveBackendCurrentReport()
+#include "drive_foot_member.h"    // driveActiveFootDriveMember() -- the bound backend
 #include "logging.h"
 #include "marcduino_helpers.h"
 #include "marcduino_ownership.h"  // marcduinoCommandOwner()
@@ -102,7 +102,7 @@ static bool reactionOpensBodyPart(RobotActionId target, const char* payload) {
 }
 
 static ReactionCurrentReport currentReport() {
-    switch (driveBackendCurrentReport()) {
+    switch (driveActiveFootDriveMember().backend->currentReport()) {
         case DriveCurrentReport::Reported:
             return ReactionCurrentReport::Reported;
         case DriveCurrentReport::NotReported:
@@ -115,7 +115,7 @@ static ReactionCurrentReport currentReport() {
 
 static void readInputs(ReactionInputs* in) {
     in->nowMs = millis();
-    in->feedbackSupported = kDriveBackend.reportsFeedback;
+    in->feedbackSupported = driveActiveFootDriveMember().backend->profile->reportsFeedback;
     in->currentReport = currentReport();
     taskENTER_CRITICAL(&robotStateMux);
     in->estop = robotState.estop;

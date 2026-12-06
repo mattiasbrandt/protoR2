@@ -1067,6 +1067,12 @@ body[data-page="firmware"] .card > * + * {
   font-size: var(--fs-cell);
 }
 
+/* A row this droid has no signal for (each foot's kill switch, on a VESC
+   UART droid only): the display above would otherwise outrank [hidden]. */
+.health-item[hidden] {
+  display: none;
+}
+
 /* The evaluator's own word, pushed to the right-hand end of the row so the
    states line up down the grid and can be read as a column. */
 .indicator-text {
@@ -10892,15 +10898,19 @@ button.droid-build-card:disabled {
 
 /* protoR2link's settings on the Dome Controller host (#369): the dome's IP,
    then the slip ring's fixed facts as a reading, in the setting-row anatomy
-   Foot Drive and Dome use. */
-.protor2link-settings {
+   Foot Drive and Dome use. The Flipsky Mini V6 MK5's on the Foot Drive host
+   (#545) take the same anatomy. */
+.protor2link-settings,
+.foot-drive-settings {
   margin-top: var(--space-md);
 }
 
 /* The rows' own display: grid would beat the hidden attribute, and the block
-   would stay on screen with the Dome Controller not fitted. */
+   would stay on screen with its product not fitted. */
 .protor2link-settings[hidden],
-.protor2link-settings [hidden] {
+.protor2link-settings [hidden],
+.foot-drive-settings[hidden],
+.foot-drive-settings [hidden] {
   display: none;
 }
 

@@ -110,7 +110,24 @@ struct StatusJsonInputs {
     int16_t fbSpeedL;
     int16_t fbCurrentL;
     int16_t fbCurrentR;
+    bool fbKillReported;
+    bool fbKillL;
+    bool fbKillR;
     bool fbValid;
+    // The Foot Drive DriveTask was bound to at boot (include/drive_foot_member.h,
+    // #545): its product name, the protocol its backend speaks and whether
+    // that backend reports readings. Read from the bound row, never from the
+    // saved Setting or the family's capability word, because the Flipsky Mini
+    // V6 MK5 reports over VESC UART and not over R/C PWM. footDriveName
+    // nullptr leaves the "footDrive" key out. Registry and profile strings,
+    // which carry no character JSON would have to escape.
+    const char* footDriveName;
+    const char* footDriveProtocol;
+    bool footDriveReportsFeedback;
+    // The bound backend's link word (DriveBackend::linkWord(), #555), or
+    // nullptr for a backend that keeps none, which leaves "link" out of the
+    // footDrive object. A fixed lowercase word, nothing to escape.
+    const char* footDriveLink;
     SeqRunState seqRun;  // "seqRun": the Sequence run the droid last recorded, or null (#451)
 #if PA_CAP_HOSTED_WIFI
     HostedLinkStatusSnapshot hostedLink;
@@ -159,6 +176,23 @@ void captureStatusHeapReadings(StatusJsonInputs* in);
 // UTF-8). 4,295 + 63 = 4,358 B, past 4,352, so the buffer steps two multiples
 // of 32 to 4,384 B. test_native/test_status_json sweeps that widest case.
 //
+// #545 added the Foot Drive the droid booted on and each foot's kill switch,
+// 149 B at their widest: `,"killSwitchL":false,"killSwitchR":false` (40 B)
+// inside the "hoverboard" block, and
+// `,"footDrive":{"name":"<name>","protocol":"<protocol>","reportsFeedback":false}`,
+// 62 B plus the longest Foot Drive name in the registry (27, "Hoverboard,
+// hacked firmware") and a protocol no longer than the longest Foot Drive
+// row's (20; the profiles' own are shorter). Added to the 4,358 above that
+// is 4,507 B, past 4,384, so the buffer steps to 4,544 B. The native sweep in
+// test_native/test_status_json, which carries that widest case, measured
+// 4,428 B on 2026-12-06 (it builds no hostedLink and its other inputs are
+// not every term above at once).
+//
+// #555 added the VESC UART link's word to the footDrive object,
+// `,"link":"refused_many_ids"` at its widest, 26 B. 4,507 + 26 = 4,533 B,
+// which the 4,544 B holds, so the buffer stays. The same native sweep, now
+// carrying the longest link word, measured 4,454 B on 2026-12-06.
+//
 // The hostedLink object (#189, #471) is 620 B at its widest: every count and
 // time at 4294967295, livenessAgeMs at 2147483647, both esp_err_t results at
 // -2147483648, and the longest words ("attempting", "false", "heartbeat",
@@ -172,7 +206,7 @@ constexpr size_t STATUS_JSON_HOSTED_LINK_MAX = 640;
 #else
 constexpr size_t STATUS_JSON_HOSTED_LINK_MAX = 0;
 #endif
-constexpr size_t STATUS_JSON_BUFFER_BYTES = 4384 + STATUS_JSON_HOSTED_LINK_MAX;
+constexpr size_t STATUS_JSON_BUFFER_BYTES = 4544 + STATUS_JSON_HOSTED_LINK_MAX;
 
 // Writes the status document into buffer. False when it did not fit, and then
 // buffer holds {"ok":false,"error":"status payload overflow"} instead - the

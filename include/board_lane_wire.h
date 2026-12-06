@@ -35,8 +35,8 @@ inline constexpr BoardLaneWire kBoardLaneWire_protor2link = {9600, "marcduino"};
 
 // These two lanes carry none on purpose, and filling them in would be a second
 // home for a fact that already has one. Foot Drive's baud and protocol are its
-// member's (kDriveBackend, include/drive_backend.h), and the audio lane's are
-// whichever sound module is fitted (each driver under src/drivers/audio_*.cpp
-// opens its own UART).
+// member's (the bound backend's profile, include/drive_foot_member.h), and the
+// audio lane's are whichever sound module is fitted (each driver under
+// src/drivers/audio_*.cpp opens its own UART).
 inline constexpr BoardLaneWire kBoardLaneWire_drive = {0, nullptr};
 inline constexpr BoardLaneWire kBoardLaneWire_audio = {0, nullptr};
