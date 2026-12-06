@@ -1374,6 +1374,13 @@ def check_load_smoke(root: Path = ROOT) -> CheckResult:
         return CheckResult(label, f"no report (exit {proc.returncode})", False,
                            ["the load smoke printed no report; tail:", *tail])
     failures = report["failures"]
+    # A clean report from a run that then failed (a teardown throw, a timeout
+    # after the line) is still a failed run: the exit code is evidence too.
+    if proc.returncode != 0:
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-8:]
+        notes = [f"{f.get('module')} ({f.get('page')}): {f.get('error')}" for f in failures]
+        return CheckResult(label, f"node exit {proc.returncode}", False,
+                           [*notes, f"the load smoke exited {proc.returncode}; tail:", *tail])
     if not failures:
         return CheckResult(label, f"{report.get('modules')} on {report.get('pages')} pages", True, [])
     notes = [f"{f.get('module')} ({f.get('page')}): {f.get('error')}" for f in failures]

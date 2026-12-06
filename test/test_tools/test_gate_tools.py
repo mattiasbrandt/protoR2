@@ -672,6 +672,16 @@ class LoadSmoke(unittest.TestCase):
         self.assertFalse(result.passed)
         self.assertIn("orphan.js (-): on no page's data-scripts", result.notes[0])
 
+    def test_a_clean_report_from_a_failed_run_fails(self):
+        # The report line prints, then node exits 1 on a throw at teardown.
+        root = self.copy()
+        env = root / "test" / "test_web" / "helpers" / "page_module_env.js"
+        env.write_text(env.read_text() + '\nprocess.once("beforeExit", () => { throw new Error("harness cleanup failure"); });\n')
+        result = slice_verify.check_load_smoke(root)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.detail, "node exit 1")
+        self.assertTrue(any("harness cleanup failure" in note for note in result.notes), result.notes)
+
     def test_no_report_is_a_failure_not_a_pass(self):
         root = self.copy()
         shutil.rmtree(root / "test")
