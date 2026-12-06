@@ -125,7 +125,7 @@ Audio and body-dome baseline:
 Hardware support baseline:
 - Supported hardware is what the Component Registry marks `supported`: two Body Controllers (Artoo PCB, FireBeetle 2), and at least one product in every other family
 - a Roadmap product is never described as Supported
-- drive integration on the artoo-esp32 Board Variant remains hoverboard UART contract based, forced by that PCB's fixed wiring (one UART, no spare); other Board Variants may default to a different drive backend where their wiring allows it (ADR 0029)
+- drive integration on the artoo-esp32 Board Variant: it has one drive UART, the hoverboard by default and a Sabertooth 2x32 as the alternative (ADR 0029, amended 2026-12-06); other Board Variants may default to a different drive backend where their wiring allows it (ADR 0029)
 - component-level compatibility remains contract-driven and documented
 
 ## How protoR2 Differs From Other Community Stacks
@@ -136,7 +136,7 @@ This table captures stack posture and typical hardware assumptions.
 
 | Stack | Typical controller hardware profile | Typical control input profile | Typical drive/audio profile | Source and distribution posture |
 |---|---|---|---|---|
-| protoR2 | ESP32 Body Controller (Artoo PCB, FireBeetle 2 ESP32-P4) | RC receivers (PWM/SBUS) plus browser UI, or browser only | pluggable Foot Drive (hoverboard today; artoo-esp32's default, forced by its wiring, ADR 0029) plus body-owned audio modules (DY-SV5W, CHIRP Audio Trigger, MP3 Trigger) | fully open repository target (firmware + web + docs) with no binary-only paywall goal |
+| protoR2 | ESP32 Body Controller (Artoo PCB, FireBeetle 2 ESP32-P4) | RC receivers (PWM/SBUS) plus browser UI, or browser only | pluggable Foot Drive (hoverboard today; artoo-esp32 has one drive UART: the hoverboard by default, a Sabertooth 2x32 as the alternative, ADR 0029, amended 2026-12-06) plus body-owned audio modules (DY-SV5W, CHIRP Audio Trigger, MP3 Trigger) | fully open repository target (firmware + web + docs) with no binary-only paywall goal |
 | Padawan360 | Arduino 2560 or Mega ADK (UNO possible) plus USB Host Shield | Xbox 360 wireless controller plus Xbox wireless USB receiver | Sabertooth (feet), SyRen (dome), MP3 Trigger audio; I2C-centric peripheral control model | public code and long-running community documentation are available |
 | ShadowMD | Arduino 2560/Mega ADK plus USB Host Shield as a master coordinating MarcDuino/Benduino nodes | 1-2 PS3 Move Navigation controllers via CSR-class BT dongle | Sabertooth 2x32A (feet), SyRen 10 (dome), MP3 Trigger-class audio, XBee integration, sequence/animation routing to dependent nodes | ◐ public implementations/docs exist, but maintenance and exact architecture vary by fork/build |
 | ShadowRC (Printed-Droid fork lineage) | Arduino Mega 2560/Mega ADK as main controller with MarcDuino integration path | RC radio/receiver model (Turnigy Evolution plus iBus-class receivers documented) | Sabertooth (feet), SyRen 10 (dome), direct MP3 Trigger plus parallel MarcDuino sound/panel control | ◐ public documentation and source publication are documented for this fork lineage; name now overlaps with unrelated closed-source software |
