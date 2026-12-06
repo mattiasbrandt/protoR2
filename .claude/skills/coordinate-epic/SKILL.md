@@ -280,11 +280,16 @@ reporting passes that never ran. In the worker's worktree, personally:
    shortcuts, behaviour change in tickets that promise none, comment
    degradation, core guardrails (no heap alloc or blocking on Core 1 paths,
    RobotState via portMUX/zone discipline). **It runs as its own capped Herdr
-   agent, with its own context, exactly like a worker.** Start it with
-   `tools/herdr_capped_agent.py --brief` in the slice's worktree, from a
-   read-only brief: it reads `.claude/agents/code-reviewer.md` for the
+   agent, with its own context, exactly like a worker.** Render its read-only
+   brief from [reviewer-brief.md](reviewer-brief.md), never by copying the
+   last one: write the per-slice part to a focus file (`## What the slice
+   does`, `## Check specifically`), then
+   `python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <base> --focus <file>`
+   writes `/tmp/brief-review-<s>.md`. Start the reviewer with
+   `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
+   slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
    standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
-   `REVIEW_DONE`. The operator asked for this on 2026-12-05 (#543): a
+   `REVIEW_DONE`; wait on that with `wait_worker.py --review` (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
