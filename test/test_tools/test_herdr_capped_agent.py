@@ -5,8 +5,11 @@ agent run). What is pinned: the cap the agent is started under, and that it
 refuses rather than start an agent where it cannot cap or place it.
 """
 
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -48,6 +51,71 @@ class Refusals(unittest.TestCase):
                 herdr_capped_agent.main(["--name", "w"])
         self.assertIn("--pane is required", str(raised.exception))
 
+
+class NewTab(unittest.TestCase):
+    def test_the_tab_goes_in_the_callers_workspace_by_id(self):
+        calls = []
+
+        def fake_run(cmd):
+            calls.append(cmd)
+            if cmd[:3] == ["herdr", "pane", "get"]:
+                return json.dumps({"result": {"pane": {"pane_id": "wD:p87", "workspace_id": "wD"}}})
+            return json.dumps({"result": {"root_pane": {"pane_id": "wD:p88"},
+                                          "tab": {"tab_id": "wD:t1F"}}})
+        with mock.patch.object(herdr_capped_agent, "run", fake_run), \
+                mock.patch.dict("os.environ", {"HERDR_PANE_ID": "wD:p87"}), \
+                mock.patch("sys.stdout"):
+            pane = herdr_capped_agent.create_tab("/tmp/wt-1", "w1")
+        self.assertEqual(pane, "wD:p88")
+        self.assertEqual(calls[0], ["herdr", "pane", "get", "wD:p87"])
+        self.assertEqual(calls[1], ["herdr", "tab", "create", "--workspace", "wD", "--cwd", "/tmp/wt-1",
+                                    "--label", "w1", "--no-focus"])
+
+
+class FollowUp(unittest.TestCase):
+    def tui(self):
+        return mock.patch.dict("os.environ", dict(_env_without_herdr(), HERDR_ENV="1"), clear=True)
+
+    def test_a_file_is_sent_as_a_pointer_and_text_as_itself(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+            f.write("Rework: merge the base.\n")
+            f.flush()
+            self.assertEqual(herdr_capped_agent.follow_up_text(f.name),
+                             f"Read {f.name} in full, then carry it out end to end.")
+        self.assertEqual(herdr_capped_agent.follow_up_text("Merge the base and re-run the gate."),
+                         "Merge the base and re-run the gate.")
+
+    def test_prompt_waits_for_working_and_starts_nothing(self):
+        sent = []
+        with self.tui(), mock.patch.object(herdr_capped_agent, "submit_prompt",
+                                           lambda name, text, ms: sent.append((name, text, ms)) or 0):
+            rc = herdr_capped_agent.main(["--name", "w545", "--prompt", "Re-run the gate."])
+        self.assertEqual((rc, sent), (0, [("w545", "Re-run the gate.", 60000)]))
+
+    def test_the_wait_is_until_working_and_a_stall_shows_the_screen_without_resending(self):
+        calls = []
+
+        def fake_subprocess_run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "", '{"error":{"code":"agent_prompt_stalled"}}')
+        with mock.patch.object(herdr_capped_agent.subprocess, "run", fake_subprocess_run), \
+                mock.patch.object(herdr_capped_agent, "run", lambda cmd: calls.append(cmd) or "screen\n"), \
+                mock.patch("sys.stderr"):
+            rc = herdr_capped_agent.submit_prompt("w545", "Re-run the gate.", 60000)
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls[0][:7], ["herdr", "agent", "prompt", "w545", "Re-run the gate.",
+                                        "--wait", "--until"])
+        self.assertIn("working", calls[0])
+        self.assertEqual([c[:3] for c in calls[1:]], [["herdr", "agent", "read"]])  # no second prompt
+
+    def test_prompt_refuses_start_arguments_and_the_app(self):
+        with self.tui(), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            herdr_capped_agent.main(["--name", "w", "--prompt", "x", "--pane", "wD:p1"])
+        self.assertEqual(raised.exception.code, 2)
+        env = dict(_env_without_herdr(), HC_TERMINAL_ID="t1")
+        with mock.patch.dict("os.environ", env, clear=True), self.assertRaises(SystemExit) as raised:
+            herdr_capped_agent.main(["--name", "w", "--prompt", "x"])
+        self.assertIn("needs the Herdr TUI", str(raised.exception))
 
 if __name__ == "__main__":
     unittest.main()

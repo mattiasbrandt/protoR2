@@ -179,14 +179,24 @@ from the epic's coordination section rather than from memory.
   reject. This repo has lost work to exactly that.
 - **One command each, so the next session does not re-read `--help`.** Herdr is two
   products (AGENTS.md "Flashing and Monitoring" says how to tell which one you are in).
-  In the Herdr TUI (`HERDR_ENV=1`):
-  `herdr tab create --workspace <name> --cwd <path> --label <label> --focus`, then
-  `python3 tools/herdr_capped_agent.py --pane <id> --name <agent> --brief <brief-file> [-- --resume <session-id>]`.
+  In the Herdr TUI (`HERDR_ENV=1`), the tool makes the tab itself, in your own
+  workspace, when given `--cwd` and no `--pane`:
+  `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`.
+  (By hand, `herdr tab create --workspace` takes the workspace id from
+  `herdr workspace list`, e.g. `wD`; the label "protoR2" does not resolve.
+  An existing pane: `--pane <id>` instead of `--cwd`.)
   In the Herdr app (`HC_TERMINAL_ID`), with no pane to make first:
   `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`
   (a new tab; `--place right` puts it beside you; the worker outlives you).
   Exit 0 means Herdr saw the agent go `working` on the brief. On a stall it prints the agent's
   screen and does not re-send: read it first, the prompt may have landed.
+  **Every follow-up to a running agent** - a rework, a fold-in, "merge `<base>`
+  and re-run the gate" - goes the same way, never a bare `herdr agent prompt`
+  (that reports `idle` or `done` for a prompt that did land):
+  `python3 tools/herdr_capped_agent.py --name <agent> --prompt <file|text>`
+  (a file is sent as "Read <file> in full, then carry it out end to end.").
+  It waits for `working` and, on a stall, prints the screen without re-sending.
+  TUI only; in the Herdr app it refuses.
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
@@ -333,7 +343,8 @@ reporting passes that never ran. In the worker's worktree, personally:
   with WHY at category level so the whole category is fenced off, and any
   verification harness you used with its measured output. This comment is
   what makes the next pickup cheap - maintain it as carefully as the code.
-- First rejection: back to the SAME worker with the defect list.
+- First rejection: back to the SAME worker with the defect list, written to a
+  file and sent with `herdr_capped_agent.py --name <agent> --prompt <file>`.
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
