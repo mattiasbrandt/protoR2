@@ -4,10 +4,20 @@
     python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <branch> [--out FILE]
 
 Fills {ISSUE}, {WORKTREE}, {BASE}, {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`),
-{STATUS_MARKER} (`<!-- worker-status-<n>-<s> -->`) and {GATE_JSON}
-(`/tmp/slice-<s>.json`, the gate block tools/accept_slice.py reads) in the part of
+{STATUS_MARKER} (`<!-- worker-status-<n>-<s> -->`), {GATE_JSON}
+(`/tmp/slice-<s>.json`, the gate block tools/accept_slice.py reads) and
+{FENCED} (below) in the part of
 .claude/skills/coordinate-epic/worker-brief.md below its first `---` rule, and
 writes the result to --out (default /tmp/brief-<s>.md).
+
+It also reads the issue's pinned coordinator comment (the one starting with
+the pin marker) and refuses without one, or when that pin has no `--fenced`
+line. The line is slice_verify's own flag: `--fenced <pathspecs>`,
+comma-separated, on a line of its own, repeatable, and a bare `--fenced` for a
+slice with no fences. The pathspecs go into the brief's gate command as
+`--fenced '<a>,<b>'` ({FENCED}), so the gate rejects an edit to a fenced path
+rather than a prose fence the worker may not read (#543's pin had a
+"### Fences" paragraph and its gate ran with none).
 
 Why: briefs were made by copying the previous one and running sed over the old
 dispatch's spellings; one missed spelling sends a worker to another slice's pin
@@ -31,7 +41,11 @@ Reviewer briefs used to be copied from the previous one by hand.
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -68,11 +82,81 @@ def gate_json(slug: str) -> str:
     return f"/tmp/slice-{slug}.json"
 
 
+# A pin line carrying slice_verify's flag: "--fenced", "--fenced a,b" or
+# "--fenced=a,b", optionally inside one pair of backticks.
+FENCED_LINE_RE = re.compile(r"^--fenced(?:[ =](.*))?$")
+
+
+class PinError(Exception):
+    """The pin is missing, unreadable or carries no usable --fenced line."""
+
+
+def _comment_bodies(issue: int) -> list[str]:
+    """Every comment body on the issue, oldest first."""
+    proc = subprocess.run(
+        ["gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/issues/{issue}/comments",
+         "--jq", ".[] | .body | @base64"],
+        capture_output=True, text=True, cwd=ROOT,
+    )
+    if proc.returncode != 0:
+        raise PinError(f"reading the comments of #{issue} failed: {proc.stderr.strip()[:300]}")
+    return [base64.b64decode(line).decode("utf-8") for line in proc.stdout.split() if line]
+
+
+def fences_from_pin(body: str) -> list[str]:
+    """The pathspecs of every --fenced line in a pin, in order. Raises
+    PinError when there is no such line or one cannot be read."""
+    found, fences = False, []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if len(line) > 1 and line.startswith("`") and line.endswith("`"):
+            line = line[1:-1].strip()
+        match = FENCED_LINE_RE.match(line)
+        if not match:
+            continue
+        found = True
+        try:
+            words = shlex.split(match.group(1) or "")
+        except ValueError as err:
+            raise PinError(f"pin line {raw.strip()!r}: {err}") from err
+        if len(words) > 1:
+            raise PinError(f"pin line {raw.strip()!r}: separate pathspecs with commas, not "
+                           "spaces (slice_verify reads one comma-separated value per --fenced)")
+        fences += [spec for word in words for spec in word.split(",") if spec]
+    if not found:
+        raise PinError("the pin has no --fenced line")
+    return fences
+
+
+def pin_fences(issue: int, slug: str) -> list[str]:
+    """The slice's fences from its pin on the issue; PinError says how to fix it."""
+    marker = pin_marker(slug)
+    pins = [body for body in _comment_bodies(issue) if body.startswith(marker)]
+    line = ("a line of its own `--fenced <comma-separated pathspecs>`, or a bare `--fenced`"
+            " when nothing is fenced")
+    if not pins:
+        raise PinError(f"no comment on #{issue} starts with {marker}: post the pin first,"
+                       f" starting with that marker and carrying {line}")
+    if len(pins) > 1:
+        raise PinError(f"{len(pins)} comments on #{issue} start with {marker}; keep one pin")
+    try:
+        return fences_from_pin(pins[0])
+    except PinError as err:
+        raise PinError(f"#{issue} {marker}: {err}. Fix: give the pin {line}") from err
+
+
+def fenced_args(fences: list[str]) -> str:
+    """The gate command's --fenced argument, with its leading space, or ''.
+    slice_verify's argparse refuses a bare --fenced, so none means none."""
+    return f" --fenced {shlex.quote(','.join(fences))}" if fences else ""
+
+
 def review_file(issue: int) -> str:
     return f"/tmp/review-{issue}.md"
 
 
-def render(template: str, *, issue: int, slug: str, worktree: str, base: str) -> str:
+def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
+           fences: list[str] | None = None) -> str:
     """Return the brief: the template body below its first rule, filled."""
     if RULE not in template:
         raise ValueError("template has no '---' rule separating the header from the brief")
@@ -85,6 +169,7 @@ def render(template: str, *, issue: int, slug: str, worktree: str, base: str) ->
         "{STATUS_MARKER}": status_marker(issue, slug),
         "{GATE_JSON}": gate_json(slug),
         "{REVIEW_FILE}": review_file(issue),
+        "{FENCED}": fenced_args(fences or []),
     }
     for key, value in values.items():
         body = body.replace(key, value)
@@ -155,9 +240,17 @@ def main(argv: list[str] | None = None) -> int:
         # here names something else.
         worktree = str(Path(worktree).resolve())
 
+    fences = []
+    if not args.review:
+        try:
+            fences = pin_fences(args.issue, args.slug)
+        except PinError as err:
+            print(f"make_brief: refusing to write; {err}", file=sys.stderr)
+            return 1
+
     template = args.template or (REVIEW_TEMPLATE if args.review else TEMPLATE)
     brief = render(template.read_text(encoding="utf-8"), issue=args.issue,
-                   slug=args.slug, worktree=worktree, base=args.base)
+                   slug=args.slug, worktree=worktree, base=args.base, fences=fences)
     left = [p for p in leftover_placeholders(brief) if p not in sections]
     if left:
         print(f"make_brief: refusing to write; unfilled placeholders: {', '.join(left)}",

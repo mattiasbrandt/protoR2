@@ -6,9 +6,12 @@ Render the worker prompt from this template, never by hand:
 
 It fills {ISSUE}, {WORKTREE}, {BASE} (the epic's integration branch),
 {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`), {STATUS_MARKER}
-(`<!-- worker-status-<n>-<s> -->`) and {GATE_JSON} (`/tmp/slice-<s>.json`,
-the gate block `tools/accept_slice.py` reads), writes everything below the rule, and
-refuses to write a brief that still holds a `{...}` placeholder. `{owner}` and
+(`<!-- worker-status-<n>-<s> -->`), {GATE_JSON} (`/tmp/slice-<s>.json`,
+the gate block `tools/accept_slice.py` reads) and {FENCED} (` --fenced '<a>,<b>'`
+from the pin's `--fenced` line, empty when that line is bare), writes
+everything below the rule, and refuses to write a brief that still holds a
+`{...}` placeholder, or for a slice whose pin is missing or has no `--fenced`
+line. `{owner}` and
 `{repo}` are not template placeholders: gh fills them when the worker runs the
 command. Everything ticket-specific stays in the ticket.
 
@@ -280,7 +283,7 @@ VERIFICATION (software-verified cap)
   one suite of a test file you edit is the only exception (the banner).
 - Run the gate once, as your last step, on every slice, docs and CI-only
   slices included:
-  `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}`. Its
+  `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its
   self-tests row runs `make test-tools`, which nothing else here runs. The
   native, web, and mutation rows skip themselves (#464) and that
   skip is a pass of the gate, not of the suite. The coordinator accepts the

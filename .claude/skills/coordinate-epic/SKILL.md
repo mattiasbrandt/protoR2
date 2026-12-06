@@ -191,7 +191,7 @@ from the epic's coordination section rather than from memory.
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
   `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base>`.
-  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`
+  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
   (a pane, `tools/gate_in_pane.sh`, the wait for `GATE_EXIT=` and the tail, in one call).
   `python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> [--allow-gate-edit]`.
   The JSON field is `ok`. Do not pass `--mutations` (#464). Do not pipe the gate through `tee`.
@@ -214,8 +214,14 @@ from the epic's coordination section rather than from memory.
   that pin marker. Ticket-specific knowledge lives in the ticket, not the
   prompt - the brief's first step sends the worker to the issue body and the
   pinned coordinator comment.
-- Fence files mechanically, not just in prose: put `--fenced <pathspecs>` in
-  the ticket's pinned comment when a slice must not touch a path. Per-slice
+- **Fences are mechanical by default.** Every pin carries a line of its own
+  in slice_verify's syntax: `--fenced <comma-separated pathspecs>`
+  (repeatable), or a bare `--fenced` when nothing is fenced. `make_brief.py`
+  reads the pin, refuses to render a brief when the pin or that line is
+  missing (the message says what to add), and writes the pathspecs into the
+  brief's gate command, so the gate's fenced-paths row rejects the edit. A
+  prose "Fences" paragraph is no fence: #543's gate ran with none. Pass the
+  same `--fenced` to any gate run of your own on that slice. Per-slice
   suites are off (#464): do not put a `--mutations` expectation in the brief
   and do not grant a waiver so the worker can write a test. A flat test total is
   the normal result. The gate's suite rows skip themselves.
@@ -226,7 +232,7 @@ A pin quotes an excerpt you measured. Cite the symbol (`pickedHtml()`). A line n
 
 From a source under a licence other than protoR2's MIT, a pin quotes the wire facts, byte vectors and `file:line` the worker writes its own code from, and says "implement from", never "port" or "copy". 2026-12-05: a #540 pin said "port it", and a GPL-3 function was ported line for line until review caught it. MIT sources follow AGENTS.md "Borrowed code carries its origin's notice".
 
-Every pin names the gate run, `python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`, CI-only and docs slices included. Its self-tests row is what runs `make test-tools`; #480 skipped it on "no gate run needed" and broke `test_release_workflows` unnoticed.
+Every pin names the gate run, `python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`, CI-only and docs slices included, and carries its `--fenced` line (Assignment), bare when nothing is fenced. Its self-tests row is what runs `make test-tools`; #480 skipped it on "no gate run needed" and broke `test_release_workflows` unnoticed.
 
 A date-limited caveat names the command whose output retires it. "Comment PATCH returned 403 on 2026-10-01" stays only while `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> --input <file>` still fails. When that command succeeds, delete the caveat.
 
