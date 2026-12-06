@@ -33,6 +33,8 @@
 #ifdef ARDUINO_ARCH_ESP32
 #include <Arduino.h>  // millis()
 #include <HardwareSerial.h>
+#include <math.h>   // lroundf
+#include <stdio.h>  // snprintf
 #endif
 
 // The profile must describe this unit: VESC UART, a baud, and feedback, which
@@ -127,6 +129,23 @@ static void logLinkChange() {
     }
 }
 
+// A brake current in amps as text with one decimal, written with integers
+// only. This runs in DriveTask on Core 1, and a float conversion (%f) in
+// newlib allocates on a task's first use (_dtoa_r) and asserts if that
+// fails: the drive loop takes no heap. The value is the ESC's own float off
+// the wire, so one that is not a number, or too large to be a current, is
+// said as unreadable rather than formatted.
+static const char* brakeAmpsText(float amps, char* out, size_t outSize) {
+    if (!(amps > -100000.0f && amps < 100000.0f)) {  // NaN fails both
+        snprintf(out, outSize, "unreadable");
+        return out;
+    }
+    const long deciA = lroundf(amps * 10.0f);
+    const long magnitude = deciA < 0 ? -deciA : deciA;
+    snprintf(out, outSize, "%s%ld.%ld", deciA < 0 ? "-" : "", magnitude / 10, magnitude % 10);
+    return out;
+}
+
 // Says what one ESC's app config means for a starved ESC, once, when the read
 // settles (#536). Never written back: the setting is the builder's, in VESC
 // Tool.
@@ -137,10 +156,12 @@ static void logAppconf(uint8_t i) {
     }
     g_loggedAppconf[i] = esc.appconf;
     const unsigned n = (unsigned)i + 1;
+    char amps[16];
     switch (esc.appconf) {
         case VescAppconfVerdict::Ok:
-            PA_LOG_INFO(TAG, "ESC %u brakes at %.1f A if the link stops for %lu ms", n,
-                        (double)esc.timeout.timeoutBrakeCurrent, (unsigned long)esc.timeout.timeoutMsec);
+            PA_LOG_INFO(TAG, "ESC %u brakes at %s A if the link stops for %lu ms", n,
+                        brakeAmpsText(esc.timeout.timeoutBrakeCurrent, amps, sizeof(amps)),
+                        (unsigned long)esc.timeout.timeoutMsec);
             break;
         case VescAppconfVerdict::Coasts:
             if (esc.timeout.timeoutMsec == 0) {
@@ -149,9 +170,10 @@ static void logAppconf(uint8_t i) {
                             " set a timeout and a brake current in VESC Tool", n);
             } else {
                 PA_LOG_WARN(TAG,
-                            "ESC %u coasts if the link stops for %lu ms (brake current %.1f A) -"
+                            "ESC %u coasts if the link stops for %lu ms (brake current %s A) -"
                             " set a brake current in VESC Tool", n,
-                            (unsigned long)esc.timeout.timeoutMsec, (double)esc.timeout.timeoutBrakeCurrent);
+                            (unsigned long)esc.timeout.timeoutMsec,
+                            brakeAmpsText(esc.timeout.timeoutBrakeCurrent, amps, sizeof(amps)));
             }
             break;
         case VescAppconfVerdict::Unreadable:
