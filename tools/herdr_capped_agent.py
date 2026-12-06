@@ -127,6 +127,9 @@ def follow_up_text(prompt: str) -> str:
         return f"Read {path} in full, then carry it out end to end."
     if not prompt.strip():
         raise SystemExit("[capped-agent] --prompt is empty")
+    # A mistyped file path would otherwise reach a live worker as its prompt.
+    if "/" in prompt and not any(ch.isspace() for ch in prompt):
+        raise SystemExit(f"[capped-agent] no file at {path}; a text prompt has words in it")
     return prompt
 
 

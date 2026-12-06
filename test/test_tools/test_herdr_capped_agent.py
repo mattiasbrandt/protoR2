@@ -85,6 +85,11 @@ class FollowUp(unittest.TestCase):
         self.assertEqual(herdr_capped_agent.follow_up_text("Merge the base and re-run the gate."),
                          "Merge the base and re-run the gate.")
 
+    def test_a_mistyped_path_is_refused_not_sent_as_text(self):
+        with self.assertRaises(SystemExit) as raised:
+            herdr_capped_agent.follow_up_text("/tmp/no-such-rework-411.md")
+        self.assertIn("no file at", str(raised.exception))
+
     def test_prompt_waits_for_working_and_starts_nothing(self):
         sent = []
         with self.tui(), mock.patch.object(herdr_capped_agent, "submit_prompt",
