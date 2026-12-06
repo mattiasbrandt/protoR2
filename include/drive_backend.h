@@ -12,7 +12,7 @@
 //                                                        DriveBackend::send() in
 //                                                        src/tasks/drive.cpp)
 //
-// Those four are AGENTS.md safety invariants. A seam that let any of them
+// Those three are AGENTS.md safety invariants. A seam that let any of them
 // become a backend's choice would be the wrong seam, so what a backend gets is
 // a value and a wire, and what it declares about itself is data.
 //
