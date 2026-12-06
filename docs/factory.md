@@ -54,6 +54,11 @@ it one continuation to finish and post. The post-run guard still fails the
 run if the comment is missing; the hook neither posts a substitute review
 nor starts another workflow run.
 
+The review step sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` so its delegated
+reviewer finishes before the parent continues and posts the comment. A posted
+blocker satisfies the comment guard; it does not establish that the diff was
+reviewed.
+
 ## Where it lives
 
 | Task | File |
