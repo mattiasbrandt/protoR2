@@ -732,8 +732,8 @@ VESC Tool's labels.
 - **App:** `app_to_use` = `APP_PPM`. The firmware default is `APP_UART`
   (`appconf_default.h:81-82`), which ignores the pulse; what a shipped unit is
   set to is `UNKNOWN` (Section 13 item 1).
-- **Control type:** `PPM_CTRL_TYPE_DUTY`. protoR2 commands duty (#532); a
-  `_NOREV` type cannot reverse a foot.
+- **Control type:** `PPM_CTRL_TYPE_DUTY`, not `PPM_CTRL_TYPE_DUTY_NOREV`.
+  protoR2 commands duty (#532), forward and reverse.
 - **Pulse range:** start / centre / end **1.0 / 1.5 / 2.0 ms**, the ESC's own
   defaults (Section 8.2). protoR2 sends exactly these: 1500 us is stop, and
   1000 / 2000 us are full reverse / forward (`include/foot_pulse.h`). Calibrate
@@ -758,9 +758,9 @@ VESC Tool's labels.
   - Same `can_baud_rate` on both. The default is `CAN_BAUD_500K`; leave both
     there.
   - `can_mode` = `CAN_MODE_VESC`, the default.
-  - **Termination:** about **60 ohm** between `CAL` and `CAH` with both ESCs
-    off, which is a 120 ohm terminator at each end. Whether the Flipsky Mini V6
-    MK5 carries its own terminator is `UNKNOWN`: measure before fitting one.
+  - **Termination:** about **60 ohm** between `CAL` and `CAH`. Whether the
+    Flipsky Mini V6 MK5 carries its own terminator is `UNKNOWN`: measure before
+    fitting one.
 - **ESC 2's id in protoR2:** left empty, protoR2 asks ESC 1 for the ids on its
   CAN bus at start (#544). A reply naming no ESC is asked again for about
   **10 s**, since ESC 2 may start after ESC 1. No id after that, or more than
@@ -832,7 +832,7 @@ VESC Tool's labels.
 - Field: Motor timeout. Value: **1000 ms** default. No command sets it on its own; `COMM_SET_APPCONF_NO_STORE` (6.00+) rewrites the whole app config for one boot. protoR2 reads it and warns, never writes.
 - Field: Timeout brake current. Value: **0.0 A** default -- the motor is **released**, not braked.
 - Field: Commands that reset the timeout. Value: the seven `COMM_SET_*` motor commands and `COMM_ALIVE`. **`COMM_GET_VALUES` does not.**
-- Field: Kill switch. Value: `KILL_SW_MODE`, ten modes on the PPM, ADC2, ADC3, SWDIO or SWCLK pins; **disabled by default**; **firmware >= 5.03**.
+- Field: Kill switch. Value: `KILL_SW_MODE`; on `release_6_02` five modes, on the PPM or ADC2 pin (`master` adds ADC3, SWDIO and SWCLK); **disabled by default**; **firmware >= 5.03**.
 - Field: ESC independent watchdog. Value: STM32 IWDG, **12 ms** window, fed by thread progress.
 - Field: App required for serial control. Value: **`APP_UART`**, `APP_PPM_UART` or `APP_ADC_UART` (`APP_BALANCE` also starts it with the internal IMU). With `APP_PPM` the COMM header UART is **not started**.
 - Field: PPM defaults. Value: control type **`NONE`** (disabled), 1.0/1.5/2.0 ms, safe start **on**, ramp 0.4 s up / 0.2 s down.
