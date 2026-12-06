@@ -569,6 +569,8 @@ def cmd_review_stop(a) -> int:
     https://code.claude.com/docs/en/hooks#stop
     """
     event = json.load(sys.stdin)
+    # Before the GitHub lookup: a hook killed at its timeout still leaves a line.
+    review_stop_trace(event, "entered")
     if event.get("stop_hook_active"):
         review_stop_trace(event, "allow")
         print("{}")
