@@ -178,7 +178,8 @@ constexpr bool driveBackendFedInTime(const DriveBackendProfile& profile) {
     return DRIVE_FRAME_PERIOD_MS <= profile.continuityDeadlineMs;
 }
 
-#if !PA_CAP_DRIVE_BACKEND_HOVERBOARD && !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if !PA_CAP_DRIVE_BACKEND_HOVERBOARD && !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC && \
+    !PA_CAP_DRIVE_BACKEND_SABERTOOTH
   #error "no Board Capability Gate selects a drive backend: add a row and select it here"
 #endif
 
@@ -312,3 +313,52 @@ static_assert(driveBackendFedInTime(kFlipskyVescUartDriveProfile),
 // Defined in src/drivers/drive_backend_flipsky_vesc_uart.cpp.
 extern const DriveBackend kFlipskyVescUartDriveBackend;
 #endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The Sabertooth 2x32's Component Registry id, named once for the same reason
+// as the hoverboard's. A Sabertooth 2x25 V2 runs on the same row and driver: it
+// takes the same 4-byte packets (docs/products.yaml, sabertooth_2x32).
+inline constexpr char kSabertoothRegistryId[] = "sabertooth_2x32";
+static_assert(componentPartExists(kSabertoothRegistryId),
+              "the drive backend cites a product id no Component Registry row declares");
+
+// A Sabertooth in packet serial, address 128, fed two independent-mode frames
+// a tick on the drive UART's TX pin alone (src/drivers/drive_backend_sabertooth.cpp,
+// #571). Wire facts: docs/spec-sheets/sabertooth-syren-packet-serial.md.
+//
+// Baud: 9600, the factory default of every Sabertooth this row covers (spec
+// sheet 6.4, #562). The droid never sends command 15, so it never changes the
+// controller's stored rate.
+//
+// Starvation (spec sheet 7.1, #563): begin() arms the controller's serial
+// timeout at 200 ms with command 14 on every boot, and an armed 2x25 V2 cuts
+// its motors when starved. Drifts is still the honest class. The timeout does
+// not survive a controller power cycle or brownout, which the droid cannot see
+// on a one-way wire; a 2x25 V1 documents commands 0-13 only and may ignore
+// command 14; whether a 2x32 takes it is expected, unverified. A controller
+// left unarmed holds its last command for as long as it is starved, so a frame
+// to each motor every tick, zero frames included, is what lets a stop reach the
+// feet in one tick.
+//
+// Bus time: two 4-byte frames at 8N1 are 80 bit-times, 8.33 ms at 9600 baud,
+// inside the 20 ms tick (spec sheet 8.2). The static_assert below holds the
+// two together, so a lower baud that cannot carry both feet in one tick is a
+// build error.
+//
+// Nothing is read back: packet serial is one-way, and the registry row's
+// capability word says so (#568).
+inline constexpr DriveBackendProfile kSabertoothDriveProfile = {
+    .id = kSabertoothRegistryId,
+    .protocol = componentPartProtocol(kSabertoothRegistryId),
+    .baud = 9600,
+    .continuityDeadlineMs = 20,
+    .starvation = DriveStarvation::Drifts,
+    .reportsFeedback = driveBackendReportsFeedback(kSabertoothRegistryId),
+};
+static_assert(driveBackendFedInTime(kSabertoothDriveProfile),
+    "the generic drive tick is slower than the Sabertooth's continuity deadline:"
+    " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
+
+// Defined in src/drivers/drive_backend_sabertooth.cpp.
+extern const DriveBackend kSabertoothDriveBackend;
+#endif  // PA_CAP_DRIVE_BACKEND_SABERTOOTH

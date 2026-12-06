@@ -119,6 +119,10 @@
             {
               "caller": "driveTask",
               "table": "kFlipskyVescUartDriveBackend"
+            },
+            {
+              "caller": "driveTask",
+              "table": "kSabertoothDriveBackend"
             }
           ],
           "calls": [
@@ -136,10 +140,10 @@
               ]
             }
           ],
-          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links three, the hoverboard and the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544). Below the UART row's send, the VESC UART link (src/drivers/vesc_uart_link.cpp) writes and reads through the VescUartPort function pointers the backend fills with uartPortWrite and uartPortRead (src/drivers/drive_backend_flipsky_vesc_uart.cpp), so those are stitched as callees of writeFrame() and vescUartLinkTick(), the link's callers through the port (#544).",
-          "chain_bytes": 4928,
+          "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links four, the hoverboard, the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544), and the Sabertooth 2x32 in packet serial (#571). Below the UART row's send, the VESC UART link (src/drivers/vesc_uart_link.cpp) writes and reads through the VescUartPort function pointers the backend fills with uartPortWrite and uartPortRead (src/drivers/drive_backend_flipsky_vesc_uart.cpp), so those are stitched as callees of writeFrame() and vescUartLinkTick(), the link's callers through the port (#544).",
+          "chain_bytes": 4944,
           "stack_bytes": 6656,
-          "note": "Deepest route: driveTask -> hoverboardBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The hoverboard's begin, reached through the bound DriveBackend row since #543, is the deepest; both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543).",
+          "note": "Deepest route: driveTask -> sabertoothBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1088 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The backends' begin calls, reached through the bound DriveBackend row since #543, are the deepest routes, and all open the drive UART through the same HardwareSerial::begin() tail; the Sabertooth's (#571) is 16 B deeper than the hoverboard's because its own frame also holds the command 14 frame it writes after the UART opens. Both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543), and the Sabertooth's 16 B stays inside it.",
           "created": "always"
         }
       }
@@ -597,11 +601,12 @@
               "callees": [
                 "hoverboardCurrentReport",
                 "flipskyVescPwmCurrentReport",
-                "flipskyVescUartCurrentReport"
+                "flipskyVescUartCurrentReport",
+                "sabertoothCurrentReport"
               ]
             }
           ],
-          "stitch_reason": "As on artoo-esp32: only currentReport of each linked DriveBackend row is stitched as a callee of this task (#543), never the whole row. This image links three rows, the hoverboard's and the Flipsky Mini V6 MK5's over R/C PWM and over VESC UART (#544); artoo-esp32 links neither Flipsky Mini V6 MK5 row, so its arm names only the hoverboard's.",
+          "stitch_reason": "As on artoo-esp32: only currentReport of each linked DriveBackend row is stitched as a callee of this task (#543), never the whole row. This image links four rows, the hoverboard's, the Flipsky Mini V6 MK5's over R/C PWM and over VESC UART (#544), and the Sabertooth 2x32's (#571); artoo-esp32 links none but the hoverboard's, so its arm names only that one.",
           "chain_bytes": 3024,
           "stack_bytes": 4096,
           "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B.",

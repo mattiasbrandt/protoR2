@@ -49,8 +49,8 @@ struct TaskStackFigure {
 // that turns the capability on elsewhere fails config.h's static_assert rather
 // than inheriting a figure measured on someone else's silicon.
 #if defined(PA_CHIP_TARGET_ESP32P4)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4928;
-constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4928 -> 6160 -> 6656
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4944;
+constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4944 -> 6180 -> 6656
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3984;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 5120;  // the rule: 3984 -> 4980 -> 5120
 constexpr uint32_t SERVO_TASK_MEASURED_CHAIN_BYTES = 3632;

@@ -77,17 +77,26 @@
 // default Foot Drive member; which one runs is the Foot Drive Component Member,
 // chosen at reboot (ADR 0027, ADR 0042). artoo-esp32 is not a target
 // (operator, 2026-12-05, #531), so it links no Flipsky Mini V6 MK5 code at all.
+//
+// PA_CAP_DRIVE_BACKEND_SABERTOOTH declares that the board's drive lane can be
+// wired to a Sabertooth 2x32 (or a 2x25 V2) in packet serial (#571): UART1 TX
+// on the lane's TX pin to the controller's S1, one way, so the lane's RX pin is
+// left unclaimed (#559). A third Foot Drive member beside the hoverboard and the
+// Flipsky Mini V6 MK5, chosen the same way. On firebeetle2 only for now;
+// artoo-esp32 follows in #574.
 #if PA_BOARD == PA_BOARD_ARTOO_ESP32
   #define PA_CAP_NATIVE_WIFI 1
   #define PA_CAP_HOSTED_WIFI 0
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
+  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 0  // #574 brings it to artoo-esp32
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller
 #elif PA_BOARD == PA_BOARD_FIREBEETLE2
   #define PA_CAP_NATIVE_WIFI 0
   #define PA_CAP_HOSTED_WIFI 1  // Declared here before its consumers (#188, #189) to gate the capability early
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 1
+  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 1
   #define PA_CAP_DEDICATED_AUDIO_UART 1  // 5 HP UARTs: audio gets UART_PORT_AUDIO to itself
 #else
   #error "PA_BOARD value not recognized in capability selection"

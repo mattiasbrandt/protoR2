@@ -51,6 +51,7 @@ const surfaceDocument = (set) => {
 // guessing whether that board carries the row.
 const BOARD_CAPABILITIES = {
   PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: { artoo_esp32: false, firebeetle2: true },
+  PA_CAP_DRIVE_BACKEND_SABERTOOTH: { artoo_esp32: false, firebeetle2: true },
 };
 
 // GET /api/identity/components, read out of the registry itself.
