@@ -706,9 +706,9 @@ e-bike hub motors modified for R2 feet.
 > does is *expected, unverified*. Values marked *a starting point, untested* are
 > where to begin, not settled numbers.
 
-**Test reports:** `TBD` -- the pinned issue for builders' reports is linked here
-when #545 merges. A report from a running droid is what moves this product from
-Supported to Tested.
+**Test reports:** post them on the pinned issue
+[#554](https://github.com/mattiasbrandt/protoR2/issues/554). A report from a
+running droid is what moves this product from Supported to Tested.
 
 Each ESC is set up in VESC Tool, one at a time, over its own USB. protoR2 never
 writes an ESC's configuration (Section 7.3). Settings are named below by their
