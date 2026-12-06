@@ -187,9 +187,10 @@ void test_identity_manifest_fits_fixed_budget_and_overflow_fails() {
 // whose cap is one digit). protoR2link's baud and protocol (#369) cost 35,
 // so the bound went to 576 B, leaving 53, and the per-file byte cap (#439)
 // cost 35 more, leaving 18. The Flipsky Mini V6 MK5 drive gate (#543) cost 42, so the
-// bound went to 640 B, leaving 40. Assert the worst case directly: the
-// next manifest row must not be able to overflow at 32 characters while a
-// short name still fits.
+// bound went to 640 B, leaving 40, and the Sabertooth drive gate (#571) cost
+// all 40, leaving none on firebeetle2 (one on the artoo-esp32). Assert the
+// worst case directly: the next manifest row must not be able to overflow at
+// 32 characters while a short name still fits.
 void test_identity_manifest_fits_with_longest_droid_name() {
     char longName[DROID_NAME_MAX_LEN + 1];
     memset(longName, 'a', DROID_NAME_MAX_LEN);
@@ -202,8 +203,8 @@ void test_identity_manifest_fits_with_longest_droid_name() {
     // manifest row is the real one. This build reports three manifest values
     // true (NATIVE_WIFI, DRIVE_BACKEND_HOVERBOARD, ADMISSION_TRACE), each a byte
     // shorter than false, so it is 3 B under that comment's all-false worst
-    // case of 598 B for the artoo-esp32.
-    TEST_ASSERT_EQUAL_UINT(595, strlen(body));
+    // case of 638 B for the artoo-esp32.
+    TEST_ASSERT_EQUAL_UINT(635, strlen(body));
     TEST_ASSERT_NOT_NULL(strstr(body, "\"PA_CAP_DEDICATED_AUDIO_UART\":false"));
     // The last Board Lane row is the first thing an overflow would eat, and a
     // truncated payload must not reach the browser as a shorter valid one.
