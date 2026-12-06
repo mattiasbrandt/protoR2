@@ -54,7 +54,7 @@ Planned, with no dates and in no set order. None of these work yet.
 | Body servos | [Pololu Maestro](spec-sheets/pololu-maestro-servo-controller.md) | A 6 to 24 channel servo board, researched |
 | Dome Rotation | [SyRen 10](spec-sheets/sabertooth-syren-packet-serial.md) | In R/C mode it may need no new firmware. Not tried yet |
 | Dome Controller | [Teeces](spec-sheets/teeces-dome-lighting.md) | Researched |
-| Foot Drive | [Sabertooth 2x25](spec-sheets/sabertooth-syren-packet-serial.md) | Discontinued, and its maker now points to the 2x32. Which to support is still open |
+| Foot Drive | [Sabertooth 2x32](spec-sheets/sabertooth-syren-packet-serial.md) | Researched. The older Sabertooth 2x25 (V2) takes the same commands |
 | Sound | [DFPlayer Mini](spec-sheets/dfplayer-mini-sound.md) | Researched |
 
 ## What Works

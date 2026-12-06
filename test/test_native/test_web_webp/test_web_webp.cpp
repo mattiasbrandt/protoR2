@@ -44,7 +44,7 @@ void test_every_registry_photograph_path_is_claimed() {
         "/astropixels_plus.webp",
         "/teeces.webp",
         "/hoverboard.webp",
-        "/sabertooth_2x25.webp",
+        "/sabertooth_2x32.webp",
         "/flipsky_vesc.webp",
         "/dy_sv5w.webp",
         "/mp3_trigger.webp",

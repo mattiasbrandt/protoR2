@@ -121,7 +121,7 @@ run on a real droid.
 |  | Teeces |  |  | ✓ |
 | <img src="docs/images/families/foot-drive.svg" width="20" height="20" alt=""> **Foot Drive** | Hoverboard, hacked firmware | ✓ |  |  |
 |  | Flipsky Mini V6 MK5 | ✓ |  |  |
-|  | Sabertooth 2x25 |  |  | ✓ |
+|  | Sabertooth 2x32 |  |  | ✓ |
 | <img src="docs/images/families/sound.svg" width="20" height="20" alt=""> **Sound** | DY-SV5W | ✓ | ✓ |  |
 |  | MP3 Trigger | ✓ |  |  |
 |  | CHIRP Audio Trigger | ✓ | ✓ |  |

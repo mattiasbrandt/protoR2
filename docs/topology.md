@@ -67,9 +67,9 @@ From the Component Registry, `docs/products.yaml`. **Supported**: in the project
 | Body Controller | Artoo PCB (Tested); FireBeetle 2 (ESP32-P4) | | the running image is the answer |
 | Radio Controller | HotRC DS-650 (Tested); RC Radio; RC Receiver - PWM; RC Receiver - SBUS | RC Receiver - ELRS; Xbox Controller | PWM or SBUS receiver input; none fitted is also an answer |
 | Body servo controller | Body controller board GPIO (Tested); PCA9685 | Pololu Maestro | LEDC PWM on the board's Outputs; I2C |
-| Dome Rotation | ISDT ESC70 (RC ESC) (Tested) | SyRen 10 | LEDC PWM |
+| Dome Rotation | ISDT ESC70 (RC ESC) (Tested) | SyRen 10 | LEDC PWM; for the SyRen, an R/C pulse, or packet serial on the Sabertooth's wire at address 129 |
 | Dome Controller | AstroPixels Plus (Tested) | Teeces | protoR2link |
-| Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 | Sabertooth 2x25 | UART (Gen2.x 8-byte frames for the hoverboard); R/C PWM or VESC UART for the Flipsky Mini V6 MK5 |
+| Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 | Sabertooth 2x32 | UART (Gen2.x 8-byte frames for the hoverboard); R/C PWM or VESC UART for the Flipsky Mini V6 MK5; Dimension Engineering packet serial, TX only, for the Sabertooth |
 | Sound | DY-SV5W (Tested); MP3 Trigger; CHIRP Audio Trigger (Tested) | DFPlayer Mini | UART |
 
 ## Classic Baseline vs protoR2

@@ -106,7 +106,7 @@ void test_sound_rows_declare_the_capability_words_their_drivers_return() {
 // declare nothing until #304's follow-up decides what they read back.
 void test_foot_drive_rows_declare_whether_they_report_feedback() {
     TEST_ASSERT_EQUAL_HEX8(DRIVE_CAP_REPORTS_FEEDBACK, componentPartCapabilities("hoverboard"));
-    TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("sabertooth_2x25"));
+    TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("sabertooth_2x32"));
     TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("flipsky_vesc"));
     // The table the lineup serialises carries the same word the constexpr
     // lookup folds, since GET /api/identity/components reads the table.

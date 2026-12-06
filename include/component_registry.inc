@@ -226,7 +226,7 @@ PA_COMPONENT_PART(14, "teeces",           "Teeces",           COMPONENT_CATEGORY
 PA_COMPONENT_PART(15, "hoverboard",      "Hoverboard, hacked firmware", COMPONENT_CATEGORY_FOOT_DRIVE, "hoverboard_gen2_uart", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID,
                   DRIVE_CAP_REPORTS_FEEDBACK,
                   "PA_CAP_DRIVE_BACKEND_HOVERBOARD", PA_CAP_DRIVE_BACKEND_HOVERBOARD)
-PA_COMPONENT_PART(16, "sabertooth_2x25", "Sabertooth 2x25",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(16, "sabertooth_2x32", "Sabertooth 2x32",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
 PA_COMPONENT_PART(17, "flipsky_vesc",    "Flipsky Mini V6 MK5",         COMPONENT_CATEGORY_FOOT_DRIVE, "rc_pwm",               COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC", PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC)
 
 // -----------------------------------------------------------------------------
