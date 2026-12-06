@@ -166,8 +166,9 @@ constexpr uint8_t UART_PORT_DOME  = 2;  // Serial2, PCB S3
 constexpr uint8_t UART_PORT_AUDIO = 2;  // shared with the dome link -- S2 RX only, no spare TX
 
 // UART1 (Serial1)  --  Drive backend (hoverboard motor controller, Gen2.x protocol, PCB S1)
-// This board's UART to the drive backend is locked by PCB trace to hoverboard (one UART, no spares).
-// See ADR 0029 (amended 2026-08-26): artoo-esp32's capability set is {hoverboard}, forced by topology.
+// This board has one UART for the drive backend, no spare, so one Foot Drive at a time on S1.
+// See ADR 0029 (amended 2026-12-06): artoo-esp32's drive set is {hoverboard, sabertooth_2x32},
+// hoverboard the default; this image drives the hoverboard only.
 constexpr uint8_t PIN_DRIVE_TX = 16;
 constexpr uint8_t PIN_DRIVE_RX = 17;
 
