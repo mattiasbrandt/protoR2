@@ -264,12 +264,13 @@ static void logEscStatus(uint8_t i) {
 // The receive ring is 1024 B, not the core's 256 B default: an app-config
 // reply is up to kVescMaxFrameLen (518 B), more than a 256 B ring holds, so a
 // tick late enough while it arrives loses the tail and the read reports
-// NoAnswer. 1024 B holds a whole reply and one tick's read (kVescUartLinkRx-
-// BytesPerTick) with room to spare. The core sets the size only
-// before begin() (HardwareSerial::setRxBufferSize(), arduino-esp32 3.3.7) and
-// begin() allocates it once, in uart_driver_install(); this runs once, from
-// DriveTask before its loop, never from the 50 Hz tick. The cost is 768 B more
-// heap, only while this backend is bound.
+// NoAnswer. 1024 B holds a whole reply and one tick's read
+// (kVescUartLinkRxBytesPerTick) with room to spare. The core sets the size
+// only before begin() (HardwareSerial::setRxBufferSize(), the same in
+// arduino-esp32 3.3.7 and 3.3.11) and begin() allocates it once, in
+// uart_driver_install(); this runs once, from DriveTask before its loop, never
+// from the 50 Hz tick. The cost is 768 B more heap, only while this backend is
+// bound.
 static constexpr size_t kVescUartRxBufferBytes = 1024;
 static_assert(kVescUartRxBufferBytes >= kVescMaxFrameLen + kVescUartLinkRxBytesPerTick,
               "the RX ring must hold a whole app-config reply and one tick's read");
