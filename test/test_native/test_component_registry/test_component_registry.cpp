@@ -73,8 +73,9 @@ void test_every_roadmap_row_is_present_and_carries_no_driver() {
     }
     // Nine at #303; eight since the ELRS receiver became selectable (#369);
     // seven since the PCA9685 was built (#444); eight since ELRS went back to
-    // roadmap (#477); seven since the Flipsky Mini V6 MK5 was built (#543).
-    TEST_ASSERT_EQUAL_size_t(7, roadmap);
+    // roadmap (#477); seven since the Flipsky Mini V6 MK5 was built (#543); six
+    // since the Sabertooth 2x32 was (#571).
+    TEST_ASSERT_EQUAL_size_t(6, roadmap);
 }
 
 // DFPlayer Mini is the named case: AUDIO_DFPLAYER used to be an #error, and is
@@ -102,8 +103,9 @@ void test_sound_rows_declare_the_capability_words_their_drivers_return() {
 
 // The Foot Drive's word is read by the drive backend profile and by the Foot
 // Drive page, so this is the one place the numbers are pinned. The hoverboard
-// reports battery, temperature, speed and current back (#446); the roadmap rows
-// declare nothing until #304's follow-up decides what they read back.
+// reports battery, temperature, speed and current back (#446); the Sabertooth
+// 2x32's packet serial is one-way and reads nothing back (#568), and the
+// Flipsky Mini V6 MK5's word is its R/C PWM answer (include/drive_backend.h).
 void test_foot_drive_rows_declare_whether_they_report_feedback() {
     TEST_ASSERT_EQUAL_HEX8(DRIVE_CAP_REPORTS_FEEDBACK, componentPartCapabilities("hoverboard"));
     TEST_ASSERT_EQUAL_HEX8(0x00, componentPartCapabilities("sabertooth_2x32"));
