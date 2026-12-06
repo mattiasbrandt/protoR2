@@ -424,10 +424,11 @@ void test_hook_runs_on_sbus_watchdog_lost_contact() {
 }
 
 void test_hook_runs_again_on_a_held_sbus_retrigger() {
-    // A held radio loss is re-triggered every frame; each one drops the line
-    // again, so a level something else disturbed is put back.
-    hookCallsFor(FailsafeLayer::SBUS_WATCHDOG);
-    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    // A receiver failsafe (SBUS_HW) is re-triggered on every flagged frame;
+    // each one drops the line again, so a level something else disturbed is
+    // put back. SBUS_WATCHDOG fires only on the loss edge.
+    hookCallsFor(FailsafeLayer::SBUS_HW);
+    failsafeTrigger(FailsafeLayer::SBUS_HW);
     TEST_ASSERT_EQUAL_UINT(2, s_hookCalls);
 }
 

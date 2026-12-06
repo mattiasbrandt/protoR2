@@ -140,13 +140,14 @@ void driveTask(void* pvParameters) {
         // hook drops the line from failsafeTrigger() under this same lock, so
         // this write either lands before the latch (and the hook overwrites
         // it) or sees it: it can never write high over a latch. The hook also
-        // drops it on a radio loss (SBUS_HW, SBUS_WATCHDOG); that input reaches
-        // here through driveOut.failsafeActive, read before this section, so a
-        // loss landing in between can see this tick write high once more and
-        // the next tick write it low. Only this loop ever writes the line high,
+        // drops it on a radio loss (SBUS_HW, SBUS_WATCHDOG). driveOut.failsafeActive
+        // was read before this section, so the radio-loss mirrors the gate sets
+        // under this lock are read here too: a loss landing in between is seen
+        // and the line is never written high over it. Only this loop ever writes the line high,
         // and only after a frame has gone out; the drive-disabled idle path
         // above never reaches here, so with drive disabled the line stays low.
-        footKillLineDrive(killLineFrameSent, robotState.estop, driveOut.failsafeActive);
+        footKillLineDrive(killLineFrameSent, robotState.estop,
+                          driveOut.failsafeActive || robotState.sbusSignalLost || robotState.sbusHwFailsafe);
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 
