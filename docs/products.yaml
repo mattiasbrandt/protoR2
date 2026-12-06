@@ -1168,34 +1168,41 @@ products:
     included: 0
     sheet: sabertooth-syren-packet-serial.md
     notes: |
-      Two ways onto the Dome Rotation lane (#309):
+      Two ways onto the Dome Rotation lane (#309, #565):
       - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
         PIN_DOME_ESC already puts out for the ISDT ESC70 on both boards. #309
         observes that a SyRen in R/C mode needs no new code there; not tried on
-        this project's hardware.
-      - Packet serial needs a UART. artoo-esp32 has none spare; the other route is
-        a share of the drive lane, which works only if the Foot Drive is a
-        Sabertooth on the same line (SyRen at 129, Sabertooth at 128).
+        this project's hardware. This is the way with any Foot Drive.
+      - Packet serial shares the Foot Drive wire, and only when the Foot Drive is a
+        Sabertooth on that wire (SyRen at 129, Sabertooth at 128). Neither board has
+        a free pin for a second wire (#559, #560).
 
-      No documented serial failsafe. The SyRen 10 manual documents commands 0-3
-      only, so whether it honours command 14 is UNKNOWN (the sheet's Open Item 1).
-      The Foot Drive seam's packet-serial case (include/drive_backend.h: a 2x25 V2
-      armed with command 14 stops when starved) must not be read across to the
-      SyRen: an unarmed one holds its last command, and the dome keeps turning.
+      The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
+      SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
 
-      It is a V1 autobaud device. A packet-serial driver waits 2 s after the SyRen
-      powers up and sends 0xAA before any command; boot noise on the TX line can
-      mis-baud it until a power cycle, so the 10k pull-down from S1 to 0V is
-      required wiring. On a line shared with a V2 Sabertooth, move the Sabertooth's
-      baud first (command 15), then the host, and let the SyRen autobaud.
+      No documented serial failsafe. The SyRen manuals document commands 0-3 only,
+      so whether one honours command 14 is UNKNOWN (the sheet's Open Item 1), and
+      the droid does not send it (#563). The dome relies on the 50 Hz zero frames
+      and the dome command timeout above the seam. The Foot Drive seam's
+      packet-serial case (include/drive_backend.h: a 2x25 V2 armed with command 14
+      stops when starved) must not be read across to the SyRen: an unarmed one holds
+      its last command, and the dome keeps turning.
 
-      S2 e-stop proposal: S2 is an active-low emergency stop on the SyRen and the
-      Sabertooth alike. Routing the Latching Estop to one shared S2 line would stop
-      dome and feet in hardware, independent of serial state or a hung MCU. A
-      design proposal for #308 and #309; not decided.
+      It is a V1 autobaud device. The droid waits at least 2 s after boot and sends
+      0xAA once (#562); a SyRen power-cycled on its own stays deaf until the droid
+      reboots, so it is powered together with the controller. Boot noise on the TX
+      line can mis-baud it until a power cycle, so the 10k pull-down from S1 to 0V
+      is required wiring. On a shared line the Sabertooth stays at its factory 9600
+      and the SyRen autobauds to it; the droid never sends command 15.
 
-      Baud: on a shared line run 38400 rather than 9600 (see sabertooth_2x32): drive
-      plus dome takes 3.13 ms of the 20 ms drive tick instead of 12.5 ms.
+      S2 e-stop (#566): in packet serial, firebeetle2's Foot Kill Line may also run
+      to the SyRen's S2, held low while the Latching Estop is latched. Optional for
+      the builder; artoo-esp32 has no stop line (#567), and a SyRen in R/C mode has
+      no estop on S2.
+
+      Baud: 9600, the factory default, with a builder setting for a controller set
+      to another rate (#562). Drive plus dome takes 12.5 ms of the 20 ms drive tick
+      (see sabertooth_2x32).
 
       The product has not run on this project's hardware.
 
@@ -1681,10 +1688,20 @@ products:
     included: 0
     sheet: sabertooth-syren-packet-serial.md
     notes: |
-      Which Sabertooth the entry names is open (#308). Dimension Engineering marks
-      the 2x25 discontinued and points at the 2x32, and Printed Droid steers
-      builders the same way. The packet-serial protocol is identical, so one driver
-      serves both; the entry, the price and the builder documentation differ.
+      The lineup names the Sabertooth 2x32 (#561). Dimension Engineering marks the
+      2x25 discontinued and points at the 2x32, and Printed Droid steers builders
+      the same way. A Sabertooth 2x25 V2 runs on the same driver: the 2x32 accepts
+      the same 4-byte packets as the earlier Sabertooths ("legacy packet serial")
+      and tells them apart from its newer CRC commands on its own. A 2x25 V1
+      documents commands 0-13 only (below).
+
+      2x32 facts that differ from the 2x25 (DE's Sabertooth 2x32 manual, read
+      2026-12-06):
+      - DIP 5 ON is address 128; OFF is an alternate address, 129 by default.
+      - DIP 6 OFF enables the stop inputs on A1 and A2, "active low and internally
+        pulled down"; each must be tied to 5 V for its motor to run.
+      - Baud (2400, 9600, 19200, 38400 or 115200; default 9600) and the Serial
+        Timeout are set in DEScribe, DE's PC configuration tool.
 
       Starving it does not reliably stop it. #308 records that the serial timeout
       "stops the motors when starved -- unlike the hoverboard, which drifts", and
@@ -1695,24 +1712,24 @@ products:
         cycle or brownout, which the host cannot detect on a one-way bus;
       - the 2x25 V1 manual documents commands 0-13 only, so a V1 may have no
         serial timeout at all;
+      - on a 2x32 the timeout is a DEScribe setting; whether the legacy command 14
+        also sets it is expected, unverified (#563);
       - an unarmed or V1 controller holds its last command, which is what the
         header's DriveStarvation::Drifts means ("holds the last command it was
         given"), not Stops. A held throttle does not decay the way a drift does.
-      So a Sabertooth profile cannot declare Stops unconditionally, and its
-      continuity deadline means something only while the timeout is armed. The
-      header comment says so.
+      So the row declares Drifts (#563), and its continuity deadline means
+      something only while the timeout is armed. The header comment says so.
 
-      What the driver's begin() has to do:
-      - send 0xAA at the target baud, 2 s after the controller powers up (needed
-        by V1 devices such as a SyRen on the same line; harmless on a V2);
-      - send command 14 to arm the serial timeout, and re-arm it, because it does
-        not persist and cannot be read back;
-      - never send ramping (16) or deadband (17): both persist in EEPROM and apply
-        in R/C and analog mode too, so a value written here follows the board out
-        of this firmware. Ramp in software, as the SHADOW lineage does;
-      - prime both mixed values (drive and turn) before expecting motion, and use
-        either the mixed or the independent commands, never both. The library's
-        stop() sends independent commands, so it forces a mode switch.
+      What the driver's begin() does (#562, #563, #564):
+      - send 0xAA once at the line's baud, at least 2 s after power-up (needed by
+        V1 devices such as a SyRen on the same line; harmless on a V2);
+      - send command 14 with a 200 ms timeout on every boot, because on a 2x25 V2
+        it does not persist and cannot be read back;
+      - never send baud (15), ramping (16) or deadband (17): all persist in EEPROM,
+        and 16 and 17 apply in R/C and analog mode too, so a value written here
+        follows the board out of this firmware. Ramp in software;
+      - drive the motors in independent mode only (commands 0/1 and 4/5), mixed in
+        the shared Foot Mixer; never the mixed commands 8-11.
 
       The zero-frame rule keeps a different reason. With the timeout armed, the
       50 Hz zero frames and the controller's timeout are defence in depth. With it
@@ -1721,42 +1738,34 @@ products:
       and the driver should report whether it believes the timeout is armed, which
       it can believe and never verify.
 
-      S2 e-stop proposal: in packet serial, S2 is an active-low emergency stop on
-      the Sabertooth and the SyRen alike, and the vendor says to tie all S2 inputs
-      together. Routing the Latching Estop to one shared S2 line would stop feet
-      and dome in hardware, independent of serial state, an armed timeout or a hung
-      MCU, and make that invariant true in hardware rather than only in firmware.
-      A design proposal for #308 and #309; not decided.
+      Hardware stop (#566): firebeetle2's Foot Kill Line may also run to the
+      2x25's S2 or the 2x32's A1 and A2, low while the Latching Estop is latched and
+      from boot until driving is allowed. Optional for the builder, packet serial
+      only. Whether a 2x32 reads 3.3 V on A1/A2 as run is expected, unverified (its
+      manual says 5 V). artoo-esp32 has no stop line (#567).
 
-      Baud: run 38400, not the hobby's 9600. The drive tick is 20 ms. At 9600 a
-      drive update (two packets) plus a dome update (one) takes 12.5 ms, 62 % of
-      the tick; at 38400 it takes 3.13 ms. For comparison the hoverboard's 8-byte
-      frame at 115200 takes 0.69 ms, so 9600 packet serial is about 18 times the bus
-      time of the drive fitted today. ShadowMD's fix for the same congestion
-      (serialLatency 25 ms, feet at 40 Hz) is slower than the 50 Hz zero-frame
-      continuity requires. The cost of 38400 is the baud order on a shared line:
-      talk to the V2 Sabertooth at 9600, send command 15, then change the host, and
-      let an autobauding SyRen follow.
+      Baud: 9600, the factory default of the 2x32, the 2x25 V2 and the SyRen, so
+      nothing needs provisioning; a builder whose controller was set to another rate
+      changes one droid setting to match. The droid never sends command 15 (#562).
+      The drive tick is 20 ms: at 9600 a drive update (two packets) plus a dome
+      update (one) takes 12.5 ms, 62 % of the tick. The UART buffers it, so DriveTask
+      does not block. For comparison the hoverboard's 8-byte frame at 115200 takes
+      0.69 ms.
 
-      Telemetry: the bus is write-only, so nothing comes back - no battery, no
-      temperature, no current, no fault, not even presence. Faults show on the
-      controller's LED only. The row's capability word is 0, and for this product
-      that is the answer the registry comment leaves open under #304, not a
-      placeholder. The operator UI has to say there are no drive readings rather
-      than show stale ones.
+      Telemetry: the legacy packets are write-only, so nothing comes back - no
+      battery, no temperature, no current, no fault, not even presence. Faults show
+      on the controller's LED only. A 2x32 reports battery, temperature and current
+      only over its newer CRC packet serial with an RX wire, which is a second driver
+      and out of scope (#568). The row's capability word is 0 (no feedback), and
+      every surface already decides by that bit.
 
-      Open question for #308: can artoo-esp32's S1 carry a Sabertooth in place of
-      the hoverboard? ADR 0029 forces that board's drive set to {hoverboard} for
-      want of a spare UART, and ADR 0042 repeats it with no selector. But "no spare
-      UART" argues against appending a second controller, and ADR 0029's own rule
-      is "replace, never append". The sound family in ADR 0042 gets a selector
-      because all its members wire to one pin; a Sabertooth wired to S1 instead of
-      a hoverboard is the same shape. Electrically it is 3.3 V TTL serial on the
-      same header and needs only TX. If it can, artoo-esp32 gets a drive Component
-      Member and the ADR 0042 table row reverses. Not resolved.
+      Board sets: firebeetle2 drives it on the Foot Drive lane (#559). On
+      artoo-esp32 it replaces the hoverboard on S1, picked at runtime; ADR 0029 and
+      ADR 0042 were amended 2026-12-06 (#567).
 
-      Builder provisioning is new work for the docs, not the code: DIP switches,
-      address 128, the battery-type switch, and the baud order above.
+      Builder provisioning is work for the docs, not the code: DIP switches,
+      address 128, the battery-type switch, the baud setting, and on a 2x32 the
+      Serial Timeout in DEScribe.
 
       The product has not run on this project's hardware.
 

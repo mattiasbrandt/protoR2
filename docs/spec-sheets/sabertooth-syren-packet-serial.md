@@ -4,9 +4,13 @@ The **Sabertooth 2x25** is a dual-channel brushed motor driver and the **SyRen 1
 a single-channel one, both from Dimension Engineering. The astromech hobby uses
 the Sabertooth on the feet and the SyRen on the dome, and both speak the same
 **packet serial** protocol, so one serial line and one implementation serve both.
+protoR2's lineup names the **Sabertooth 2x32**, the 2x25's current replacement,
+which accepts the same packets; a Sabertooth 2x25 V2 runs on the same driver
+(#561).
 
-Research date 2026-09-10. Every register, byte value and electrical figure was
-read from a Dimension Engineering manual or from library source.
+Research date 2026-09-10; the Sabertooth 2x32 facts were added 2026-12-06 from
+DE's *Sabertooth 2x32* manual. Every register, byte value and electrical figure
+was read from a Dimension Engineering manual or from library source.
 Claims that could not be sourced are marked `UNKNOWN` with the artefact or bench
 test that would settle them.
 
@@ -24,10 +28,16 @@ Covers packet serial, the four operating modes, DIP switch configuration, both
 products' electrical limits, the safety mechanisms, the shared bus, the library,
 and how the astromech hobby uses these.
 
-Does not cover: the newer CRC-protected packet serial or plain-text serial used by
-the USB Sabertooth and Sabertooth 2x32 (a different protocol and library, and no
-astromech project surveyed uses it), the Kangaroo motion controller, or
-Simplified Serial beyond Section 5.3 -- the hobby has deprecated it on safety
+The Sabertooth 2x32 is covered: it speaks the same 4-byte packets as the 2x25
+(Section 4.5). Its manual: *"For compatibility with existing programs, Sabertooth
+2x32 supports the same 4 character packet serial commands as previous generation
+Sabertooth motor drivers ... The Sabertooth 2x32 will automatically
+differentiate between the legacy and new commands."*
+
+Does not cover: the 2x32's newer CRC-protected packet serial and its plain-text
+serial (the commands that read battery, temperature and current back over an RX
+wire; no astromech project surveyed uses them), the Kangaroo motion controller,
+or Simplified Serial beyond Section 5.3 -- the hobby has deprecated it on safety
 grounds.
 
 ## 2. Products Covered
@@ -36,7 +46,7 @@ grounds.
 | --- | --- | --- |
 | Sabertooth 2x25 **V1** (July 2007) | superseded | Packet commands **0-13 only**. Autobaud |
 | Sabertooth 2x25 **V2** (April 2012) | discontinued | Packet commands 0-17. EEPROM baud. 1 A BEC |
-| Sabertooth 2x32 | current | The replacement DE points at for the 2x25 |
+| Sabertooth 2x32 | current | The replacement DE points at for the 2x25. Accepts the same 4-byte packets beside its newer CRC protocol. Baud and Serial Timeout set in DEScribe. Section 4.5 |
 | SyRen 10 | **current, in production** | Packet commands **0-3 only** documented. Autobaud |
 
 > [!IMPORTANT]
@@ -64,6 +74,7 @@ grounds.
 | DE "Libraries for Arduino" | https://www.dimensionengineering.com/info/arduino | **The V1/V2 autobaud list.** Mode comparison table, the startup-transient FAQ |
 | `SabertoothArduinoLibraries.zip` v1.5 | https://www.dimensionengineering.com/software/SabertoothArduinoLibraries.zip | The reference implementation. **Not on GitHub** -- the DE org has no such repo |
 | Vendored copy in ShadowMD | https://github.com/RealNobser/ShadowMD (`lib/Sabertooth/`) | Same library, read locally; confirms checksum and command encoding |
+| Sabertooth 2x32 user's guide, read 2026-12-06 | https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf | Legacy packet serial compatibility, DIP 5 address, DIP 6 stop inputs on A1/A2, DEScribe baud and Serial Timeout, readback over the CRC protocol only |
 | Printed Droid: SyRen 10 | https://www.printed-droid.com/kb/syren-10/ | Builder DIP settings, wiring, the 10k resistor, baud troubleshooting |
 | Printed Droid: Sabertooth 2x32A | https://www.printed-droid.com/kb/sabertooth-2x32a/ | Builder DIP settings, 2x25-vs-2x32 guidance |
 
@@ -125,7 +136,8 @@ depleted battery, overheating, overcurrent or overvoltage.
 > [!IMPORTANT]
 > **Every fault is reported on an LED and nowhere else.** Packet serial is
 > one-way, so the host cannot read battery voltage, temperature, current, fault
-> state, or even whether the controller is present.
+> state, or even whether the controller is present. A 2x32 can report them, but
+> only over its newer CRC protocol with an RX wire (Section 4.5).
 
 **Max-voltage hard brake**, relevant on a bench supply: *"If the driver detects an
 input voltage above the set limit, it will put the motor into a hard brake until
@@ -149,6 +161,57 @@ wire-acid, or a power supply.
 > Padawan360's README is the only project doc that catches it. On a 2x32 both the
 > polarity and the default differ again, so a 2x25 recipe copied onto a 2x32 is
 > wrong twice.
+
+### 4.5 Sabertooth 2x32
+
+From DE's *Sabertooth 2x32* manual, read 2026-12-06.
+
+| Parameter | Value |
+| --- | --- |
+| Input voltage | 6.0-33.6 V |
+| Continuous current | 32 A per channel |
+| Peak current | 64 A per channel |
+| 5 V output | 1 A |
+| S1, S2, A1, A2 input range | 0-5 V typical |
+
+**Legacy packet serial.** *"For compatibility with existing programs, Sabertooth
+2x32 supports the same 4 character packet serial commands as previous generation
+Sabertooth motor drivers. Using these commands only allow for 8 bits of motor
+output precision, and does not have a robust CRC as the new packet serial
+commands do, but they work acceptably in most applications. The Sabertooth 2x32
+will automatically differentiate between the legacy and new commands, so the
+setup is the same as for Packet Serial."* The legacy commands themselves are in a
+separate DE application note, not yet read; which of commands 14-17 the 2x32
+honours over them is *expected, unverified*.
+
+**Readback works over the new CRC protocol only.** *"Using the legacy commands
+does not allow motor driver information such as battery voltage, temperatures or
+currents to be read back from the Sabertooth."*
+
+**Serial-mode DIP switches differ from the 2x25:**
+
+- **DIP 4** ON = packet serial or plain-text serial (it answers either); OFF =
+  legacy Simplified Serial.
+- **DIP 5** sets the packet serial address: *"The ON position sets address 128,
+  and the OFF position sets the address to a user-definable alternate. By
+  default, this is address 129, but it can be changed in DEScribe."* The 2x25's
+  three-switch address table in Section 5.2 does not apply.
+- **DIP 6 OFF enables the stop inputs**: *"This emergency stop is active low and
+  internally pulled down. To enable the M1 output, connect the A1 terminal to 5V.
+  To enable the M2 output, connect the A2 terminal to 5V. If these connections
+  are broken and emergency stops are enabled, the motors will stop immediately."*
+  This is the opposite pull from the 2x25's and SyRen's S2 (Section 7.2).
+- **S2** is the serial RX return for the readback commands, not a stop input.
+
+**Configured in DEScribe**, DE's PC configuration tool, over USB:
+
+- **Baud:** *"Options are 2400, 9600, 19200, 38400 and 115200 baud. The default
+  is 9600."*
+- **Serial Timeout:** *"If the Sabertooth has not gotten a new command within
+  this amount of time, it will assume the host program has locked up and shut
+  down the motors ... A setting of Infinity means the motors will run at the last
+  commanded speed forever."*
+- **Alternate Address** (the DIP 5 OFF address) and battery protection.
 
 ## 5. Operating modes and DIP switches
 
@@ -303,7 +366,8 @@ be set each run."* Units are per-model; on a 2x25, `value = (desired volts - 6) 
 
 ### 6.4 Baud and autobaud
 
-Valid rates: 2400, 9600, 19200, 38400. (115200 exists on the 2x60 only.)
+Valid rates: 2400, 9600, 19200, 38400. (115200 also exists on the 2x60, and on
+the 2x32, where baud is set in DEScribe.)
 
 > [!CAUTION]
 > **The droid's standard pair are different protocol generations on one wire.**
@@ -315,6 +379,10 @@ Valid rates: 2400, 9600, 19200, 38400. (115200 exists on the 2x60 only.)
 > to 19200 and the SyRen follows while the Sabertooth stays at 9600 and goes deaf.
 > The correct order is: talk to the Sabertooth at 9600, send command 15 to move it,
 > *then* change the host, and let the SyRen autobaud at the new rate.
+>
+> protoR2 avoids the ordering altogether: it runs the factory 9600 and never
+> sends command 15 (#562). A builder whose Sabertooth was set to another rate
+> changes one droid setting to match.
 >
 > This is almost certainly why both Printed Droid pages tell builders to *"try
 > 2400, 9600, 19200 (most likely), 38400"* when a motor will not respond. That is
@@ -404,6 +472,12 @@ Verbatim, and near-identical in the Sabertooth 2x25 V2 and SyRen 10 manuals:
 > feet *and* the dome simultaneously, with no dependence on serial state, firmware
 > liveness, or an armed timeout. It works when the MCU has hung.
 
+> [!NOTE]
+> **The Sabertooth 2x32 is different:** in serial mode its S2 is the RX return,
+> and its stop inputs are A1 and A2, active low and *pulled down*, enabled by
+> DIP 6 OFF (Section 4.5). One line held low still stops all three, but a 2x32
+> needs it driven high to run.
+
 > [!WARNING]
 > **A community wiring note appears to conflict with this.** Printed Droid's
 > tables show `S2` connected to `Serial2 - Rx2 (Pin 17)` for Padawan Shadow. In
@@ -480,6 +554,10 @@ channels"*. ShadowMD's answer is `serialLatency = 25` ms, rate-limiting feet to
 A faster baud is the other answer. Its cost on a line that mixes V1 and V2
 controllers is the baud-sequencing order in Section 6.4, a one-time step.
 
+protoR2 stays at 9600 (#562): 12.5 ms of the 20 ms tick, written into the UART's
+buffer so the drive task does not block, and one writer sends feet and dome every
+tick (#565). ShadowMD's lag was an Arduino flooding the wire, not the rate.
+
 ## 9. The library, and where it contradicts itself
 
 The reference implementation is `SabertoothArduinoLibraries.zip` v1.5 (2013),
@@ -554,14 +632,14 @@ it is not optional.
 
 - Field: Frame. Value: `address, command, data, checksum`, 4 bytes, 8N1.
 - Field: Checksum. Value: `(address + command + data) & 0b01111111`.
-- Field: Address range. Value: 128 to 135, set by DIP 4/5/6.
+- Field: Address range. Value: 128 to 135, set by DIP 4/5/6. 2x32: DIP 5 ON = 128, OFF = alternate (default 129).
 - Field: Foot Sabertooth address. Value: **128** (hobby convention).
 - Field: Dome SyRen address. Value: **129** (hobby convention).
 - Field: Mode DIP. Value: packet serial = SW1 DOWN, SW2 DOWN.
 - Field: Battery DIP. Value: SW3 UP = non-lithium, DOWN = lithium 3.0 V/cell.
 - Field: Direction. Value: **one-way, transmit only**. No ACK, no telemetry.
 - Field: Devices per line. Value: 8 total across both product families.
-- Field: Baud rates. Value: 2400, 9600, 19200, 38400.
+- Field: Baud rates. Value: 2400, 9600, 19200, 38400; also 115200 on the 2x32 (set in DEScribe).
 - Field: Autobaud character. Value: `0xAA` (170), V1 devices, after a 2 s power-up delay.
 - Field: V1 devices (autobaud). Value: SyRen 10, SyRen 25, Sabertooth 2x5, 2x10, 2x25 V1.
 - Field: V2 devices (EEPROM baud). Value: everything newer; factory default 9600.
@@ -569,9 +647,11 @@ it is not optional.
 - Field: Motor independent. Value: cmd 0/1 motor 1, 4/5 motor 2.
 - Field: Mixed-mode precondition. Value: **both** drive and turn before any motion.
 - Field: Serial timeout. Value: cmd 14, **off by default**, 100 ms units, does not persist.
+- Field: Serial timeout on Sabertooth 2x32. Value: a DEScribe setting; cmd 14 over legacy packets *expected, unverified*.
 - Field: Serial timeout on SyRen 10. Value: **not documented; UNKNOWN.**
 - Field: Serial timeout on Sabertooth 2x25 V1. Value: **not documented; UNKNOWN.**
-- Field: Hardware e-stop. Value: **S2 active-low**, both products, tie all S2 together.
+- Field: Hardware e-stop. Value: **S2 active-low**, 2x25 and SyRen, tie all S2 together. 2x32: **A1/A2**, DIP 6 OFF, active low, pulled down, tie to 5 V to run.
+- Field: Readback. Value: none over legacy packets; 2x32 only over its CRC protocol with an RX wire.
 - Field: Ramping and deadband. Value: cmd 16 / 17, **persist in EEPROM, apply in all modes**.
 - Field: Library throttle clamp. Value: **+/-126**, not the documented +/-127.
 - Field: Required wiring. Value: **10k pull-down from S1 to 0V**.
