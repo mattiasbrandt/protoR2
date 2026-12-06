@@ -279,8 +279,8 @@ extern const DriveBackend kFlipskyVescPwmDriveBackend;
 // differs by protocol"). This row therefore declares its own answer instead
 // of reading the word, and only while the word stays 0: the static_assert
 // below fails the build the day a protocol-aware declaration sets it, so the
-// two are then made one again rather than left to drift. Until then the
-// browser, which reads the word, does not show these readings (#547).
+// two are then made one again rather than left to drift. The browser reads
+// this profile's answer from the status frame's footDrive (#545), not the word.
 inline constexpr DriveBackendProfile kFlipskyVescUartDriveProfile = {
     .id = kFlipskyVescRegistryId,
     .protocol = "vesc_uart",
