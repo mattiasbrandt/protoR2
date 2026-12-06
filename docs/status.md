@@ -35,6 +35,7 @@ protoR2 works with the part. **Tested** means it has run on a real droid.
 | Dome Rotation | [ISDT ESC70](spec-sheets/isdt-esc70-dome-esc.md) | Yes | Needs tuning to your dome |
 | Dome Controller | [AstroPixels Plus](spec-sheets/astropixels-dome-controller.md) | Yes | Runs the [protoR2 version](https://github.com/mattiasbrandt/AstroPixelsPlus) of its firmware. Other versions get basic commands at best |
 | Foot Drive | [Hoverboard, hacked firmware](spec-sheets/hoverboard-hacked-firmware-foot-drive.md) | | You build and flash the hoverboard's firmware yourself |
+| | [Flipsky Mini V6 MK5](spec-sheets/flipsky-vesc-foot-drive.md) | | FireBeetle 2 only. Waiting for a builder to test it |
 | Sound | [CHIRP Audio Trigger](spec-sheets/chirp-audio-trigger-sound.md) | Yes | A stock module needs its speed set to 9600 |
 | | [DY-SV5W](spec-sheets/dy-sv5w-sound.md) | Yes | |
 | | [MP3 Trigger](spec-sheets/mp3-trigger-sound.md) | | Needs its speed set to 9600 and a blank track on the card |
@@ -54,7 +55,6 @@ Planned, with no dates and in no set order. None of these work yet.
 | Dome Rotation | [SyRen 10](spec-sheets/sabertooth-syren-packet-serial.md) | In R/C mode it may need no new firmware. Not tried yet |
 | Dome Controller | [Teeces](spec-sheets/teeces-dome-lighting.md) | Researched |
 | Foot Drive | [Sabertooth 2x25](spec-sheets/sabertooth-syren-packet-serial.md) | Discontinued, and its maker now points to the 2x32. Which to support is still open |
-| | [Flipsky Mini V6 VESC](spec-sheets/flipsky-vesc-foot-drive.md) | Researched, and how to connect it is still to be decided |
 | Sound | [DFPlayer Mini](spec-sheets/dfplayer-mini-sound.md) | Researched |
 
 ## What Works
