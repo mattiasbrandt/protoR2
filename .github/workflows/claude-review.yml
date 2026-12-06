@@ -192,7 +192,7 @@ jobs:
           # The action hides the session: say whether the Stop hook fired
           # before the guard can fail the step (#552).
           echo "Stop hook trace:"
-          cat "$RUNNER_TEMP/review-stop.log" 2>/dev/null || echo "  none: review-stop never ran"
+          cat "$RUNNER_TEMP/review-stop.log" 2>/dev/null || echo "  none: no trace recorded"
           python3 "$RUNNER_TEMP/factory.py" guard \
             --number "$PR" \
             --since "$SINCE" \
@@ -207,20 +207,6 @@ jobs:
           if [ -n "$CONCLUSION" ]; then
             python3 "$RUNNER_TEMP/factory.py" review-next --pr "$PR" --since "$SINCE"
           fi
-
-      # The session transcript, for a silent finish the log cannot explain
-      # (#552). Public repo: anyone signed in can download it, so it is
-      # kept for 1 day, the minimum. It holds what the review read and wrote.
-      - name: Keep the session transcript
-        if: always() && steps.claude.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: claude-review-session
-          path: |
-            ${{ runner.temp }}/claude-execution-output.json
-            ${{ runner.temp }}/review-stop.log
-          if-no-files-found: ignore
-          retention-days: 1
 
   # A push after a review starts no review (that would spend the operator's
   # plan on every push). It keeps one note on the PR instead, saying how many
