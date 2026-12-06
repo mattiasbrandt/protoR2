@@ -111,3 +111,29 @@ unverified*: nobody here owns the hardware.
 - Whether the Foot Kill Line becomes the S2 line for the Sabertooth member, and
   which pull resistor the builder guide names.
 - The baud, given the bus-time table.
+
+## Corroborating sources
+
+- **#537 (the Flipsky Mini V6 MK5 pin budget) reached the same constraints.**
+  Pins, not peripherals, are the limit. GPIO52 was the only free GPIO. UART4 is
+  unclaimed but has no free pin pair. The first ESC goes on UART1 at GPIO20/21,
+  which replacing the hoverboard frees. The packet-serial wire takes that same
+  lane. Since #537, GPIO52 has gone to the Foot Kill Line, so nothing is free now.
+- **`docs/spec-sheets/flipsky-vesc-foot-drive.md:75-76`:** the kill line is
+  optional, on GPIO52, kill-when-low, and conflicts with the battery-sense
+  fallback. S2 inherits the same pin and the same conflict if it reuses that line.
+- **`docs/topology.md:70-73,82`:** the SyRen 10 is the Roadmap member for Dome
+  Rotation, next to the Tested ISDT ESC70 on LEDC PWM. The Sabertooth 2x25 is the
+  Roadmap member for Foot Drive, behind the pluggable Foot Drive interface.
+- **#504 (closed) built the seam.** Slice S3a (merged `b80e221d`) put the 0.5 s
+  silence stop, estop and Sleep Mode neutral, S2's discard, the 30 s cap, the
+  speed limit and the Dome Bearing above the seam. It moved the pulse-to-share
+  step below it "so ... a packet-serial product (#309) can feed it without
+  pulses". It also left a place for the packet-serial row without writing it. The
+  seam's measured stack chain led to the P4 Dome Rotation stack stepping
+  4608 -> 5120 B, so a SyRen row that adds a call should re-walk the chain.
+- **`docs/spec-sheets/isdt-esc70-dome-esc.md` §10.1 (line 615) and §11 (line
+  660):** the community's usual dome controller is a SyRen 10 on packet serial,
+  and these sections cover how it differs from the ESC70. The ESC70's two-second
+  neutral rule is the start-up rule of today's row (§3, line 118). A SyRen row
+  brings its own start-up rule (autobaud) instead.
