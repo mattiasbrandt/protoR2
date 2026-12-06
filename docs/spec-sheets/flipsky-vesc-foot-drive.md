@@ -776,7 +776,7 @@ VESC Tool's labels.
 - **`timeout_brake_current`:** a modest non-zero value, *a starting point,
   untested*. The default 0 A releases the motor: a starved ESC coasts (Section
   7.1). The amps to start at are `UNKNOWN` (Section 13 item 3). Too much, and a
-  dropped link stops the droid hard.
+  dropped link stops the droid hard. *Expected, unverified.*
 - **The brake fades at standstill.** Regenerative braking falls towards zero
   torque as the wheel stops, so a timed-out droid on a slope still creeps. It
   does not hold. *Expected, unverified.*
