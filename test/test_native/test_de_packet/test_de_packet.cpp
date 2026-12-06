@@ -11,7 +11,6 @@
 #include <initializer_list>
 #include <string.h>
 
-#include "config.h"  // SPEED_LIMIT_MAX
 #include "de_packet.h"
 
 void setUp() {}
@@ -83,26 +82,32 @@ void test_motor_power_beyond_full_scale_clamps_to_127() {
 }
 
 // ---------------------------------------------------------------------------
-// #570: the Foot Mixer's +/-SPEED_LIMIT_MAX maps to data 0..127, tested at
-// both ends and at 0.
+// #570 (pin, "Scale input"): one foot's -1000..1000 maps to data 0..127;
+// 1000 -> 127, 0 -> 0, the default cap 600 -> 76 (60 %), held to +/-1000 first.
 // ---------------------------------------------------------------------------
-void test_foot_speed_scale_ends_and_zero() {
-    TEST_ASSERT_EQUAL_INT16(127, deFootSpeedToPower(SPEED_LIMIT_MAX));
-    TEST_ASSERT_EQUAL_INT16(-127, deFootSpeedToPower(-SPEED_LIMIT_MAX));
-    TEST_ASSERT_EQUAL_INT16(0, deFootSpeedToPower(0));
-    // Beyond the cap (which DriveTask already enforces) stays at full scale.
-    TEST_ASSERT_EQUAL_INT16(127, deFootSpeedToPower(32767));
-    TEST_ASSERT_EQUAL_INT16(-127, deFootSpeedToPower(-32768));
+void test_foot_command_scale_ends_zero_and_default_cap() {
+    TEST_ASSERT_EQUAL_INT16(127, deFootCommandToPower(1000));
+    TEST_ASSERT_EQUAL_INT16(-127, deFootCommandToPower(-1000));
+    TEST_ASSERT_EQUAL_INT16(0, deFootCommandToPower(0));
+    // 600 is the default cap, SPEED_LIMIT_MAX in include/config.h.
+    TEST_ASSERT_EQUAL_INT16(76, deFootCommandToPower(600));
+    TEST_ASSERT_EQUAL_INT16(-76, deFootCommandToPower(-600));
+    // Beyond the seam's range: held to +/-1000 first.
+    TEST_ASSERT_EQUAL_INT16(127, deFootCommandToPower(32767));
+    TEST_ASSERT_EQUAL_INT16(-127, deFootCommandToPower(-32768));
 }
 
 void test_foot_motor_frames_at_both_ends() {
     uint8_t buf[kDeFrameLen];
     TEST_ASSERT_EQUAL(kDeFrameLen,
-        deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::One, SPEED_LIMIT_MAX));
+        deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::One, 1000));
     assertFrame(buf, 128, 0, 127, (128 + 0 + 127) & 0x7F);
     TEST_ASSERT_EQUAL(kDeFrameLen,
-        deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::Two, -SPEED_LIMIT_MAX));
+        deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::Two, -1000));
     assertFrame(buf, 128, 5, 127, (128 + 5 + 127) & 0x7F);
+    TEST_ASSERT_EQUAL(kDeFrameLen,
+        deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::One, 600));
+    assertFrame(buf, 128, 0, 76, (128 + 0 + 76) & 0x7F);
     TEST_ASSERT_EQUAL(kDeFrameLen,
         deEncodeFootMotor(buf, sizeof(buf), kDeAddressFeet, DeMotor::One, 0));
     assertFrame(buf, 128, 0, 0, 0);
@@ -188,7 +193,7 @@ int main(int, char**) {
     RUN_TEST(test_motor_two_both_directions_full_scale);
     RUN_TEST(test_motor_zero_is_forward_stop);
     RUN_TEST(test_motor_power_beyond_full_scale_clamps_to_127);
-    RUN_TEST(test_foot_speed_scale_ends_and_zero);
+    RUN_TEST(test_foot_command_scale_ends_zero_and_default_cap);
     RUN_TEST(test_foot_motor_frames_at_both_ends);
     RUN_TEST(test_serial_timeout_frame_is_200ms);
     RUN_TEST(test_wake_is_lone_0xAA);

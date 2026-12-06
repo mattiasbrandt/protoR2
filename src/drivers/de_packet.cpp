@@ -9,8 +9,6 @@
 
 #include "de_packet.h"
 
-#include "config.h"  // SPEED_LIMIT_MAX - the Foot Mixer's output range
-
 namespace {
 
 // Commands (spec sheet 6.3). Private on purpose: writeFrame() is the only
@@ -46,16 +44,18 @@ uint8_t deChecksum(uint8_t address, uint8_t command, uint8_t data) {
     return (uint8_t)((address + command + data) & 0x7F);
 }
 
-int16_t deFootSpeedToPower(int16_t footSpeed) {
-    // int32 so -32768 has a magnitude and the multiply cannot overflow.
-    int32_t mag = footSpeed < 0 ? -(int32_t)footSpeed : (int32_t)footSpeed;
-    // Beyond the Foot Mixer's range: clamp to full scale. The DriveTask speed
-    // cap and footMixBound() (include/foot_mixer.h) already hold every value
-    // to +/-SPEED_LIMIT_MAX above the driver, so this is a second line only.
-    if (mag > SPEED_LIMIT_MAX) mag = SPEED_LIMIT_MAX;
-    // Round half away from zero: |SPEED_LIMIT_MAX| -> 127 exactly, 0 -> 0.
-    const int32_t scaled = (mag * kDeFullScale + SPEED_LIMIT_MAX / 2) / SPEED_LIMIT_MAX;
-    return (int16_t)(footSpeed < 0 ? -scaled : scaled);
+int16_t deFootCommandToPower(int16_t footCommand) {
+    // Hold to the seam's range first. DriveTask's speed cap and footMixBound()
+    // (include/foot_mixer.h) already keep a foot inside +/-SPEED_LIMIT_MAX,
+    // so this only guards a caller that skipped the mixer.
+    int32_t held = footCommand;
+    if (held > kDeFootCommandFullScale) {
+        held = kDeFootCommandFullScale;
+    } else if (held < -kDeFootCommandFullScale) {
+        held = -kDeFootCommandFullScale;
+    }
+    // int32 product, truncated toward zero: +/-1000 -> +/-127, 600 -> 76.
+    return (int16_t)(held * kDeFullScale / kDeFootCommandFullScale);
 }
 
 size_t deEncodeMotor(uint8_t* buf, size_t bufSize, uint8_t address,
@@ -73,8 +73,8 @@ size_t deEncodeMotor(uint8_t* buf, size_t bufSize, uint8_t address,
 }
 
 size_t deEncodeFootMotor(uint8_t* buf, size_t bufSize, uint8_t address,
-                         DeMotor motor, int16_t footSpeed) {
-    return deEncodeMotor(buf, bufSize, address, motor, deFootSpeedToPower(footSpeed));
+                         DeMotor motor, int16_t footCommand) {
+    return deEncodeMotor(buf, bufSize, address, motor, deFootCommandToPower(footCommand));
 }
 
 size_t deEncodeSerialTimeout(uint8_t* buf, size_t bufSize, uint8_t address) {

@@ -83,16 +83,21 @@ static_assert(kDeSerialTimeoutData >= 1 && kDeSerialTimeoutData <= 127,
 // -----------------------------------------------------------------------------
 uint8_t deChecksum(uint8_t address, uint8_t command, uint8_t data);
 
+// One foot's command on the drive seam's scale (include/foot_mixer.h: "The
+// output keeps the seam's -1000..1000 scale"; 600 of 1000 is 60 % duty, #532).
+inline constexpr int16_t kDeFootCommandFullScale = 1000;
+
 // -----------------------------------------------------------------------------
-// deFootSpeedToPower()
-// Scales one signed foot value from the Foot Mixer (include/foot_mixer.h,
-// range +/-SPEED_LIMIT_MAX) to the wire's signed power, -127..127:
-// +/-SPEED_LIMIT_MAX is +/-127, 0 is 0, rounded to the nearest step.
-// A value beyond +/-SPEED_LIMIT_MAX is clamped to +/-127; the DriveTask speed
-// cap and footMixBound() above the driver already hold it inside that range.
+// deFootCommandToPower()
+// Scales one foot's command from the Foot Mixer (-1000..1000) to the wire's
+// signed power, -127..127: +/-1000 is +/-127 and 0 is 0, so the default cap
+// SPEED_LIMIT_MAX = 600 lands at 76, the same 60 % as the Flipsky Mini V6 MK5.
+// A command outside -1000..1000 is held to it first, as footCommandToPulseUs()
+// (include/foot_pulse.h) does. Truncates toward zero, so +n and -n land the
+// same distance from stop.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
-int16_t deFootSpeedToPower(int16_t footSpeed);
+int16_t deFootCommandToPower(int16_t footCommand);
 
 // The two independent-mode channels (spec sheet 6.3). A SyRen has motor 1 only.
 enum class DeMotor : uint8_t {
@@ -114,12 +119,12 @@ size_t deEncodeMotor(uint8_t* buf, size_t bufSize, uint8_t address,
 
 // -----------------------------------------------------------------------------
 // deEncodeFootMotor()
-// deEncodeMotor() for a Foot Mixer value: deFootSpeedToPower(footSpeed),
-// then the frame. Same return contract.
+// deEncodeMotor() for one foot's Foot Mixer command:
+// deFootCommandToPower(footCommand), then the frame. Same return contract.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
 size_t deEncodeFootMotor(uint8_t* buf, size_t bufSize, uint8_t address,
-                         DeMotor motor, int16_t footSpeed);
+                         DeMotor motor, int16_t footCommand);
 
 // -----------------------------------------------------------------------------
 // deEncodeSerialTimeout()
