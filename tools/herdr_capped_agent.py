@@ -238,7 +238,7 @@ def start_in_app(args: argparse.Namespace, unit: str, prompt: str | None) -> int
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--pane", help="Herdr TUI pane id, exactly as printed (ids can end in a letter); "
-                        "required in the TUI, unused in the Herdr app")
+                        "in the TUI (or --cwd for a new tab), unused in the Herdr app")
     parser.add_argument("--name", required=True, help="agent name for herdr or hc, also names the scope")
     parser.add_argument("--cwd", help="the agent's working directory: Herdr app, default here; "
                         "TUI without --pane, a new tab there")
