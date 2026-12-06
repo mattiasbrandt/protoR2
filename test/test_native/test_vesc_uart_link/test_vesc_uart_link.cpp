@@ -426,6 +426,10 @@ void test_telemetry_maps_onto_drive_feedback() {
     TEST_ASSERT_EQUAL_INT16(-200, fb.speedR);
     TEST_ASSERT_EQUAL_INT16(-120, fb.currentL);
     TEST_ASSERT_EQUAL_INT16(-250, fb.currentR);
+    // Swapped, ESC 2's kill bit is the left foot's.
+    TEST_ASSERT_TRUE(fb.killReported);
+    TEST_ASSERT_TRUE(fb.killL);
+    TEST_ASSERT_FALSE(fb.killR);
     TEST_ASSERT_FALSE(vescUartLinkTakeFeedback(&g_link, 15, mix, &fb));
 }
 
