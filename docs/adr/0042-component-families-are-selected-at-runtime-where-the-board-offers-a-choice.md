@@ -3,7 +3,8 @@
 Status: accepted (2026-09-07, issue #302), amended 2026-09-09. Describes the
 **target** model; it lands incrementally, and the code at `abec7b97` implements
 none of it yet. **Read the 2026-09-09 amendment at the foot with the Decision:
-it retracts one sentence and moves three of the answers above.**
+it retracts one sentence and moves three of the answers above.** Amended again
+2026-12-06: artoo-esp32's drive set gains the Sabertooth 2x32.
 
 **Status as of 2026-09-29 (#175 audit): built** on `epic/operator-experience` - the Component Registry, runtime Component Members, and sound picked at runtime (`25718f5b`; the per-module builds retired in #340).
 
@@ -43,7 +44,7 @@ The constraint is not uniform, which is why this is not one global answer:
 
 | Board | Category | Set | Selector needed |
 |---|---|---|---|
-| artoo-esp32 | drive | `{hoverboard}` — PCB traces one UART to S1, no spare | no |
+| artoo-esp32 | drive | `{hoverboard, sabertooth_2x32}` — one at a time on S1 (amended 2026-12-06, below) | yes |
 | artoo-esp32 | sound | `{dy-sv5w, chirp, mp3trigger}` — all wire to `PIN_AUDIO_TX = 26` | yes |
 | firebeetle2 | drive | wider; ADR 0028 chose the P4 for UART headroom | yes |
 
@@ -234,3 +235,22 @@ ADR 0043's mixed rows; the operator's *"alot more"* on #306). The PCA9685 is sti
 Component Member of the body servo controller family - what it selects is the
 expander fitted, not which of two backends drives an Output. Each Output is driven by
 exactly one backend, so the rule above holds per Output.
+
+## Amended 2026-12-06 — artoo-esp32's drive set has two members
+
+Recorded from the operator's decision on #567 (map #558), 2026-12-06. ADR 0029
+carries the same amendment and the reasoning.
+
+The Context table said artoo-esp32's drive set was `{hoverboard}` because the PCB
+traces one UART to S1 with no spare. That reason rules out **adding** a second
+controller; it does not rule out **replacing** the hoverboard on S1. The sound row
+of the same table is the precedent: three members, one pin, a selector.
+
+- The table row now reads `{hoverboard, sabertooth_2x32}` with a selector; the
+  hoverboard is the default.
+- The Decision's example *"artoo-esp32's drive category has no member, its sound
+  category does"* is out of date: both categories have a member. Under the
+  2026-09-09 amendment the setting appears once the artoo-esp32 image carries
+  the Sabertooth driver.
+- Flash is the open risk on that image. If the build does not fit its budget,
+  the work returns to the operator rather than raising the budget (#567).

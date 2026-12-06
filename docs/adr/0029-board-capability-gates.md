@@ -122,9 +122,10 @@ Board Variant's fixed wiring.
   options with one default, not only a single yes/no fact.** Drive backend is
   the first consumer. artoo-esp32's set is forced to `{hoverboard}` — its PCB
   traces exactly one UART to hoverboard (S1), with no spare UART to wire
-  anything else. firebeetle2 has the UART headroom ADR 0028 named as the
-  reason the ESP32-P4 was chosen, so its set is not forced to one option the
-  same way; a named candidate alternative is a Sabertooth/Cytron-class serial
+  anything else. *(Amended 2026-12-06 below: the set is now
+  `{hoverboard, sabertooth_2x32}`, one at a time on S1.)* firebeetle2 has the
+  UART headroom ADR 0028 named as the reason the ESP32-P4 was chosen, so its
+  set is not forced to one option the same way; a named candidate alternative is a Sabertooth/Cytron-class serial
   motor driver, matching the family Padawan360/ShadowMD/ShadowRC/DroidLink
   already use.
 - **"Headroom" means the option to be wired differently per build (replace),
@@ -154,3 +155,41 @@ from artoo-esp32, before any decision was made).
   this board's *default*, not its identity, and notes the wiring headroom.
 - GLOSSARY.md's **Board Capability Gate** entry gains the set-with-a-default
   form.
+
+## Amended 2026-12-06 — artoo-esp32's drive set is `{hoverboard, sabertooth_2x32}`
+
+Recorded from the operator's decision on #567 (map #558, epic
+`sabertooth-syren-drive`), 2026-12-06.
+
+- **artoo-esp32's Foot Drive set becomes `{hoverboard, sabertooth_2x32}`**,
+  with the hoverboard as the default. Either one is wired to S1 (UART1 TX,
+  GPIO16) and picked at runtime, like the sound module (ADR 0042).
+- **The 2026-08-26 reason never forced a set of one.** *"No spare UART"* rules
+  out **adding** a second controller beside the hoverboard; it says nothing
+  against **replacing** the hoverboard on S1. That is this ADR's own rule
+  ("Headroom" means replace, not append, above). The sound family is the precedent: its
+  `{dy-sv5w, chirp, mp3trigger}` set shares one pin and has a selector.
+- **No technical reason was found against it.** Packet serial needs TX only, and
+  S1 carries TX (#560). The 3.3 V logic level has worked in the hobby (Penumbra
+  Shadow MD drives a Sabertooth and a SyRen from an ESP32's TX); it has not been
+  tried on this project's hardware, so it stays *expected, unverified*.
+- **A SyRen on the same wire is not a second Foot Drive.** With the Sabertooth
+  fitted, a SyRen 10 may share S1 at address 129 as the Dome Rotation part (#565);
+  without it, the SyRen runs in R/C mode on the dome pin. Either way one Foot
+  Drive backend drives the feet.
+- **No hardware stop line on artoo-esp32.** Its only free pins (GPIO27, GPIO4)
+  are free in SBUS modes only (#560). The 50 Hz zero frames and the controller's
+  serial timeout carry the stop (#563).
+- **Flash is the open risk.** If the measured artoo-esp32 image with the
+  Sabertooth driver does not fit its flash budget, the build stops and returns to
+  the operator; the budget is not raised to make room.
+
+Rejected: keeping `{hoverboard}` (it read "no spare UART" as forbidding a
+replacement, which the reason does not say).
+
+## Consequences (2026-12-06 amendment)
+
+- ADR 0042's Context table row for artoo-esp32 drive changes to the new set,
+  with a selector.
+- `include/config.h`'s artoo-esp32 UART1 comment stops calling the lane locked
+  to the hoverboard.
