@@ -787,7 +787,6 @@ void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax) {
 #endif
 
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-
 uint8_t configCacheVescEsc2CanId() {
     taskENTER_CRITICAL(&configCacheMux);
     const uint8_t canId = configCache.system.vesc_esc2_can_id;
