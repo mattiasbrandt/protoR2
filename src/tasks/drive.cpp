@@ -147,7 +147,8 @@ void driveTask(void* pvParameters) {
         // and only after a frame has gone out; the drive-disabled idle path
         // above never reaches here, so with drive disabled the line stays low.
         footKillLineDrive(killLineFrameSent, robotState.estop,
-                          driveOut.failsafeActive || robotState.sbusSignalLost || robotState.sbusHwFailsafe);
+                          driveOut.failsafeActive || robotState.sbusSignalLost ||
+                              robotState.sbusHwFailsafe);
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 

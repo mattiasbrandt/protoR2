@@ -55,7 +55,8 @@
 // (the ESCs stop themselves). `drivePathUp` is true only once DriveTask has
 // sent its first frame; `estopLatched` is robotState.estop; `failsafeActive`
 // is the tick's DriveOutput.failsafeActive (any failsafe layer or a web drive
-// timeout). The estop is passed on its own as well because DriveTask reads it
+// timeout), ORed with the radio-loss mirrors DriveTask reads under the hook's
+// lock (robotState.sbusSignalLost, sbusHwFailsafe). The estop is passed on its own as well because DriveTask reads it
 // under the lock the latch hook takes (footKillLineDrive()).
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
@@ -79,8 +80,8 @@ void footKillLineBegin();
 // Writes footKillLineHigh(drivePathUp, estopLatched, failsafeActive) to the
 // line. Called by
 // DriveTask every tick from inside the robotStateMux section that read
-// `estopLatched`, so it cannot write high over a latch that landed after the
-// read. No-op unless footKillLineBegin() claimed the pin. A register write: no
+// `estopLatched`, so it cannot write high over a latch or a radio loss that
+// landed after the arbiter's read. No-op unless footKillLineBegin() claimed the pin. A register write: no
 // heap, no lock, no log.
 // -----------------------------------------------------------------------------
 void footKillLineDrive(bool drivePathUp, bool estopLatched, bool failsafeActive);
