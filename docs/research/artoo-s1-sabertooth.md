@@ -91,3 +91,40 @@ hoverboard".
 | PCB S1 header pinout (signal order, whether it carries 5 V / GND, any series parts) | Decides whether a straight servo lead works and whether the 2x25 V2's 1 A BEC would back-feed | Read the board or the artoo.uk schematic; not in `docs/pin_map.md` |
 | Strapping role of GPIO 2 / 12 on this board | Rules them in or out as the e-stop pin | Espressif ESP32 datasheet strapping table, recorded in `docs/pin_map.md` |
 | Whether a CH header's power column is 3.3 V or 5 V on artoo-esp32 | The e-stop line only needs signal + GND, but a wrong lead could short | Read the PCB; `docs/pin_map.md` documents the field rails only for firebeetle2 |
+
+## Corroborating sources (added at the coordinator's request)
+
+- **#339 (the drive seam, closed)** already counted this board's spares: "Spares on
+  the Artoo PCB | 4 (GPIO 2/4/12/27), only in SBUS modes", and the Sabertooth
+  watchdog granularity as 100 ms. It matches answer 3 above. #339 also keeps the
+  50 Hz continuity, speed cap, latching estop and failsafe gate in generic code no
+  driver reaches, so a Sabertooth backend inherits them.
+- **#304 (drive decoupling, closed)** applied ADR 0042 and repeated "artoo-esp32's
+  drive set is forced to `{hoverboard}` by its PCB traces, so that board gets no
+  drive member". It introduced the **Board Lane** (where a board routes a signal)
+  beside the Gate (what it can be wired for). PCB S1 is a drive lane; nothing in
+  #304 names a hoverboard-specific part on it.
+- **#204 (drive backend defaults, closed)** is the origin of the "exactly one UART
+  to hoverboard (S1), with no spare" sentence and names a Sabertooth/Cytron-class
+  serial driver as the firebeetle2 candidate. Same argument, same gap: "no spare"
+  rules out append, not replace.
+- **#504 (Dome Rotation backend seam)** makes the ESC70 one Dome Rotation product
+  among several, with SyRen 10 (#309) the planned other. Its glossary note matters
+  here: a **SyRen in R/C mode is a Dome ESC** and takes the existing DOME header,
+  GPIO 25 (`include/config.h:219`), with no serial at all; a SyRen on packet serial
+  is Dome Rotation but not a Dome ESC, and on this board shares PCB S1's TX (answer
+  2). So the SyRen has **two** places to connect on artoo-esp32, and the R/C one
+  needs no new pin and no shared-wire addressing.
+- **`docs/topology.md:72-74`** lists SyRen 10 (Dome Rotation) and Sabertooth 2x25
+  (Foot Drive) as Roadmap; `docs/topology.md:82` repeats "Sabertooth is Roadmap".
+- **`docs/spec-sheets/hoverboard-hacked-firmware-foot-drive.md:273-275,785-786`**:
+  the hoverboard's USART2 is not 5 V tolerant and "an ESP32 is a 3.3 V part so
+  either is safe" -- so PCB S1 drives 3.3 V logic today. Whether the Sabertooth's
+  S1 input reads 3.3 V as high stays UNKNOWN (table above).
+- **`tasks/research-r2d2-sim-2026-09-09-wiring.md:135,247`** (operator's local
+  design source): the community sim wires the SyRen 10 on its own UART ("Serial2 @
+  9600, address 128, setTimeout(950)") and the Sabertooth 2x25 on another
+  ("Serial1 @ 9600, TX1 pin 18 -> S1") -- the Padawan360 pattern of separate lines,
+  both at 128 (`sabertooth-syren...md:449-451`). artoo-esp32 cannot copy that: it
+  has no second free hardware UART TX. On this board it is one shared line with
+  the SyRen moved to 129, or the SyRen in R/C mode on GPIO 25.
