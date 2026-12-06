@@ -400,8 +400,14 @@
     // never the family's capability word, since the Flipsky Mini V6 MK5
     // reports over VESC UART and not over R/C PWM. It starts hidden
     // (data/drive.html), so a Foot Drive that reports nothing never shows a
-    // card waiting for readings that cannot come.
-    if (wheelControllerCard) wheelControllerCard.hidden = payload.footDrive?.reportsFeedback !== true;
+    // card waiting for readings that cannot come. A frame without footDrive
+    // comes from a firmware older than #545, which runs only a Foot Drive
+    // that reports: the card shows once its readings do.
+    if (wheelControllerCard) {
+      wheelControllerCard.hidden = payload.footDrive
+        ? payload.footDrive.reportsFeedback !== true
+        : payload.hoverboard === undefined || payload.hoverboard === null;
+    }
     renderHoverboard(payload.hoverboard);
     updatePresetHighlight();
   };
