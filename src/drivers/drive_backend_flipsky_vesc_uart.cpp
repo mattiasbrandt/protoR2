@@ -260,7 +260,24 @@ static void logEscStatus(uint8_t i) {
 // staged at reboot like the member (ADR 0027). Nothing is written here; the
 // first send() writes the first duty frame, and the ping when the id is to be
 // found.
+//
+// The receive ring is 1024 B, not the core's 256 B default: an app-config
+// reply is up to kVescMaxFrameLen (518 B), more than a 256 B ring holds, so a
+// tick late enough while it arrives loses the tail and the read reports
+// NoAnswer. 1024 B holds a whole reply and one tick's read (kVescUartLinkRx-
+// BytesPerTick) with room to spare. The core sets the size only
+// before begin() (HardwareSerial::setRxBufferSize(), arduino-esp32 3.3.7) and
+// begin() allocates it once, in uart_driver_install(); this runs once, from
+// DriveTask before its loop, never from the 50 Hz tick. The cost is 768 B more
+// heap, only while this backend is bound.
+static constexpr size_t kVescUartRxBufferBytes = 1024;
+static_assert(kVescUartRxBufferBytes >= kVescMaxFrameLen + kVescUartLinkRxBytesPerTick,
+              "the RX ring must hold a whole app-config reply and one tick's read");
 static void flipskyVescUartBegin(HardwareSerial& uart) {
+    if (uart.setRxBufferSize(kVescUartRxBufferBytes) != kVescUartRxBufferBytes) {
+        PA_LOG_WARN(TAG, "drive UART receive buffer not set to %u B - a late tick may lose an app-config reply",
+                    (unsigned)kVescUartRxBufferBytes);
+    }
     uart.begin(kFlipskyVescUartDriveProfile.baud, SERIAL_8N1, PIN_DRIVE_RX, PIN_DRIVE_TX);
     const uint8_t esc2CanIdSetting = configCacheVescEsc2CanId();
     vescUartLinkBegin(&g_link, esc2CanIdSetting);
