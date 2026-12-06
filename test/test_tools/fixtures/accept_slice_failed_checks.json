@@ -1,0 +1,62 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "label": "gate self-tests",
+      "detail": "exit 0",
+      "passed": true,
+      "skipped": false,
+      "notes": [],
+      "table": []
+    },
+    {
+      "label": "native tests",
+      "detail": "SKIP (per-slice suites off, CI runs them, #464)",
+      "passed": true,
+      "skipped": true,
+      "notes": [
+        "suites off"
+      ],
+      "table": []
+    },
+    {
+      "label": "pio run -e artoo_esp32",
+      "detail": "exit 1",
+      "passed": false,
+      "skipped": false,
+      "notes": [
+        "src/x.cpp:1: note line 1",
+        "src/x.cpp:2: note line 2",
+        "src/x.cpp:3: note line 3",
+        "src/x.cpp:4: note line 4",
+        "src/x.cpp:5: note line 5",
+        "src/x.cpp:6: note line 6",
+        "src/x.cpp:7: note line 7",
+        "src/x.cpp:8: note line 8",
+        "src/x.cpp:9: note line 9",
+        "src/x.cpp:10: note line 10",
+        "src/drivers/vesc_uart_link.cpp:212:5: error: 'kWindow' was not declared in this scope\n*** [.pio/build/artoo_esp32/src/drivers/vesc_uart_link.cpp.o] Error 1"
+      ],
+      "table": []
+    },
+    {
+      "label": "fenced paths",
+      "detail": "1 touched",
+      "passed": false,
+      "skipped": false,
+      "notes": [
+        "fenced path touched: src/drive_arbiter.cpp",
+        "fenced paths are out of scope for this slice by coordinator order"
+      ],
+      "table": []
+    },
+    {
+      "label": "build budget",
+      "detail": "Flash 1600464 < 1650000 (97.0%)",
+      "passed": true,
+      "skipped": false,
+      "notes": [],
+      "table": []
+    }
+  ]
+}
