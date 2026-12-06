@@ -63,17 +63,19 @@ bool failsafeIsActive();
 void failsafeClearEstop();
 
 // Latch hook: called by failsafeTrigger() for the two Latching Estop layers
-// (ESTOP and WATCHDOG_RESET), on every trigger of either, from inside the
-// gate's critical section, after robotState.estop has been set. So a writer
+// (ESTOP and WATCHDOG_RESET) and the two lost-radio-contact layers (SBUS_HW,
+// SBUS_WATCHDOG), on every trigger of any of them, from inside the gate's
+// critical section, after the robotState mirrors have been set. So a writer
 // that reads robotState.estop under the same lock can never act on the old
-// value after the hook has run.
+// value after the hook has run. Never for WEB_TIMEOUT, never on a clear.
 //
-// It exists for actions that must follow a latch even when the task that
-// normally acts on robotState.estop is not running: the Foot Kill Line
-// (include/foot_kill_line.h) drops its pin from here, so a latch reaches the
-// feet while DriveTask is stalled. The hook must therefore be callable with a
-// spinlock held and interrupts off, from any task: no heap, no lock, no log,
-// no blocking -- a register write.
+// It exists for actions that must follow a latch or a radio loss even when
+// the task that normally acts on them is not running: the Foot Kill Line
+// (include/foot_kill_line.h) drops its pin from here, so a latch or a radio
+// loss reaches the feet while DriveTask is stalled. The hook may only stop
+// things: DriveTask is what lets them go again once contact returns. The hook
+// must therefore be callable with a spinlock held and interrupts off, from any
+// task: no heap, no lock, no log, no blocking -- a register write.
 //
 // Set once from setup(), before any task is created (it is then read without
 // a lock); nullptr, the default, means no hook.

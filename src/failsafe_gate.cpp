@@ -118,8 +118,15 @@ void failsafeTrigger(FailsafeLayer layer) {
     // then either ran before (and the hook overwrites it) or runs after (and
     // sees the latch). Every trigger, because it is a register write and a
     // repeat costs nothing.
+    //
+    // It also runs for lost radio contact (SBUS_HW, SBUS_WATCHDOG), so a radio
+    // dropout reaches the feet even while DriveTask is stalled (operator,
+    // 2026-12-06). The hook only ever drops; DriveTask raises the line again
+    // once contact returns. Not for WEB_TIMEOUT: DriveTask raises that layer
+    // itself, so it is already running when it does.
     if (_latchHook != nullptr &&
-        (layer == FailsafeLayer::ESTOP || layer == FailsafeLayer::WATCHDOG_RESET)) {
+        (layer == FailsafeLayer::ESTOP || layer == FailsafeLayer::WATCHDOG_RESET ||
+         layer == FailsafeLayer::SBUS_HW || layer == FailsafeLayer::SBUS_WATCHDOG)) {
         _latchHook();
     }
 

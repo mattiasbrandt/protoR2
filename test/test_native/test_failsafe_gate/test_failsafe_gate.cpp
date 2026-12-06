@@ -41,6 +41,7 @@ void tearDown() {
         failsafeClear((FailsafeLayer)i);
     }
     failsafeClearEstop();
+    failsafeSetLatchHook(nullptr);
 }
 
 // --- Test 1: Trigger a layer — failsafeIsActive() returns true ---
@@ -389,6 +390,60 @@ void test_init_requests_nothing() {
     TEST_ASSERT_EQUAL_UINT(0, g_test_status_broadcast_count);
 }
 
+// --- The latch hook (failsafeSetLatchHook()) ---
+// It drops the Foot Kill Line, so it must run for the Latching Estop layers
+// and for lost radio contact (SBUS_HW, SBUS_WATCHDOG), on every trigger, and
+// for nothing else: not a web drive timeout, and never on a clear.
+
+static unsigned s_hookCalls = 0;
+static void countingHook() {
+    ++s_hookCalls;
+}
+
+static unsigned hookCallsFor(FailsafeLayer layer) {
+    failsafeSetLatchHook(countingHook);
+    s_hookCalls = 0;
+    failsafeTrigger(layer);
+    return s_hookCalls;
+}
+
+void test_hook_runs_on_estop() {
+    TEST_ASSERT_EQUAL_UINT(1, hookCallsFor(FailsafeLayer::ESTOP));
+}
+
+void test_hook_runs_on_watchdog_reset() {
+    TEST_ASSERT_EQUAL_UINT(1, hookCallsFor(FailsafeLayer::WATCHDOG_RESET));
+}
+
+void test_hook_runs_on_sbus_hw_lost_contact() {
+    TEST_ASSERT_EQUAL_UINT(1, hookCallsFor(FailsafeLayer::SBUS_HW));
+}
+
+void test_hook_runs_on_sbus_watchdog_lost_contact() {
+    TEST_ASSERT_EQUAL_UINT(1, hookCallsFor(FailsafeLayer::SBUS_WATCHDOG));
+}
+
+void test_hook_runs_again_on_a_held_sbus_retrigger() {
+    // A held radio loss is re-triggered every frame; each one drops the line
+    // again, so a level something else disturbed is put back.
+    hookCallsFor(FailsafeLayer::SBUS_WATCHDOG);
+    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_EQUAL_UINT(2, s_hookCalls);
+}
+
+void test_hook_does_not_run_on_web_timeout() {
+    TEST_ASSERT_EQUAL_UINT(0, hookCallsFor(FailsafeLayer::WEB_TIMEOUT));
+}
+
+void test_hook_does_not_run_on_clear() {
+    hookCallsFor(FailsafeLayer::SBUS_HW);
+    hookCallsFor(FailsafeLayer::SBUS_WATCHDOG);
+    s_hookCalls = 0;
+    failsafeClear(FailsafeLayer::SBUS_HW);
+    failsafeClear(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_EQUAL_UINT(0, s_hookCalls);
+}
+
 int main() {
     UNITY_BEGIN();
 
@@ -449,6 +504,15 @@ int main() {
     RUN_TEST(test_clear_estop_requests_a_status_broadcast);
     RUN_TEST(test_clear_estop_with_nothing_latched_requests_nothing);
     RUN_TEST(test_init_requests_nothing);
+
+    // The latch hook
+    RUN_TEST(test_hook_runs_on_estop);
+    RUN_TEST(test_hook_runs_on_watchdog_reset);
+    RUN_TEST(test_hook_runs_on_sbus_hw_lost_contact);
+    RUN_TEST(test_hook_runs_on_sbus_watchdog_lost_contact);
+    RUN_TEST(test_hook_runs_again_on_a_held_sbus_retrigger);
+    RUN_TEST(test_hook_does_not_run_on_web_timeout);
+    RUN_TEST(test_hook_does_not_run_on_clear);
 
     return UNITY_END();
 }

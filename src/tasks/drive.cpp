@@ -139,10 +139,13 @@ void driveTask(void* pvParameters) {
         // WATCHDOG_RESET), written in the section that reads the estop. The latch
         // hook drops the line from failsafeTrigger() under this same lock, so
         // this write either lands before the latch (and the hook overwrites
-        // it) or sees it: it can never write high over a latch. Only this loop
-        // ever writes the line high, and only after a frame has gone out; the
-        // drive-disabled idle path above never reaches here, so with drive
-        // disabled the line stays low.
+        // it) or sees it: it can never write high over a latch. The hook also
+        // drops it on a radio loss (SBUS_HW, SBUS_WATCHDOG); that input reaches
+        // here through driveOut.failsafeActive, read before this section, so a
+        // loss landing in between can see this tick write high once more and
+        // the next tick write it low. Only this loop ever writes the line high,
+        // and only after a frame has gone out; the drive-disabled idle path
+        // above never reaches here, so with drive disabled the line stays low.
         footKillLineDrive(killLineFrameSent, robotState.estop, driveOut.failsafeActive);
 #endif
         taskEXIT_CRITICAL(&robotStateMux);

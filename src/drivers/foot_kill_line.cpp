@@ -2,8 +2,9 @@
 // src/drivers/foot_kill_line.cpp
 //
 // The Foot Kill Line's pin: claimed in setup(), written by DriveTask, and
-// forced low by the FailsafeGate latch hook. The rule it carries, what it
-// covers and what it cannot, is include/foot_kill_line.h.
+// forced low by the FailsafeGate latch hook (on a latch or a radio loss). The
+// rule it carries, what it covers and what it cannot, is
+// include/foot_kill_line.h.
 // =============================================================================
 
 #include "foot_kill_line.h"

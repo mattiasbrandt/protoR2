@@ -4,9 +4,9 @@
 // The Foot Kill Line's rule (include/foot_kill_line.h, #542), fed from the real
 // FailsafeGate: the line's estop input is robotState.estop, the mirror the gate
 // writes, so the latch and its explicit clear are the gate's own behaviour and
-// not a stand-in. The latch hook tests stand a fake pin in for the GPIO (the
-// native build links no pin code) and never call the DriveTask rule, which
-// is what "DriveTask not ticking" means here.
+// not a stand-in. The latch hook tests (an estop latch, or a radio loss) stand
+// a fake pin in for the GPIO (the native build links no pin code) and never
+// call the DriveTask rule, which is what "DriveTask not ticking" means here.
 // =============================================================================
 #include <cstring>
 #include <unity.h>
@@ -104,6 +104,27 @@ void test_a_watchdog_reset_latch_drops_the_line_with_drivetask_not_ticking() {
     TEST_ASSERT_FALSE(s_fakePinHigh);
 }
 
+void test_a_radio_loss_drops_the_line_with_drivetask_not_ticking() {
+    // The hook only drops the line; DriveTask's rule raises it again once
+    // contact returns, as it does without the hook.
+    failsafeSetLatchHook(fakeForceLow);
+    s_fakePinHigh = lineHigh(true);
+    TEST_ASSERT_TRUE(s_fakePinHigh);
+    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_FALSE(s_fakePinHigh);
+    failsafeClear(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_TRUE(lineHigh(true));
+}
+
+void test_a_receiver_failsafe_drops_the_line_with_drivetask_not_ticking() {
+    failsafeSetLatchHook(fakeForceLow);
+    s_fakePinHigh = true;
+    failsafeTrigger(FailsafeLayer::SBUS_HW);
+    TEST_ASSERT_FALSE(s_fakePinHigh);
+    failsafeClear(FailsafeLayer::SBUS_HW);
+    TEST_ASSERT_TRUE(lineHigh(true));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_low_at_boot_until_the_drive_path_is_up);
@@ -115,5 +136,7 @@ int main() {
     RUN_TEST(test_still_low_after_an_estop_until_it_is_cleared_when_contact_returns);
     RUN_TEST(test_a_latch_drops_the_line_with_drivetask_not_ticking);
     RUN_TEST(test_a_watchdog_reset_latch_drops_the_line_with_drivetask_not_ticking);
+    RUN_TEST(test_a_radio_loss_drops_the_line_with_drivetask_not_ticking);
+    RUN_TEST(test_a_receiver_failsafe_drops_the_line_with_drivetask_not_ticking);
     return UNITY_END();
 }

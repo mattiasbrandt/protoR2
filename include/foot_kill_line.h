@@ -10,10 +10,13 @@
 //   - While DriveTask runs, it is low until the drive path is up, and drops
 //     within one tick of a Latching Estop or of lost contact (any active
 //     failsafe), whatever the pulses or the serial frames say.
-//   - A latch also drops it from the latching task itself, through the
-//     FailsafeGate latch hook (failsafeSetLatchHook()), so an estop reaches
-//     the feet while DriveTask is stalled -- the one failure in which the R/C
-//     pulses keep the last command (include/drive_backend.h).
+//   - A latch, or a radio loss (SBUS_HW, SBUS_WATCHDOG), also drops it from
+//     the task that raised it, through the FailsafeGate latch hook
+//     (failsafeSetLatchHook()), so an estop or a radio dropout reaches the
+//     feet while DriveTask is stalled -- the one failure in which the R/C
+//     pulses keep the last command (include/drive_backend.h). The hook only
+//     drops the line; DriveTask raises it again once contact returns. A web
+//     drive timeout is raised by DriveTask itself and is not hooked.
 //   - It does NOT cover a crash or a reset. A panic, or a stall the task
 //     watchdog ends, holds the last level written -- high, if the droid was
 //     driving -- until the chip resets. From reset until setup() has loaded
@@ -86,8 +89,9 @@ void footKillLineDrive(bool drivePathUp, bool estopLatched, bool failsafeActive)
 // footKillLineForceLow()
 // Drives the line LOW, and can never drive it high. The FailsafeGate latch
 // hook: called from failsafeTrigger() with robotStateMux held, from whichever
-// task latched. No-op unless footKillLineBegin() claimed the pin. A register
-// write: no heap, no lock, no log.
+// task latched the estop or reported the radio loss. No-op unless
+// footKillLineBegin() claimed the pin. A register write: no heap, no lock, no
+// log.
 // -----------------------------------------------------------------------------
 void footKillLineForceLow();
 #endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
