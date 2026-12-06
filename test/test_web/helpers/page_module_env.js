@@ -41,6 +41,16 @@ const liveReadingSrc = readFileSync(join(dataDir, "live_reading.js"), "utf-8");
 const overlaySrc = readFileSync(join(dataDir, "overlay.js"), "utf-8");
 const shellSrc = readFileSync(join(dataDir, "shell.js"), "utf-8");
 
+// The shipped data/ files this harness runs or stands in for itself, ahead of
+// any surface: PAApi is a stand-in for web_api.js (the transport, plus the
+// shipped words table's lookups from helpers/shipped_words.cjs), PART 1 of
+// page_bootstrap.js, the overlay, the status stream, the Live Reading, and
+// the Operator Shell's PAUi. A page's data-scripts chain minus these is what
+// a caller hands loadPageModule as `chain` and the surface.
+export const HARNESS_SCRIPTS = [
+  "web_api.js", "page_bootstrap.js", "overlay.js", "status_stream.js", "live_reading.js", "shell.js",
+];
+
 // A stub element that answers any property access with something plausible, so
 // module-level wiring never crashes on an element this test does not care
 // about. Writes are accepted and discarded.
@@ -175,7 +185,12 @@ class ApiError extends Error {
 // reads the surface registry and the Live Reading from it - is chained rather
 // than handed in as an override built in a context of its own, where neither
 // exists.
-export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, overrides = {}, chain = [] } = {}) => {
+//
+// seed sets properties on elements by id before anything loads: a data island
+// the page's document carries, such as Wiring's
+// <script type="application/json" id="wiring-product-cards">, whose text the
+// module parses at load. The permissive stub would answer it with "".
+export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, overrides = {}, chain = [], seed = {} } = {}) => {
   const source = readFileSync(join(dataDir, file), "utf-8");
   const requests = [];
   const fetches = [];
@@ -192,6 +207,7 @@ export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, o
     if (!elements.has(id)) elements.set(id, makeElement());
     return elements.get(id);
   };
+  for (const [id, props] of Object.entries(seed)) Object.assign(elementById(id), props);
 
   // Timers are recorded rather than run. A page module installs polling at load
   // time, and a live interval would keep the test process alive; recording also
@@ -278,6 +294,13 @@ export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, o
       removeItem: () => {},
       clear: () => {},
     },
+    // data/firmware.js reads its post-flash note from here at load.
+    sessionStorage: {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+      clear: () => {},
+    },
     matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
     requestAnimationFrame: (fn) => addTimer(timeouts, fn, 0),
     getSelection: () => null,
@@ -295,6 +318,8 @@ export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, o
     querySelector: () => makeElement(),
     querySelectorAll: () => [],
     createElement: () => makeElement(),
+    // data/component_picker.js draws its product art as SVG.
+    createElementNS: () => makeElement(),
     createTextNode: () => makeElement(),
     createDocumentFragment: () => makeElement(),
     addEventListener: (type, handler) => listeners.document.push({ type, handler }),
@@ -347,7 +372,7 @@ export const loadPageModule = (file, { respond = () => ({}), fetchImpl = null, o
   // A browser resolves every window property as a bare global, so what a test
   // hands in as an override (a FileReader, a published module) is mirrored the
   // same way the built-in objects are.
-  for (const key of ["PAApi", "PAUtils", "PABootstrap", "PAUi", ...Object.keys(overrides)]) {
+  for (const key of ["PAApi", "PAUtils", "PABootstrap", "PAUi", "sessionStorage", ...Object.keys(overrides)]) {
     context[key] = windowMock[key];
   }
 

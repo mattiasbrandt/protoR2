@@ -179,19 +179,30 @@ from the epic's coordination section rather than from memory.
   reject. This repo has lost work to exactly that.
 - **One command each, so the next session does not re-read `--help`.** Herdr is two
   products (AGENTS.md "Flashing and Monitoring" says how to tell which one you are in).
-  In the Herdr TUI (`HERDR_ENV=1`):
-  `herdr tab create --workspace <name> --cwd <path> --label <label> --focus`, then
-  `python3 tools/herdr_capped_agent.py --pane <id> --name <agent> --brief <brief-file> [-- --resume <session-id>]`.
+  In the Herdr TUI (`HERDR_ENV=1`), the tool makes the tab itself, in your own
+  workspace, when given `--cwd` and no `--pane`:
+  `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`.
+  (By hand, `herdr tab create --workspace` takes the workspace id from
+  `herdr workspace list`, e.g. `wD`; the label "protoR2" does not resolve.
+  An existing pane: `--pane <id>` instead of `--cwd`.)
   In the Herdr app (`HC_TERMINAL_ID`), with no pane to make first:
   `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`
   (a new tab; `--place right` puts it beside you; the worker outlives you).
   Exit 0 means Herdr saw the agent go `working` on the brief. On a stall it prints the agent's
   screen and does not re-send: read it first, the prompt may have landed.
+  **Every follow-up to a running agent** - a rework, a fold-in, "merge `<base>`
+  and re-run the gate" - goes the same way, never a bare `herdr agent prompt`
+  (that reports `idle` or `done` for a prompt that did land):
+  `python3 tools/herdr_capped_agent.py --name <agent> --prompt-file <file>`
+  (sent as "Read <file> in full, then carry it out end to end.") or
+  `--prompt "<text>"` (sent as it is).
+  It waits for `working` and, on a stall, prints the screen without re-sending.
+  TUI only; in the Herdr app it refuses.
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
   `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base>`.
-  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`
+  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
   (a pane, `tools/gate_in_pane.sh`, the wait for `GATE_EXIT=` and the tail, in one call).
   `python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> [--allow-gate-edit]`.
   The JSON field is `ok`. Do not pass `--mutations` (#464). Do not pipe the gate through `tee`.
@@ -214,8 +225,14 @@ from the epic's coordination section rather than from memory.
   that pin marker. Ticket-specific knowledge lives in the ticket, not the
   prompt - the brief's first step sends the worker to the issue body and the
   pinned coordinator comment.
-- Fence files mechanically, not just in prose: put `--fenced <pathspecs>` in
-  the ticket's pinned comment when a slice must not touch a path. Per-slice
+- **Fences are mechanical by default.** Every pin carries a line of its own
+  in slice_verify's syntax: `--fenced <comma-separated pathspecs>`
+  (repeatable), or a bare `--fenced` when nothing is fenced. `make_brief.py`
+  reads the pin, refuses to render a brief when the pin or that line is
+  missing (the message says what to add), and writes the pathspecs into the
+  brief's gate command, so the gate's fenced-paths row rejects the edit. A
+  prose "Fences" paragraph is no fence: #543's gate ran with none. Pass the
+  same `--fenced` to any gate run of your own on that slice. Per-slice
   suites are off (#464): do not put a `--mutations` expectation in the brief
   and do not grant a waiver so the worker can write a test. A flat test total is
   the normal result. The gate's suite rows skip themselves.
@@ -226,7 +243,7 @@ A pin quotes an excerpt you measured. Cite the symbol (`pickedHtml()`). A line n
 
 From a source under a licence other than protoR2's MIT, a pin quotes the wire facts, byte vectors and `file:line` the worker writes its own code from, and says "implement from", never "port" or "copy". 2026-12-05: a #540 pin said "port it", and a GPL-3 function was ported line for line until review caught it. MIT sources follow AGENTS.md "Borrowed code carries its origin's notice".
 
-Every pin names the gate run, `python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`, CI-only and docs slices included. Its self-tests row is what runs `make test-tools`; #480 skipped it on "no gate run needed" and broke `test_release_workflows` unnoticed.
+Every pin names the gate run, `python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json`, CI-only and docs slices included, and carries its `--fenced` line (Assignment), bare when nothing is fenced. Its self-tests row is what runs `make test-tools`; #480 skipped it on "no gate run needed" and broke `test_release_workflows` unnoticed.
 
 A date-limited caveat names the command whose output retires it. "Comment PATCH returned 403 on 2026-10-01" stays only while `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> --input <file>` still fails. When that command succeeds, delete the caveat.
 
@@ -280,11 +297,16 @@ reporting passes that never ran. In the worker's worktree, personally:
    shortcuts, behaviour change in tickets that promise none, comment
    degradation, core guardrails (no heap alloc or blocking on Core 1 paths,
    RobotState via portMUX/zone discipline). **It runs as its own capped Herdr
-   agent, with its own context, exactly like a worker.** Start it with
-   `tools/herdr_capped_agent.py --brief` in the slice's worktree, from a
-   read-only brief: it reads `.claude/agents/code-reviewer.md` for the
+   agent, with its own context, exactly like a worker.** Render its read-only
+   brief from [reviewer-brief.md](reviewer-brief.md), never by copying the
+   last one: write the per-slice part to a focus file (`## What the slice
+   does`, `## Check specifically`), then
+   `python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <base> --focus <file>`
+   writes `/tmp/brief-review-<s>.md`. Start the reviewer with
+   `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
+   slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
    standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
-   `REVIEW_DONE`. The operator asked for this on 2026-12-05 (#543): a
+   `REVIEW_DONE`; wait on that with `wait_worker.py --review` (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
@@ -322,7 +344,8 @@ reporting passes that never ran. In the worker's worktree, personally:
   with WHY at category level so the whole category is fenced off, and any
   verification harness you used with its measured output. This comment is
   what makes the next pickup cheap - maintain it as carefully as the code.
-- First rejection: back to the SAME worker with the defect list.
+- First rejection: back to the SAME worker with the defect list, written to a
+  file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
@@ -533,6 +556,19 @@ runs in a sibling pane. On a rework the old done line and gate file are still
 there, so start the wait before you send the rework; `--clear-done` drops the
 old done line, and a worker that blocks without committing is then seen at once:
 `python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
+
+**Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
+#531 coordinator wrote 14 of them in one session). It waits for the first of
+its events, prints one line naming what fired, and exits 0 ok, 1 blocked, 3
+timeout. A gate run on a worktree's next commit (repeat `--gate` for the first
+of several worktrees):
+`python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
+A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
+to the same path from firing on the last one:
+`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$(date -u +%FT%TZ)"`.
+Start either wait before the commit or the review it waits for: the start HEAD
+and the `--since` instant are taken when it starts.
+
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 
 **Record first, escalate second, and escalate only the residue.** A finding is

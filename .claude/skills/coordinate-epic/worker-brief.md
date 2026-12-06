@@ -6,9 +6,12 @@ Render the worker prompt from this template, never by hand:
 
 It fills {ISSUE}, {WORKTREE}, {BASE} (the epic's integration branch),
 {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`), {STATUS_MARKER}
-(`<!-- worker-status-<n>-<s> -->`) and {GATE_JSON} (`/tmp/slice-<s>.json`,
-the gate block `tools/accept_slice.py` reads), writes everything below the rule, and
-refuses to write a brief that still holds a `{...}` placeholder. `{owner}` and
+(`<!-- worker-status-<n>-<s> -->`), {GATE_JSON} (`/tmp/slice-<s>.json`,
+the gate block `tools/accept_slice.py` reads) and {FENCED} (` --fenced '<a>,<b>'`
+from the pin's `--fenced` line, empty when that line is bare), writes
+everything below the rule, and refuses to write a brief that still holds a
+`{...}` placeholder, or for a slice whose pin is missing or has no `--fenced`
+line. `{owner}` and
 `{repo}` are not template placeholders: gh fills them when the worker runs the
 command. Everything ticket-specific stays in the ticket.
 
@@ -40,7 +43,7 @@ that a route installed after mount needs `page.reload()` because
 
 PER-SLICE SUITES ARE OFF (#464)
 This overrides every later line that tells you to run `make test`, `make test-web`, `pio test`, `node --test`, `tools/mutation_verify.py`, or to add a test or a mutation patch. Do not run them. Do not write them. `make test` and `make test-web` return immediately and that is correct. A slice is accepted when a second agent has read the production diff. One `make build` when something compiles. The existing tests stay in the tree and run in CI when a pull request into main opens. Do not set `PROTOR2_SUITES=1`.
-Two checks still run, and for them this paragraph overrides the lines above. The gate, once, as your last step: its self-tests row runs `make test-tools` and its drift row the action-registry check. And the one suite of a test file your slice edits: `python3 tools/pio_lock.py pio test -e native -f test_native/<suite>` or `node --test --test-timeout=10000 test/test_web/<file>.js`. Paste that suite's summary line in your report.
+Two checks still run, and for them this paragraph overrides the lines above. The gate, once, as your last step: its self-tests row runs `make test-tools`, its drift row the action-registry check, and its `web modules load` row loads every `data/*.js` in the web suites' harness: a module that reaches for something the harness stand-ins lack fails it, so fix the module or the stand-in in `test/test_web/helpers/`. And the one suite of a test file your slice edits: `python3 tools/pio_lock.py pio test -e native -f test_native/<suite>` or `node --test --test-timeout=10000 test/test_web/<file>.js`. Paste that suite's summary line in your report.
 
 THE TICKET IS YOUR SOURCE
 You are building a decision somebody already took, so everything it turned on
@@ -278,9 +281,16 @@ VERIFICATION (software-verified cap)
 - Per-commit verification is the build, when you changed
   something that compiles. Do not run the existing tests "to be sure"; the
   one suite of a test file you edit is the only exception (the banner).
+- After touching any function on a task's deepest call route (the status
+  frame `buildStatusJson()` is on WebEvents'; `tools/task_stack_recipes.json`
+  names each task's chain), run
+  `python3 tools/check_task_stack_chains.py --env <env>` against the build you
+  already made, before the gate. It re-walks that image and fails a chain the
+  rule no longer allows; the gate's `task stack chains` row is otherwise where
+  you first hear of it (#545: +16 B). `--chip` is only for `--rewrite`.
 - Run the gate once, as your last step, on every slice, docs and CI-only
   slices included:
-  `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}`. Its
+  `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its
   self-tests row runs `make test-tools`, which nothing else here runs. The
   native, web, and mutation rows skip themselves (#464) and that
   skip is a pass of the gate, not of the suite. The coordinator accepts the

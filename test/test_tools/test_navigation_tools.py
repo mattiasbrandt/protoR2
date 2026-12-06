@@ -71,6 +71,10 @@ class CheckSheet(unittest.TestCase):
             self.assertIn("unknown directive", nope.stderr)
 
 
+# What a wait that saw nothing prints, with --timeout 0.
+TIMEOUT = (3, "TIMEOUT: nothing fired in 0s")
+
+
 class WaitWorker(unittest.TestCase):
     def verdict(self, body):
         spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
@@ -103,7 +107,7 @@ class WaitWorker(unittest.TestCase):
         updated = "2026-10-08T15:00:00Z"
         mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: ok\n", updated, 7)]
         args = ["--issue", "1", "--marker", marker, "--timeout", "0", "--interval", "0"]
-        self.assertEqual(mod.main([*args, "--since", "2026-10-08T15:00:00Z"]), 1)
+        self.assertEqual(mod.main([*args, "--since", "2026-10-08T15:00:00Z"]), 3)
         self.assertEqual(mod.main([*args, "--since", "2026-10-08T14:59:59Z"]), 0)
         self.assertEqual(mod.main(args), 0)
 
@@ -114,7 +118,7 @@ class WaitWorker(unittest.TestCase):
         return mod
 
     def _wait(self, mod, args):
-        """main()'s exit and the line it printed: a timeout prints nothing to stdout."""
+        """main()'s exit and the one line it printed."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = mod.main([*args, "--timeout", "0", "--interval", "0"])
@@ -152,11 +156,11 @@ class WaitWorker(unittest.TestCase):
                 calls.append(1)
                 return old if len(calls) == 1 else real(wt)
             mod._head = head
-            self.assertEqual(self._wait(mod, args), (1, ""))
+            self.assertEqual(self._wait(mod, args), TIMEOUT)
             new = commit()
             calls.clear()
             # HEAD moved, but the file is still the old head's run.
-            self.assertEqual(self._wait(mod, args), (1, ""))
+            self.assertEqual(self._wait(mod, args), TIMEOUT)
             self._gate(gate, False, new)
             calls.clear()
             self.assertEqual(self._wait(mod, args), (1, "WORKER_DONE: blocked"))
@@ -215,7 +219,7 @@ class WaitWorker(unittest.TestCase):
             self._gate(gate, False, "abc")
             os.utime(gate, (1_700_000_000, 1_700_000_000))  # 2023-11-14T22:13:20Z
             args = ["--file", str(gate)]
-            self.assertEqual(self._wait(mod, [*args, "--since", "2023-11-14T22:13:20Z"]), (1, ""))
+            self.assertEqual(self._wait(mod, [*args, "--since", "2023-11-14T22:13:20Z"]), TIMEOUT)
             self.assertEqual(self._wait(mod, [*args, "--since", "2023-11-14T22:13:19Z"]),
                              (1, "WORKER_DONE: blocked"))
 
@@ -225,6 +229,117 @@ class WaitWorker(unittest.TestCase):
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")
             self.assertEqual(self._wait(mod, ["--file", str(gate)]), (1, "WORKER_DONE: blocked"))
+
+class WaitWorkerEvents(unittest.TestCase):
+    """--gate and --review: the coordinator's other waits, first to fire wins."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def repo(self, name):
+        path = self.tmp / name
+        path.mkdir()
+        subprocess.run(["git", "-C", str(path), "init", "-q"], check=True)
+        self.commit(path)
+        return path
+
+    @staticmethod
+    def commit(path):
+        subprocess.run(["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+        return subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def wait(self, args, starts=None):
+        """One round of main(). starts: {worktree: head} answered for main()'s
+        start sample, standing in for a waiter started before the commits."""
+        if starts:
+            real, pending = self.mod._head, dict(starts)
+            self.mod._head = lambda wt: pending.pop(wt) if wt in pending else real(wt)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = self.mod.main([*args, "--timeout", "0", "--interval", "0"])
+        return code, out.getvalue().strip()
+
+    @staticmethod
+    def gate(path, ok, head):
+        path.write_text(json.dumps({"gate": {"head": head}, "ok": ok}))
+
+    def test_a_gate_fires_only_for_a_run_on_the_moved_head(self):
+        wt = self.repo("wt")
+        old = self.commit(wt)
+        gate = self.tmp / "slice.json"
+        self.gate(gate, True, old)
+        args = ["--gate", f"{wt}={gate}"]
+        # HEAD has not moved: the previous run's file does not count.
+        self.assertEqual(self.wait(args), TIMEOUT)
+        new = self.commit(wt)
+        # Moved, but the file is still the old head's run.
+        self.assertEqual(self.wait(args, {wt: old}), TIMEOUT)
+        self.gate(gate, False, new)
+        self.assertEqual(self.wait(args, {wt: old}), (1, f"GATE_DONE: blocked {wt}={gate}"))
+        self.gate(gate, True, new)
+        self.assertEqual(self.wait(args, {wt: old}), (0, f"GATE_DONE: ok {wt}={gate}"))
+
+    def test_of_two_gates_the_one_that_fired_is_named(self):
+        a, b = self.repo("wt-a"), self.repo("wt-b")
+        a_start, b_start = self.commit(a), self.commit(b)
+        gate_a, gate_b = self.tmp / "a.json", self.tmp / "b.json"
+        self.gate(gate_a, True, a_start)
+        self.gate(gate_b, True, self.commit(b))
+        code, line = self.wait(["--gate", f"{a}={gate_a}", "--gate", f"{b}={gate_b}"],
+                               {a: a_start, b: b_start})
+        self.assertEqual((code, line), (0, f"GATE_DONE: ok {b}={gate_b}"))
+
+    def test_a_review_is_done_only_on_an_exact_last_line(self):
+        review = self.tmp / "review-1.md"
+        args = ["--review", str(review)]
+        self.assertEqual(self.wait(args), TIMEOUT)  # not written yet
+        review.write_text("Verdict: APPROVE\n\nREVIEW_DONE soon\n")
+        self.assertEqual(self.wait(args), TIMEOUT)
+        review.write_text("REVIEW_DONE\nstill writing the findings\n")
+        self.assertEqual(self.wait(args), TIMEOUT)
+        review.write_text("Verdict: REJECT\n\n  REVIEW_DONE  \n\n")
+        self.assertEqual(self.wait(args), (0, f"REVIEW_DONE: {review}"))
+
+    def test_since_waits_for_a_rewrite_of_a_finished_review(self):
+        # The re-review of #542 wrote /tmp/review-542.md over the first one.
+        review = self.tmp / "review-542.md"
+        review.write_text("REVIEW_DONE\n")
+        os.utime(review, (1_700_000_000, 1_700_000_000))  # 2023-11-14T22:13:20Z
+        args = ["--review", str(review), "--since", "2023-11-14T22:13:20Z"]
+        self.assertEqual(self.wait(args), TIMEOUT)
+        os.utime(review, (1_700_000_001, 1_700_000_001))
+        self.assertEqual(self.wait(args), (0, f"REVIEW_DONE: {review}"))
+
+    def test_a_review_or_a_gate_whichever_fires(self):
+        wt = self.repo("wt")
+        start = self.commit(wt)
+        gate, review = self.tmp / "slice.json", self.tmp / "review.md"
+        self.gate(gate, True, start)
+        review.write_text("REVIEW_DONE\n")
+        args = ["--gate", f"{wt}={gate}", "--review", str(review)]
+        self.assertEqual(self.wait(args), (0, f"REVIEW_DONE: {review}"))
+
+    def test_a_gate_needs_worktree_equals_json(self):
+        for bad in ("../wt-1", "=/tmp/s.json", "../wt-1="):
+            with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as raised:
+                self.mod.main(["--gate", bad, "--timeout", "0"])
+            self.assertEqual(raised.exception.code, 2)
+
+    def test_nothing_to_wait_for_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.mod.main(["--timeout", "0"])
+        self.assertEqual(raised.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
