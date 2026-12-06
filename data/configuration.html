@@ -167,6 +167,39 @@
             <span class="toggle-status" id="status-drive">Off</span>
           </label>
         </div>
+        <!-- The Flipsky Mini V6 MK5's own Settings (#541, #544, #547), shown
+             while it is the Foot Drive picked and this image declares them
+             (GET /api/config components.footDrive.protocol). Each is saved on
+             its own, with its words, timing and refusal from its entry in
+             data/web_api.js; the connection's choices are that entry's
+             values, never a list typed here. -->
+        <div class="setting-rows foot-drive-settings" id="foot-drive-settings" hidden>
+          <div class="setting-row">
+            <span class="setting-name" id="foot-drive-protocol-name">Connection<span class="hint">VESC UART reads the ESCs back.</span></span>
+            <div class="seg" id="foot-drive-protocol" role="radiogroup" aria-labelledby="foot-drive-protocol-name"></div>
+          </div>
+          <label class="setting-row">
+            <span class="setting-name">Swap feet<span class="hint">The left output drives the right foot.</span></span>
+            <input id="foot-swap" class="switch" name="footSwap" type="checkbox">
+          </label>
+          <label class="setting-row">
+            <span class="setting-name">Reverse left foot</span>
+            <input id="foot-reverse-left" class="switch" name="footReverseLeft" type="checkbox">
+          </label>
+          <label class="setting-row">
+            <span class="setting-name">Reverse right foot</span>
+            <input id="foot-reverse-right" class="switch" name="footReverseRight" type="checkbox">
+          </label>
+          <label class="setting-row" data-foot-drive-uart>
+            <span class="setting-name">ESC 2's CAN id<span class="hint">Empty, found at start.</span></span>
+            <input id="foot-esc2-can-id" class="number-cell" name="footDriveEsc2CanId" type="number" step="1" inputmode="numeric" placeholder="find">
+          </label>
+          <label class="setting-row" data-foot-drive-uart>
+            <span class="setting-name">Motor pole pairs<span class="hint">Wrong, and wheel speed reads wrong.</span></span>
+            <input id="foot-pole-pairs" class="number-cell" name="footDrivePolePairs" type="number" step="1" inputmode="numeric">
+          </label>
+          <p class="feedback" id="foot-drive-feedback" role="status" aria-live="polite"></p>
+        </div>
 
         </div>
         <div data-setup-step="domerot">
