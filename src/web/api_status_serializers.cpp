@@ -84,31 +84,36 @@ const char* wifiStatusApSsid(const char* activeApSsid) {
     return WIFI_AP_SSID;
 }
 
-void formatSerialJson(char* buf, size_t bufSize, const char* driveLabel, const char* soundLabel,
-                      const char* domeLabel, bool domeLinkActive, unsigned long domeHbRx,
-                      unsigned long bodyHbTx) {
+void formatSerialJson(char* buf, size_t bufSize, const char* driveLabel, const char* driveName,
+                      const char* soundLabel, const char* domeLabel, bool domeLinkActive,
+                      unsigned long domeHbRx, unsigned long bodyHbTx) {
     // The labels arrive from the caller, read off the running board - see the
     // declaration in api_status.h for why they are not literals here. S0 keeps
     // one: USB debug serial is not a Component, include/component_labels.inc
     // declares no label for it on any board, so there is nothing to read. That
     // gap is the remaining one in this response.
+    //
+    // driveName goes in unescaped, as the labels do: it is a Component Registry
+    // name (include/component_registry.inc), a compile-time literal with no
+    // quote or backslash in it.
     snprintf(buf, bufSize,
              "{"
              "\"debug\":{\"label\":\"S0\",\"name\":\"ESP debug\",\"active\":true,\"note\":\"USB "
              "debug serial\"},"
-             "\"hoverboard\":{\"label\":\"%s\",\"name\":\"Hoverboard\",\"active\":true,"
+             "\"hoverboard\":{\"label\":\"%s\",\"name\":\"%s\",\"active\":true,"
              "\"hardwareRequired\":true,\"note\":\"Firmware path active; full behaviour needs the "
-             "hoverboard chain wired\"},"
+             "Foot Drive wired\"},"
              "\"sound\":{\"label\":\"%s\",\"name\":\"Sound\",\"active\":false,\"hardwareRequired\":"
              "true,\"note\":\"Needs a supported sound module wired and switched on\"},"
              "\"dome\":{\"label\":\"%s\",\"name\":\"" DOME_SERIAL_LINK_NAME
              "\",\"active\":%s,\"heartbeatRx\":%"
              "lu,\"heartbeatTx\":%lu,\"hardwareRequired\":"
-             "true,\"note\":\"" DOME_SERIAL_LINK_NOTE "\"}"
+             "true,\"note\":\"" DOME_SERIAL_LINK_NOTE
+             "\"}"
              "}",
-             driveLabel != nullptr ? driveLabel : "", soundLabel != nullptr ? soundLabel : "",
-             domeLabel != nullptr ? domeLabel : "", domeLinkActive ? "true" : "false", domeHbRx,
-             bodyHbTx);
+             driveLabel != nullptr ? driveLabel : "", driveName != nullptr ? driveName : "",
+             soundLabel != nullptr ? soundLabel : "", domeLabel != nullptr ? domeLabel : "",
+             domeLinkActive ? "true" : "false", domeHbRx, bodyHbTx);
 }
 
 void formatHealthJson(char* buf, size_t bufSize, bool estop, bool sbusSignalLost,

@@ -3158,6 +3158,9 @@ Returns serial/transport status JSON.
   `S1`/`S2`/`S3` on the Artoo PCB, GPIO numbers on a FireBeetle 2. A board that
   declares none answers `""`. Where a signal is routed is the Board Lane, on
   GET /api/identity.
+- `hoverboard` is the drive lane, whatever Foot Drive is bound: its key stays
+  `hoverboard`, and its `name` is the registry name of the Foot Drive bound at
+  boot (`Hoverboard, hacked firmware`, `Flipsky Mini V6 MK5`).
 - Every port also carries `name`, `active` and a fixed `note` for a person;
   every port but `debug` carries `hardwareRequired: true`, since its full
   behaviour needs the hardware on the other end wired. `dome` adds
@@ -3172,7 +3175,7 @@ curl -s http://artoo.local/api/serial
 #### Example response (from an `artoo_esp32` image)
 
 ```json
-{"debug":{"label":"S0","name":"ESP debug","active":true,"note":"USB debug serial"},"hoverboard":{"label":"S1","name":"Hoverboard","active":true,"hardwareRequired":true,"note":"Firmware path active; full behaviour needs the hoverboard chain wired"},"sound":{"label":"S2","name":"Sound","active":false,"hardwareRequired":true,"note":"Needs a supported sound module wired and switched on"},"dome":{"label":"S3","name":"protoR2link","active":true,"heartbeatRx":49,"heartbeatTx":52,"hardwareRequired":true,"note":"Body-dome serial transport"}}
+{"debug":{"label":"S0","name":"ESP debug","active":true,"note":"USB debug serial"},"hoverboard":{"label":"S1","name":"Hoverboard, hacked firmware","active":true,"hardwareRequired":true,"note":"Firmware path active; full behaviour needs the Foot Drive wired"},"sound":{"label":"S2","name":"Sound","active":false,"hardwareRequired":true,"note":"Needs a supported sound module wired and switched on"},"dome":{"label":"S3","name":"protoR2link","active":true,"heartbeatRx":49,"heartbeatTx":52,"hardwareRequired":true,"note":"Body-dome serial transport"}}
 ```
 
 ### GET /api/logs
