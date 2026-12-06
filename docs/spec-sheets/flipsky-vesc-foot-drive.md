@@ -63,8 +63,10 @@ serial port, Section 8.3).
   driven over is a Setting read at boot, R/C PWM unless changed (#544).
 - **The second ESC over UART:** ESC 1 is the left foot on the drive UART and
   ESC 2 the right, behind it on CAN. ESC 2's CAN id is found at start with
-  `COMM_PING_CAN` unless a Setting names it; no id, or more than one, refuses
-  to drive and logs why (#544).
+  `COMM_PING_CAN` unless a Setting names it. A reply with no id is asked
+  again for about 10 s from the first ping, since ESC 2 may start after
+  ESC 1; no id after that, or more than one at any time, refuses to drive and
+  logs why (#544, #545).
 - **Mixing:** below the drive seam, in the Foot Mixer both drivers share (#534).
 - **ESC timeout:** protoR2 reads `timeout_msec` and `timeout_brake_current` and
   warns on the 1000 ms / 0 A defaults. It never writes the ESC's config (#536).

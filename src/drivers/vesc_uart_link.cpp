@@ -60,6 +60,10 @@ void sendPingCan(VescUartLink* link, const VescUartPort& port, uint32_t nowMs) {
     uint8_t frame[kVescShortFrameOverhead + kVescPingCanPayloadLen];
     const size_t len = vescFramePayload(frame, sizeof(frame), payload, payloadLen);
     startRequest(link, port, nowMs, VescUartRequest::PingCan, kVescEsc1, frame, len);
+    if (!link->searchStarted) {
+        link->searchStarted = true;
+        link->searchFromMs = nowMs;
+    }
 }
 
 // A read to one ESC: framed for ESC 1, forwarded over CAN for ESC 2.
@@ -84,7 +88,11 @@ void sendRead(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
 }
 
 // The ping reply. Only while discovering: the ping is never sent otherwise.
-void onPingCanReply(VescUartLink* link, const uint8_t* payload, size_t len) {
+// nowMs is when the reply arrived, which is what the search window is held
+// against: a reply with no id inside it frees the slot, so the next tick
+// pings again (kVescEsc2SearchWindowMs). searchStarted is always true here,
+// since a reply is decoded only while a ping is in flight.
+void onPingCanReply(VescUartLink* link, const uint8_t* payload, size_t len, uint32_t nowMs) {
     VescPingCanIds ids = {};
     if (link->state != VescUartLinkState::Discovering || !vescDecodePingCan(payload, len, &ids)) {
         return;
@@ -102,7 +110,14 @@ void onPingCanReply(VescUartLink* link, const uint8_t* payload, size_t len) {
         link->esc2CanIdFound = true;
         link->state = VescUartLinkState::Driving;
     } else if (ids.count == 0) {
-        link->state = VescUartLinkState::RefusedNoId;
+        // Wrap-safe, as every interval in this file is.
+        if ((uint32_t)(nowMs - link->searchFromMs) < kVescEsc2SearchWindowMs) {
+            if (link->pingEmptyReplies != UINT16_MAX) {
+                ++link->pingEmptyReplies;
+            }
+        } else {
+            link->state = VescUartLinkState::RefusedNoId;
+        }
     } else {
         link->state = VescUartLinkState::RefusedManyIds;
     }
@@ -165,14 +180,14 @@ void onValuesReply(VescUartLink* link, const uint8_t* payload, size_t len) {
 // only if its command id is that request's: replies are untagged, so a frame
 // of any other kind is line noise or a reply to a request that already timed
 // out, and is dropped. With nothing in flight every frame is dropped.
-void onFrame(VescUartLink* link, const uint8_t* payload, size_t len) {
+void onFrame(VescUartLink* link, const uint8_t* payload, size_t len, uint32_t nowMs) {
     if (len == 0) {
         return;
     }
     switch (link->inFlight) {
         case VescUartRequest::PingCan:
             if (payload[0] == kVescCommPingCan) {
-                onPingCanReply(link, payload, len);
+                onPingCanReply(link, payload, len, nowMs);
             }
             break;
         case VescUartRequest::Appconf:
@@ -286,7 +301,7 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
             break;
         }
         if (vescRxFeedByte(&link->rx, (uint8_t)b)) {
-            onFrame(link, link->rx.payload, link->rx.len);
+            onFrame(link, link->rx.payload, link->rx.len, nowMs);
         }
     }
 
