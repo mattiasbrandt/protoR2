@@ -123,7 +123,9 @@ inline constexpr size_t kVescForwardedDutyFrameLen =
 // what keeps a late reply from one ESC from being read as the other's. A
 // reply later than twice this is
 // the one case it does not cover, and its cost is one reading put on the
-// wrong foot until the next one replaces it.
+// wrong foot until the next one replaces it -- and, since #555, that reply
+// counts as the other ESC answering for kVescBothAnsweredWindowMs, so it can
+// keep both feet driving that long after the other ESC went quiet.
 inline constexpr uint32_t kVescReadReplyTimeoutMs = 200;
 
 // The least time between the starts of two reads. With one request in flight
@@ -202,8 +204,9 @@ enum class VescUartLinkState : uint8_t {
 };
 
 struct VescUartLink {
-    // About 640 B, the receiver (522 B) plus the link state and what the ESCs
-    // read back: keep the whole link static, never on a task's stack.
+    // 644 B (sizeof in the native build, #555), the receiver (522 B) plus the
+    // link state and what the ESCs read back: keep the whole link static,
+    // never on a task's stack.
     VescRxParser rx;
     VescUartLinkState state;
     // In Driving: either ESC has not answered a telemetry read within

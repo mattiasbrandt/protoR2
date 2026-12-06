@@ -109,6 +109,7 @@ void onPingCanReply(VescUartLink* link, const uint8_t* payload, size_t len, uint
         link->esc2CanId = ids.ids[0];
         link->esc2CanIdFound = true;
         link->state = VescUartLinkState::Driving;
+        link->waitingForBoth = true;  // set now, not at this tick's duty: a status read between says so
     } else if (ids.count == 0) {
         // Wrap-safe, as every interval in this file is.
         if ((uint32_t)(nowMs - link->searchFromMs) < kVescEsc2SearchWindowMs) {
