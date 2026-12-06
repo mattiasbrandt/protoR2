@@ -3,7 +3,8 @@
 //
 // The Foot Mixer (#541): one resolved (speed, steer) pair into one command per
 // foot, for a Foot Drive whose controller cannot mix them itself - a Flipsky Mini V6 MK5's
-// two ESCs, over R/C PWM or VESC UART. Pure logic, header-only: no hardware,
+// two ESCs, over R/C PWM or VESC UART - or that the droid drives in independent
+// mode, a Sabertooth (#564). Pure logic, header-only: no hardware,
 // no FreeRTOS, no heap, so a backend may call it on the Core 1 real-time path
 // every tick.
 //
@@ -40,8 +41,8 @@
 
 // The builder's three Foot Mixer Settings (src/config_settings.cpp, Drive
 // section, declared only where PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC is 1). The
-// Flipsky Mini V6 MK5 backend reads them from the config cache each tick
-// (configCacheReadFootMix(), #543); a hoverboard ignores them.
+// Flipsky Mini V6 MK5 and Sabertooth backends read them from the config cache
+// each tick (configCacheReadFootMix(), #543, #571); a hoverboard ignores them.
 struct FootMixSettings {
     bool reverseLeft;   // negate the left output
     bool reverseRight;  // negate the right output
