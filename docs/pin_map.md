@@ -369,7 +369,7 @@ The other connectors, with their silkscreen labels:
 | 7 | `I2C` block, pin `7/D` | I2C SDA | I2C | T2 | Board default SDA; P2 unimpeachable |
 | 8 | `I2C` block, pin `8/C` | I2C SCL | I2C | T3 | Board default SCL; P2 unimpeachable |
 
-Driven only when the Flipsky Mini V6 MK5 is the Foot Drive (not part of the inventory above):
+Driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot Drive (not part of the inventory above):
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|

@@ -13,7 +13,10 @@
 //     configured as an active-low emergency stop. It is pulled high
 //     internally"*, and *"all the S2 inputs can be tied together"*, so the
 //     one line can stop the feet's 2x25 and the dome's SyRen together
-//     (docs/spec-sheets/sabertooth-syren-packet-serial.md 7.2).
+//     (docs/spec-sheets/sabertooth-syren-packet-serial.md 7.2). One stop for
+//     both, as #566 decided (operator, 2026-12-07): with the SyRen's S2 on the
+//     line, every drive stop also stops the dome in hardware, so a drive
+//     failsafe -- a web drive timeout or a radio loss included -- stops it too.
 //   - Sabertooth 2x32: A1 and A2, enabled with DIP 6 OFF: *"This emergency
 //     stop is active low and internally pulled down. To enable the M1 output,
 //     connect the A1 terminal to 5V."* (spec sheet 4.5). A 2x32's S2 is its
@@ -35,7 +38,9 @@
 //     the task that raised it, through the FailsafeGate latch hook
 //     (failsafeSetLatchHook()), so an estop or a radio dropout reaches the
 //     feet while DriveTask is stalled -- the one failure in which the R/C
-//     pulses keep the last command (include/drive_backend.h). The hook only
+//     pulses keep the last command (include/drive_backend.h), and in which a
+//     bound Sabertooth holds its last command unless its serial timeout is
+//     armed (src/tasks/drive.cpp, the zero-frame send). The hook only
 //     drops the line; DriveTask raises it again once contact returns. A web
 //     drive timeout is raised by DriveTask itself and is not hooked.
 //   - It does NOT cover a crash or a reset. A panic, or a stall the task
