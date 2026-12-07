@@ -40,9 +40,7 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import generate_wiring_cards as wiring_cards  # noqa: E402  (the card schema and its element id)
+import wiring_card_schema as wiring_cards  # the card's element id and fields; standard library only
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -226,6 +224,9 @@ SYMBOL_BLOCK = re.compile(r"<symbol\b[^>]*>.*?</symbol\s*>", re.S | re.I)
 # prints on two of its serial lanes, and "a builder must see them as printed on
 # the Sabertooth" (coordinator, #575). Only that one field is marked: `to`,
 # `note`, `hazards`, `setup` and every other card string stay board copy.
+# The board's own card (firebeetle2) is a card too, and there `from` is the
+# board's side ("VIN"): a board card that wrote its own lane label in `from`
+# would pass the board-label check. None does today.
 CARD_TERMINAL_KEY = "from"
 if CARD_TERMINAL_KEY not in wiring_cards.WIRE_FIELDS or CARD_TERMINAL_KEY in (
     *wiring_cards.FIELDS, *wiring_cards.OPTIONAL_FIELDS, *wiring_cards.SETUP_FIELDS

@@ -75,18 +75,15 @@ CARDS_OUTPUT_PATH = ROOT / "data" / "asset-sets" / "default" / "_wiring_cards.ht
 EMPTY_OUTPUT_PATH = ROOT / "data" / "_wiring_cards.html"
 GENERATOR_NAME = rel(__file__)
 
-# The id the page finds the cards by, and the ids of the plate it draws them
-# on (data/wiring.js). Written here and nowhere in data/wiring.html: a page
-# built without the cards has no plate either.
-CARDS_ELEMENT_ID = "wiring-product-cards"
-
-FIELDS = ("supply", "draw", "logic", "wires", "hazards", "source")
-# A card may also carry a Set up list: what the builder sets on the product
-# itself before it is wired, such as its DIP switches (#581). A card without
-# one is generated exactly as before, with no `setup` key at all.
-OPTIONAL_FIELDS = ("setup",)
-WIRE_FIELDS = ("from", "to", "note")
-SETUP_FIELDS = ("item", "setting", "note")
+# The card's element id and fields are shared with tools/operator_copy.py,
+# which reads the cards back as operator copy (tools/wiring_card_schema.py).
+from wiring_card_schema import (  # noqa: E402  (beside this file, on sys.path when run or imported)
+    CARDS_ELEMENT_ID,
+    FIELDS,
+    OPTIONAL_FIELDS,
+    SETUP_FIELDS,
+    WIRE_FIELDS,
+)
 
 FENCE_RE = re.compile(r"^```.*?^```\s*$", re.M | re.S)
 HEADING_RE = re.compile(r"^#{1,6} +(.+?)\s*$", re.M)
