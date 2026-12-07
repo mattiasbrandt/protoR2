@@ -29,8 +29,8 @@
 //
 // THE DOME RIDES THIS WIRE (#565, #577). A SyRen at address 129 shares the
 // TX line, and DriveTask is its one writer too: each tick, after the feet,
-// send() appends the dome packet the Dome Rotation task left in the Dome
-// Packet Mailbox (include/dome_packet_mailbox.h), a stop once that is older
+// send() appends the dome packet the Dome Rotation task left in the dome
+// packet mailbox (include/dome_packet_mailbox.h), a stop once that is older
 // than 100 ms, and nothing while it has never been filled. The SyRen's one
 // 0xAA autobaud byte goes the same way. Every dome decision, estop and Sleep
 // included, is made above the dome's seam; this file only carries it.
