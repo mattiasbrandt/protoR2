@@ -329,12 +329,16 @@ constexpr uint8_t PIN_DOME_ESC = 48;    // ESC PWM, LDO caution (VDD_IO_5)
 constexpr uint8_t PIN_I2C_SCL = 8;   // I2C clock, board default
 constexpr uint8_t PIN_I2C_SDA = 7;   // I2C data, board default
 
-// Foot Kill Line (#533, #542): one shared wire to both Flipsky Mini V6 MK5
-// foot ESCs, LOW until the drive path is up, while the Latching Estop is
-// latched and while contact is lost (include/foot_kill_line.h). Driven only when that member is the
-// bound Foot Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-// touch it. GPIO52 was the board's one free GPIO and docs/pin_map.md's
-// battery-sense fallback reservation: the two now conflict. LDO caution
+// Foot Kill Line (#533, #542, #573): one shared wire to the Foot Drive's stop
+// inputs -- both Flipsky Mini V6 MK5 foot ESCs, or a Sabertooth's and a SyRen's
+// S2, or a Sabertooth 2x32's A1/A2 -- LOW until the drive path is up, while the
+// Latching Estop is latched and while contact is lost (include/foot_kill_line.h).
+// Driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the bound Foot
+// Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC or
+// PA_CAP_DRIVE_BACKEND_SABERTOOTH touch it. GPIO52 was the board's one free
+// GPIO and docs/pin_map.md's battery-sense fallback reservation: the two now
+// conflict, whichever of those members drives the line. No battery-sense code
+// exists; the reservation is this comment and the pin map. LDO caution
 // (VDD_IO_6), like GPIO 49-51.
 constexpr uint8_t PIN_FOOT_KILL = 52;  // ADC2_CHANNEL3, A7, LDO caution (VDD_IO_6)
 

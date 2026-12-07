@@ -11,6 +11,7 @@
 #include <cstring>
 #include <unity.h>
 
+#include "component_registry.h"  // componentPartById()
 #include "failsafe_gate.h"
 #include "foot_kill_line.h"
 #include "robot_state.h"  // robotState, robotStateMux (defined in native_test_stubs.cpp)
@@ -125,6 +126,23 @@ void test_a_receiver_failsafe_drops_the_line_with_drivetask_not_ticking() {
     TEST_ASSERT_TRUE(lineHigh(true));
 }
 
+// The member binding (#573): footKillLineBegin() claims the pin for the
+// member these rows resolve to, read from the registry table the bound member
+// points into. The native build has neither backend's gate, so the rows are
+// present but not selectable; the check reads the id alone.
+void test_the_line_serves_the_sabertooth_and_the_flipsky_only() {
+    const ComponentPartEntry* sabertooth = componentPartById("sabertooth_2x32");
+    const ComponentPartEntry* flipsky = componentPartById("flipsky_vesc");
+    const ComponentPartEntry* hoverboard = componentPartById("hoverboard");
+    TEST_ASSERT_NOT_NULL(sabertooth);
+    TEST_ASSERT_NOT_NULL(flipsky);
+    TEST_ASSERT_NOT_NULL(hoverboard);
+    TEST_ASSERT_TRUE(footKillLineServesMember(sabertooth->id));
+    TEST_ASSERT_TRUE(footKillLineServesMember(flipsky->id));
+    TEST_ASSERT_FALSE(footKillLineServesMember(hoverboard->id));
+    TEST_ASSERT_FALSE(footKillLineServesMember(nullptr));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_low_at_boot_until_the_drive_path_is_up);
@@ -138,5 +156,6 @@ int main() {
     RUN_TEST(test_a_watchdog_reset_latch_drops_the_line_with_drivetask_not_ticking);
     RUN_TEST(test_a_radio_loss_drops_the_line_with_drivetask_not_ticking);
     RUN_TEST(test_a_receiver_failsafe_drops_the_line_with_drivetask_not_ticking);
+    RUN_TEST(test_the_line_serves_the_sabertooth_and_the_flipsky_only);
     return UNITY_END();
 }

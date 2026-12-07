@@ -9,20 +9,31 @@
 
 #include "foot_kill_line.h"
 
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
 
 #include <Arduino.h>
 #include <driver/gpio.h>
 #include <esp32-hal-periman.h>
 #include <soc/gpio_struct.h>  // GPIO, the GPIO register block
-#include <string.h>
 
-#include "drive_backend.h"      // kFlipskyVescRegistryId
+#include "drive_backend.h"      // kFlipskyVescRegistryId, kSabertoothRegistryId
 #include "drive_foot_member.h"
 #include "failsafe_gate.h"      // failsafeSetLatchHook()
 #include "logging.h"
 
 static const char* TAG = "FootKill";
+
+// The member check spells the registry ids as literals so the native build can
+// prove it (include/foot_kill_line.h). Each id is held to it here, under its
+// own gate: a board with only one of the two backends declares only that id.
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+static_assert(footKillLineServesMember(kFlipskyVescRegistryId),
+              "the Foot Kill Line no longer names the Flipsky Mini V6 MK5's registry id");
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+static_assert(footKillLineServesMember(kSabertoothRegistryId),
+              "the Foot Kill Line no longer names the Sabertooth's registry id");
+#endif
 
 static constexpr gpio_num_t kKillGpio = static_cast<gpio_num_t>(PIN_FOOT_KILL);
 
@@ -52,17 +63,15 @@ static inline void writeLine(bool high) {
 }
 
 void footKillLineBegin() {
-    // The member, not the backend row: the Flipsky Mini V6 MK5 is one member
-    // whether its feet are fed R/C pulses or UART frames, and the line is the
-    // same wire in both modes (#533).
+    // The member, not the backend row (footKillLineServesMember()).
     const ComponentPartEntry* part = driveActiveFootDriveMember().part;
-    if (part == nullptr || strcmp(part->id, kFlipskyVescRegistryId) != 0) {
+    if (part == nullptr || !footKillLineServesMember(part->id)) {
         return;
     }
 
     // The order is the point. The output latch is set low BEFORE the driver is
     // enabled, so the pad goes from undriven straight to low and never shows a
-    // high edge the ESCs could read as "driving allowed".
+    // high edge a controller could read as "driving allowed".
     //
     // gpio_set_level() fails only for a pin that is not a valid output
     // (ESP_ERR_INVALID_ARG, with a log). Checked once here; the runtime writes
@@ -106,4 +115,4 @@ void footKillLineForceLow() {
     writeLine(false);
 }
 
-#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH

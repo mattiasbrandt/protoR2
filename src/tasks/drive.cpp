@@ -97,7 +97,7 @@ void driveTask(void* pvParameters) {
 
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Kill Line's "drive path up": false until this loop has sent its
     // first frame, so the line stays low through the first tick.
     bool killLineFrameSent = false;
@@ -139,7 +139,7 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or
         // WATCHDOG_RESET), written in the section that reads the estop. The latch
@@ -199,7 +199,7 @@ void driveTask(void* pvParameters) {
         // it is starved. Even a zero-speed frame goes out every cycle
         // (DriveArbiter has already zeroed speed/steer when failsafe is active).
         backend.send(driveSerial, speed, steer);
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
         killLineFrameSent = true;
 #endif
 

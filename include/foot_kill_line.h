@@ -1,11 +1,35 @@
 // =============================================================================
 // include/foot_kill_line.h
 //
-// Foot Kill Line  --  the optional kill-switch wire to the Flipsky Mini V6 MK5
-// foot ESCs (#533, #542). One shared line, PIN_FOOT_KILL (GPIO52 on
-// firebeetle2), runs to both ESCs; each ESC is set by the builder, in VESC
-// Tool, to stop itself when the line is low. What the line covers, and what
-// it does not:
+// Foot Kill Line  --  the optional kill-switch wire to the Foot Drive's stop
+// inputs (#533, #542, #573). One shared line, PIN_FOOT_KILL (GPIO52 on
+// firebeetle2), driven when the bound Foot Drive member is the Flipsky Mini V6
+// MK5 or the Sabertooth (footKillLineServesMember()). Low means stop at every
+// input it may run to:
+//
+//   - Flipsky Mini V6 MK5: both foot ESCs' ADC2, each set by the builder, in
+//     VESC Tool, to stop itself when the line is low.
+//   - Sabertooth 2x25 and SyRen: S2. In packet serial *"the S2 input is
+//     configured as an active-low emergency stop. It is pulled high
+//     internally"*, and *"all the S2 inputs can be tied together"*, so the
+//     one line can stop the feet's 2x25 and the dome's SyRen together
+//     (docs/spec-sheets/sabertooth-syren-packet-serial.md 7.2). One stop for
+//     both, as #566 decided (operator, 2026-12-07): with the SyRen's S2 on the
+//     line, every drive stop also stops the dome in hardware, so a drive
+//     failsafe -- a web drive timeout or a radio loss included -- stops it too.
+//   - Sabertooth 2x32: A1 and A2, enabled with DIP 6 OFF: *"This emergency
+//     stop is active low and internally pulled down. To enable the M1 output,
+//     connect the A1 terminal to 5V."* (spec sheet 4.5). A 2x32's S2 is its
+//     serial TX, an output: never run the line to it.
+//
+// Whether a 2x32 reads this line's 3.3 V as "run" is expected, unverified. Its
+// manual says to tie A1/A2 to 5 V, and also *"In digital input modes, logic
+// high can be between 2.7V and 5V. This allows for interface to boards using
+// 3.3 or 2.7 volt microcontrollers without the need for level translators."*
+// (spec sheet 4.5, "Digital logic high"). It does not say whether the A1/A2
+// stop counts as a digital input mode.
+//
+// What the line covers, and what it does not:
 //
 //   - While DriveTask runs, it is low until the drive path is up, and drops
 //     within one tick of a Latching Estop or of lost contact (any active
@@ -14,7 +38,9 @@
 //     the task that raised it, through the FailsafeGate latch hook
 //     (failsafeSetLatchHook()), so an estop or a radio dropout reaches the
 //     feet while DriveTask is stalled -- the one failure in which the R/C
-//     pulses keep the last command (include/drive_backend.h). The hook only
+//     pulses keep the last command (include/drive_backend.h), and in which a
+//     bound Sabertooth holds its last command unless its serial timeout is
+//     armed (src/tasks/drive.cpp, the zero-frame send). The hook only
 //     drops the line; DriveTask raises it again once contact returns. A web
 //     drive timeout is raised by DriveTask itself and is not hooked.
 //   - It does NOT cover a crash or a reset. A panic, or a stall the task
@@ -25,7 +51,13 @@
 //     pull-down from the kill wire to GND at the ESC end, so an undriven line
 //     reads as a kill. 10 kOhm is a starting value, NOT verified: confirm the
 //     ESC reads a kill with the wire connected and the controller held in
-//     reset (docs/pin_map.md, GPIO 52 row).
+//     reset (docs/pin_map.md, GPIO 52 row). A 2x32's A1/A2 are pulled down
+//     inside the controller, so an undriven line reads as a stop there
+//     (expected, unverified). A 2x25's or SyRen's S2 is pulled HIGH inside,
+//     so an undriven line reads as "run" unless the external pull-down
+//     outweighs that pull-up; the manuals give neither its rail nor its
+//     strength, so which wins is expected, unverified: check it the same way,
+//     with the controller held in reset.
 //
 // The rule, one pure function so the native build (artoo-esp32 capabilities,
 // no pin code) can prove it:
@@ -41,18 +73,20 @@
 //   - HIGH only while all three allow driving.
 //
 // Optional by wiring, with no setting: the line is driven whenever the Flipsky
-// Mini V6 MK5 is the bound Foot Drive member, and a builder who leaves the wire
-// off loses nothing. A build without PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC links
+// Mini V6 MK5 or the Sabertooth is the bound Foot Drive member, and a builder
+// who leaves the wire off loses nothing. A build with neither
+// PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC nor PA_CAP_DRIVE_BACKEND_SABERTOOTH links
 // none of the pin code.
 // =============================================================================
 #pragma once
 
-#include "config.h"  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC, PIN_FOOT_KILL
+#include "component_registry.h"  // component_registry_detail::idEquals()
+#include "config.h"              // PA_CAP_DRIVE_BACKEND_*, PIN_FOOT_KILL
 
 // -----------------------------------------------------------------------------
 // footKillLineHigh()
 // The level the line must carry: true is HIGH (driving allowed), false is LOW
-// (the ESCs stop themselves). `drivePathUp` is true only once DriveTask has
+// (the controllers stop themselves). `drivePathUp` is true only once DriveTask has
 // sent its first frame; `estopLatched` is robotState.estop; `failsafeActive`
 // is the tick's DriveOutput.failsafeActive (any failsafe layer or a web drive
 // timeout), ORed with the radio-loss mirrors DriveTask reads under the hook's
@@ -65,11 +99,36 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
     return drivePathUp && !estopLatched && !failsafeActive;
 }
 
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+// -----------------------------------------------------------------------------
+// footKillLineServesMember()
+// Whether the line is driven for the Foot Drive member with this Component
+// Registry id: the Flipsky Mini V6 MK5, or the Sabertooth (one row for the
+// 2x32 and the 2x25 V2, include/drive_backend.h). nullptr, before binding, is
+// no. Decided by the member, not the backend row: the Flipsky Mini V6 MK5 is
+// one member whether its feet are fed R/C pulses or UART frames, and the line
+// is the same wire in both modes (#533).
+//
+// Unconditional, and spelled with the registry's literals rather than the
+// gated kFlipskyVescRegistryId / kSabertoothRegistryId, so the native build
+// (artoo-esp32 capabilities, both gates 0) can prove the binding. Each gated
+// id is static_asserted against this in src/drivers/foot_kill_line.cpp, under
+// its own gate, so a renamed id is a build error rather than a line that
+// silently stops being driven.
+// thread-safe: yes (pure function)
+// -----------------------------------------------------------------------------
+constexpr bool footKillLineServesMember(const char* partId) {
+    return partId != nullptr &&
+           (component_registry_detail::idEquals(partId, "flipsky_vesc") ||
+            component_registry_detail::idEquals(partId, "sabertooth_2x32"));
+}
+static_assert(componentPartExists("flipsky_vesc") && componentPartExists("sabertooth_2x32"),
+              "the Foot Kill Line cites a product id no Component Registry row declares");
+
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
 // -----------------------------------------------------------------------------
 // footKillLineBegin()
-// Claims PIN_FOOT_KILL and drives it LOW when the bound Foot Drive member is
-// the Flipsky Mini V6 MK5, and registers footKillLineForceLow() as the
+// Claims PIN_FOOT_KILL and drives it LOW when footKillLineServesMember() names
+// the bound Foot Drive member, and registers footKillLineForceLow() as the
 // FailsafeGate latch hook; leaves the pin alone for any other member. Call
 // once from setup(), after driveBindFootDriveMember() and before any task is
 // created: the owned flag it writes is then read lock-free.
@@ -95,4 +154,4 @@ void footKillLineDrive(bool drivePathUp, bool estopLatched, bool failsafeActive)
 // log.
 // -----------------------------------------------------------------------------
 void footKillLineForceLow();
-#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
