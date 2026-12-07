@@ -373,7 +373,7 @@ Driven only when the Flipsky Mini V6 MK5 is the Foot Drive (not part of the inve
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to both ESCs, which the builder sets to stop when it is low (#533). Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the ESC reads a kill with the wire connected and the controller held in reset). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
+| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to the Foot Drive's stop inputs, low means stop at each (#533, #573): both Flipsky Mini V6 MK5 ESCs, which the builder sets to stop when it is low; the S2 of a Sabertooth 2x25 and a SyRen (active low, pulled high inside); or a Sabertooth 2x32's A1 and A2 with DIP 6 OFF (active low, pulled down inside; never its S2, which is its serial TX). Whether a 2x32 reads 3.3 V as run is expected, unverified. Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the controller reads a kill with the wire connected and the controller held in reset; on a Sabertooth 2x25 or SyRen the pull-down has to outweigh S2's internal pull-up, expected, unverified). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
 
 ---
 
@@ -389,7 +389,7 @@ The FireBeetle 2's DFR1237 shield exposes exactly **24 GPIO pins** from the ESP3
 | **GPIO 37** | Console/download UART TX | Reserved | Always keep as UART0 TX for flashing and serial debug |
 | **GPIO 38** | Console/download UART RX | Reserved | Always keep as UART0 RX for flashing and serial debug |
 | **GPIO 35** | Avoid (boot-mode strapping) | Reserved | Held low at reset forces joint download boot mode |
-| **GPIO 52** | **Foot Drive kill line** | **1 pin only** | ADC2_CHANNEL3, Arduino A7, P2 with LDO caution; driven only when the Flipsky Mini V6 MK5 is the Foot Drive, otherwise unclaimed; it was the sole free GPIO on this board |
+| **GPIO 52** | **Foot Drive kill line** | **1 pin only** | ADC2_CHANNEL3, Arduino A7, P2 with LDO caution; driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot Drive, otherwise unclaimed; it was the sole free GPIO on this board |
 
 **Production implications:**
 - GPIO 48–52 remain **unmeasured under load** — see [Known Issue: GPIO 48-52 LDO Rails](#known-issue-gpio-48-52-ldo-rails-unmeasured). Four production outputs sit in this LDO-caution range; design decisions and operation validation must treat them as a group.
@@ -421,7 +421,7 @@ has neither (operator decision, 2026-08-31).
 | 49 | `VDD_IO_6` | `PIN_ARM1_SERVO` |
 | 50 | `VDD_IO_6` | `PIN_ARM2_SERVO` |
 | 51 | `VDD_IO_6` | `PIN_ARM5_SERVO` (GPIO 51; can carry the LED strip) |
-| 52 | `VDD_IO_6` | `PIN_FOOT_KILL` — Foot Drive kill line, a level rather than a pulse: a sag below the ESCs' threshold reads as a kill, so it fails toward stopping |
+| 52 | `VDD_IO_6` | `PIN_FOOT_KILL` — Foot Drive kill line, a level rather than a pulse: a sag below the controllers' threshold reads as a kill, so it fails toward stopping |
 
 **How it would present.** A servo or ESC decodes *pulse width*. A sagging logic level or a slow
 edge shifts where the receiver perceives the edge, so the decoded width drifts. It shows up as
@@ -434,8 +434,8 @@ never visible to any software check in this project. Do not look for it in logs.
    artoo-esp32 is clean, `VDD_IO_5`/`VDD_IO_6` LDO behaviour is the first hypothesis — not the
    servo, not the PWM code, not the mechanics.
 2. Fallback: drop peripheral demand to fit. GPIO 52 was held unassigned to leave that room; it
-   now carries the Foot Drive kill line when the Flipsky Mini V6 MK5 is the Foot Drive, so on that
-   build the room is gone.
+   now carries the Foot Drive kill line when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot
+   Drive, so on that build the room is gone.
 3. A dirty result means instrumented measurement has become necessary and must be sourced. It does
    **not** mean the pins are fine.
 
