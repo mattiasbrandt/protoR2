@@ -18,6 +18,7 @@
 #include "config.h"
 #include "config_settings.h"  // every Setting's declaration - the scalar half loops over them
 #include "dome_math.h"  // domePulsesInOrder() - the one order rule for the ESC pulse set
+#include "dome_rotation_backend.h"  // kSyren10RegistryId; kSabertoothRegistryId via drive_backend.h
 #include "drive_speed_preset.h"
 #include "ledc_pwm.h"  // SERVO_PULSE_MIN_US/MAX_US - what any servo takes
 #include "pca9685.h"   // pca9685AddressReserved() - the addresses no one expander may take
@@ -905,6 +906,31 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
                  ApplyRefusalReason::Conflict, domePauseSent);
         return;
     }
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The SyRen 10 on packet serial rides the Sabertooth's wire: DriveTask's
+    // Sabertooth backend is the one thing that carries its packet (#565,
+    // #577). Storing it beside any other Foot Drive is refused (#572), judged
+    // with the Foot Drive it will be stored beside - the one this request
+    // sent, else the stored one - as the dome pulses are. Only when the
+    // request sent the Dome Rotation product; a droid that reaches the pair
+    // anyway (a Foot Drive changed afterwards) boots the ISDT ESC70's R/C
+    // pulse instead (domeRotationBindMember()). The sentence points the
+    // builder at that same way out: a SyRen in R/C mode on the dome pin.
+    if (configParamHas(params, "domeRotationMember")) {
+        const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+        const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
+        const SystemConfig& system = working->system;
+        if (syren != nullptr && system.dome_rotation_member == syren->value &&
+            (sabertooth == nullptr || system.foot_drive_member != sabertooth->value)) {
+            setError(result,
+                     "The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a "
+                     "Sabertooth. Without one, wire it to the dome pin in R/C mode.",
+                     ApplyRefusalReason::Conflict, "domeRotationMember");
+            return;
+        }
+    }
+#endif
 
     // The PCA9685's address (#444): one a board may be strapped to, never
     // 0x70-0x73. Every PCA9685 on the bus answers 0x70 (LED All Call), so a
