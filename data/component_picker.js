@@ -79,18 +79,19 @@
       param: "bodyServoMember",
       saved: (config) => config?.components?.bodyServo?.member,
     },
-    // The hoverboard or the Flipsky Mini V6 MK5 (#543), bound once at start.
-    // Only where the lineup's family names a member key: on artoo-esp32 the
-    // hoverboard is the only Foot Drive, there is nothing to choose, and the
-    // toggle alone answers (onlyWhereKeyed).
+    // The hoverboard, the Flipsky Mini V6 MK5 (#543) or the Sabertooth 2x32
+    // (#571), bound once at start. Only where the lineup's family names a
+    // member key: an image that builds the hoverboard alone has nothing to
+    // choose, and the toggle alone answers (onlyWhereKeyed).
     foot_drive: {
       param: "footDriveMember",
       saved: (config) => config?.components?.footDrive?.member,
       onlyWhereKeyed: true,
     },
     // The ISDT ESC70 or the SyRen 10 on packet serial (#572), bound once at
-    // start. Only where the lineup's family names a member key: on artoo-esp32
-    // the ESC70 is the only Dome Rotation product and the toggle alone answers.
+    // start. Only where the lineup's family names a member key: an image that
+    // builds the ESC70 alone has nothing to choose, and the toggle alone
+    // answers. Both boards build the SyRen 10 since #574.
     dome_rotation: {
       param: "domeRotationMember",
       saved: (config) => config?.components?.domeRotation?.member,

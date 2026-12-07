@@ -216,7 +216,8 @@ const ARTOO_BOARD_CAPABILITIES = {
   PA_CAP_HOSTED_WIFI: false,
   PA_CAP_DRIVE_BACKEND_HOVERBOARD: true,
   PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: false,
-  PA_CAP_DRIVE_BACKEND_SABERTOOTH: false,
+  PA_CAP_DRIVE_BACKEND_SABERTOOTH: true,
+  PA_CAP_FOOT_KILL_LINE: false,
   PA_CAP_DEDICATED_AUDIO_UART: false,
 };
 
@@ -367,7 +368,7 @@ const initialConfig = (droid) => {
     rc: { inputMode: 'standard_pwm', activeInputMode: 'standard_pwm', sbusTimeoutMs: 300, sbus: { recvCh2: false }, member: 'rc_radio' },
     activeToggles: ['drive', 'rcCh1', 'rcCh2'],
     components: {
-      domeRotation: { enabled: false, label: 'DOME' },
+      domeRotation: { enabled: false, label: 'DOME', member: 'isdt_esc70', activeMember: 'isdt_esc70' },
       rcCh1: { enabled: true, label: 'CH1' },
       rcCh2: { enabled: true, label: 'CH2' },
       rcCh3: { enabled: false, label: 'CH3' },
@@ -375,6 +376,10 @@ const initialConfig = (droid) => {
       rcCh5: { enabled: false, label: 'CH5' },
       rcCh6: { enabled: false, label: 'CH6' },
       drive: { enabled: true, label: 'S1' },
+      // The Foot Drive's and Dome Rotation's members: an artoo_esp32 builds
+      // the Sabertooth and the SyRen 10 (#574), so it reports both, and the
+      // Sabertooth's baud, as docs/api.md "GET /api/config" has them there.
+      footDrive: { member: 'hoverboard', activeMember: 'hoverboard', baud: '9600' },
       audio: { enabled: false, label: 'S2', member: 'dy_sv5w', activeMember: 'dy_sv5w' },
       protoR2link: { enabled: false, label: 'S3' },
     },
