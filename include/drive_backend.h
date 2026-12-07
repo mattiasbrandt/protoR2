@@ -343,7 +343,7 @@ static_assert(componentPartExists(kSabertoothRegistryId),
 // in one tick.
 //
 // The SyRen dome shares the wire (#565): the same send() carries the dome's
-// packet from the Dome Packet Mailbox (include/dome_packet_mailbox.h).
+// packet from the dome packet mailbox (include/dome_packet_mailbox.h).
 //
 // Bus time: the worst tick is two foot frames, one dome frame and the re-arm,
 // 16 bytes at 8N1, 160 bit-times, 16.7 ms at 9600 baud, inside the 20 ms tick

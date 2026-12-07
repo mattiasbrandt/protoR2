@@ -103,7 +103,7 @@ static_assert((uint32_t)kSabertoothWorstTickLen * 10u * 1000u <=
                   (uint32_t)DRIVE_FRAME_PERIOD_MS * kSabertoothDriveProfile.baud,
               "the worst tick's packets take longer on the wire than one drive tick at this baud");
 
-// The droid's one Dome Packet Mailbox (include/dome_packet_mailbox.h). Here
+// The droid's one dome packet mailbox (include/dome_packet_mailbox.h). Here
 // because send() below is its one reader; the SyRen backend (#572) writes it.
 DomePacketMailbox g_domePacketMailbox;
 
@@ -128,7 +128,7 @@ static_assert(kSabertoothWorstTickLen <= SOC_UART_FIFO_LEN,
               "the worst tick does not fit the UART's hardware FIFO: the drive task would"
               " wait on the wire");
 
-// Reader state for the Dome Packet Mailbox, and the ticks since command 14
+// Reader state for the dome packet mailbox, and the ticks since command 14
 // last went. DriveTask's alone: begin() and send() are only called from it.
 static DomePacketReader s_domeReader = {};
 static uint32_t s_ticksSinceArm = 0;
@@ -161,7 +161,7 @@ static void sabertoothBegin(HardwareSerial& uart) {
 //
 // After the feet, in one write: command 14 to the Sabertooth on every
 // kSabertoothRearmTicks-th tick, then the dome's packet to the SyRen, or its
-// wake byte, from the Dome Packet Mailbox. The dome goes every tick once it
+// wake byte, from the dome packet mailbox. The dome goes every tick once it
 // has been published, a held power included, because a controller fed only on
 // change starves its watchdog (#577). The extras are appended after the feet
 // and an encoder refusal drops only that extra, so nothing on the dome's side

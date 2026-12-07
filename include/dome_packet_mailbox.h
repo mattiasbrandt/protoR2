@@ -1,7 +1,7 @@
 // =============================================================================
 // include/dome_packet_mailbox.h
 //
-// The Dome Packet Mailbox (#577, decided in #565): how the dome's power reaches
+// The dome packet mailbox (#577, decided in #565): how the dome's power reaches
 // the drive wire when a Sabertooth is the Foot Drive and a SyRen turns the dome
 // on the same one-way UART.
 //

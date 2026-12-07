@@ -1,7 +1,7 @@
 // =============================================================================
 // test/test_native/test_dome_packet_mailbox/test_dome_packet_mailbox.cpp
 //
-// Native tests for the Dome Packet Mailbox (#577): latest wins, staleness at
+// Native tests for the dome packet mailbox (#577): latest wins, staleness at
 // 100 ms, no torn read, and the one-shot wake request the SyRen backend (#572)
 // will call.
 // =============================================================================
