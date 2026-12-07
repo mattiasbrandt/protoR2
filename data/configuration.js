@@ -719,7 +719,11 @@ const BOARD_LABELS = {
         && footDrive.protocol !== runningFootProtocol);
       return toggleWaiting("drive") || memberWaiting || protocolWaiting;
     },
-    domerot: () => toggleWaiting("domeRotation"),
+    domerot: () => {
+      const dome = lastSaved?.components?.domeRotation;
+      const memberWaiting = Boolean(dome?.member && dome?.activeMember && dome.member !== dome.activeMember);
+      return toggleWaiting("domeRotation") || memberWaiting;
+    },
     domectl: () => toggleWaiting("protoR2link"),
     sound: () => {
       const audio = lastSaved?.components?.audio;
@@ -742,7 +746,7 @@ const BOARD_LABELS = {
     // The Droid Build is a Record: its fields' entries say when they bite.
     build: ["domeDesign", "domeVariant", "bodyDesign", "bodyVariant", "fittedParts"],
     drive: ["enableDrive", "footDriveMember", "footDriveProtocol"],
-    domerot: ["enableDomeRotation"],
+    domerot: ["enableDomeRotation", "domeRotationMember"],
     domectl: ["enableProtoR2link"],
     sound: ["enableAudio", "soundMember"],
     _servos: ["bodyServoMember"],
