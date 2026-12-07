@@ -1191,7 +1191,7 @@ products:
         - { item: "DIP 4", setting: "down", note: "packet serial: address 129, the dome" }
         - { item: "DIP 5, 6", setting: "up", note: "packet serial" }
       wires:
-        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: both controllers on one TX" }
+        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX" }
         - { from: "S1 and 0V", to: "a 10k resistor across them", note: "keeps the wire quiet while the board starts" }
         - { from: "0V", to: "the board's ground" }
         - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only. Never to a Sabertooth 2x32's serial output" }

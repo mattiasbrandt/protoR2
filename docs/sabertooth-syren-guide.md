@@ -3,7 +3,7 @@
 How to set up and wire a **Sabertooth 2x32** (or a 2x25 V2) on the feet and a
 **SyRen 10** on the dome for protoR2. Both are Supported, not Tested: built from
 Dimension Engineering's manuals, not yet run on a droid. Every line here about
-what a controller itself does is *expected, unverified*.
+what a Sabertooth or a SyRen itself does is *expected, unverified*.
 
 The facts and their sources are in the
 [Sabertooth and SyRen spec sheet](spec-sheets/sabertooth-syren-packet-serial.md).
@@ -49,7 +49,7 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 
 ## Power and start-up
 
-- Power the SyRen together with the controller. A SyRen powered up on its own
+- Power the SyRen together with the Body Controller. A SyRen powered up on its own
   stays deaf until the droid restarts, because it learns the wire's speed once,
   at start.
 - A TX line that toggles at power-up can set an older controller (the SyRen
@@ -67,7 +67,7 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 - The SyRen 10 documents no serial timeout, and the droid arms none. The dome
   relies on the droid sending it a stop.
 - On the Artoo PCB, if the drive task freezes, a packet-serial SyRen keeps the
-  dome turning at its last speed until the watchdog restarts the controller, a
+  dome turning at its last speed until the watchdog restarts the Body Controller, a
   few seconds. The feet stop on the Sabertooth's own timeout.
 - For a hard dome stop on the Artoo PCB, wire the SyRen in R/C mode to the DOME
   pin instead (below).
@@ -82,8 +82,8 @@ FireBeetle 2 only: the Artoo PCB has no stop line.
 - One stop for both: with the SyRen's S2 on the line, any drive stop also stops
   the dome. That covers boot until driving is allowed, the Latching Estop, and
   any drive failsafe, a web drive timeout or a lost radio included.
-- Fit a pull-down from the kill wire to 0V at the controller end, so a board in
-  reset reads as stop ([pin map](pin_map.md)).
+- Fit a pull-down from the kill wire to 0V at the far end, so a Body Controller
+  in reset reads as stop ([pin map](pin_map.md)).
 - The manuals give neither the rail nor the strength of S2's pull-up. If it
   pulls up to 5 V, a 3.3 V pin holding S2 high is expected, unverified.
 - A 2x32 wants A1 and A2 tied to 5 V to run. Whether it reads the board's
