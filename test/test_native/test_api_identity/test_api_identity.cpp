@@ -16,6 +16,10 @@
 #include "component_registry.h"
 #include "config.h"
 #include "config_cache.h"
+#include "drive_backend.h"      // kSabertoothRegistryId
+#include "drive_foot_member.h"  // driveBindFootDriveMember() - what the boot reports as active
+#include "dome_rotation_backend.h"  // kSyren10RegistryId
+#include "dome_rotation_member.h"   // domeRotationBindMember() - the Dome Rotation boot binding
 #include "seq_store_util.h"  // seqStoreCapacityCheck() - what refuses a file over the cap
 #include "web_request_test_backend.h"
 #include "config_write_window_check.h"  // the holder check this suite arms (#418)
@@ -33,7 +37,8 @@ constexpr const char* kCapabilities =
     "\"PA_CAP_NATIVE_WIFI\":true,\"PA_CAP_HOSTED_WIFI\":false,"
     "\"PA_CAP_DRIVE_BACKEND_HOVERBOARD\":true,"
     "\"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC\":false,"
-    "\"PA_CAP_DRIVE_BACKEND_SABERTOOTH\":false,"
+    "\"PA_CAP_DRIVE_BACKEND_SABERTOOTH\":true,"
+    "\"PA_CAP_FOOT_KILL_LINE\":false,"
     "\"PA_CAP_DEDICATED_AUDIO_UART\":false}";
 
 constexpr const char* kBuildFlags =
@@ -188,7 +193,8 @@ void test_identity_manifest_fits_fixed_budget_and_overflow_fails() {
 // so the bound went to 576 B, leaving 53, and the per-file byte cap (#439)
 // cost 35 more, leaving 18. The Flipsky Mini V6 MK5 drive gate (#543) cost 42, so the
 // bound went to 640 B, leaving 40, and the Sabertooth drive gate (#571) cost
-// all 40, leaving none on firebeetle2 (one on the artoo-esp32). Assert the
+// all 40, leaving none on firebeetle2 (one on the artoo-esp32). The Foot Kill
+// Line gate (#574) cost 30, so the bound went to 704 B, leaving 34. Assert the
 // worst case directly: the next manifest row must not be able to overflow at
 // 32 characters while a short name still fits.
 void test_identity_manifest_fits_with_longest_droid_name() {
@@ -200,11 +206,11 @@ void test_identity_manifest_fits_with_longest_droid_name() {
     TEST_ASSERT_TRUE(formatIdentityJson(body, sizeof(body), longName, false));
     TEST_ASSERT_LESS_OR_EQUAL_UINT(sizeof(body) - 1, strlen(body));
     // Measured exactly, so the headroom src/web/api_identity.cpp hands the next
-    // manifest row is the real one. This build reports three manifest values
-    // true (NATIVE_WIFI, DRIVE_BACKEND_HOVERBOARD, ADMISSION_TRACE), each a byte
-    // shorter than false, so it is 3 B under that comment's all-false worst
-    // case of 638 B for the artoo-esp32.
-    TEST_ASSERT_EQUAL_UINT(635, strlen(body));
+    // manifest row is the real one. This build reports four manifest values
+    // true (NATIVE_WIFI, DRIVE_BACKEND_HOVERBOARD, DRIVE_BACKEND_SABERTOOTH,
+    // ADMISSION_TRACE), each a byte shorter than false, so it is 4 B under that
+    // comment's all-false worst case of 668 B for the artoo-esp32.
+    TEST_ASSERT_EQUAL_UINT(664, strlen(body));
     TEST_ASSERT_NOT_NULL(strstr(body, "\"PA_CAP_DEDICATED_AUDIO_UART\":false"));
     // The last Board Lane row is the first thing an overflow would eat, and a
     // truncated payload must not reach the browser as a shorter valid one.
@@ -346,8 +352,32 @@ void test_components_payload_reports_the_member_setting_and_active_member() {
     // A family with one member offers no choice and says so, rather than
     // reporting a member setting nobody can act on.
     TEST_ASSERT_NOT_NULL(strstr(backend.sentBody,
-                                "\"id\":\"foot_drive\",\"name\":\"Foot Drive\",\"selectable\":1,"
-                                "\"member_key\":null,\"active_member\":null}"));
+                                "\"id\":\"body_controller\",\"name\":\"Body Controller\","
+                                "\"selectable\":1,\"member_key\":null,\"active_member\":null}"));
+}
+
+// artoo-esp32's Foot Drive (#574): the hoverboard or the Sabertooth, so the
+// family offers its member setting and reports the one bound at boot; and the
+// Dome Rotation product beside it, the SyRen 10 on the Sabertooth's wire,
+// which GET /api/config already reported and this route did not (#572).
+void test_components_payload_reports_the_foot_drive_bound_at_boot() {
+    const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
+    const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+    TEST_ASSERT_NOT_NULL(sabertooth);
+    TEST_ASSERT_NOT_NULL(syren);
+    driveBindFootDriveMember(sabertooth->value, (uint8_t)FootDriveProtocol::RcPwm);
+    domeRotationBindMember(syren->value);
+
+    WebRequestTestBackend backend;
+    WebRequest req(&backend);
+    handleComponentsGet(req);
+
+    TEST_ASSERT_NOT_NULL(strstr(backend.sentBody,
+                                "\"id\":\"foot_drive\",\"name\":\"Foot Drive\",\"selectable\":2,"
+                                "\"member_key\":\"ftd_member\",\"active_member\":\"sabertooth_2x32\"}"));
+    TEST_ASSERT_NOT_NULL(strstr(backend.sentBody,
+                                "\"id\":\"dome_rotation\",\"name\":\"Dome Rotation\",\"selectable\":2,"
+                                "\"member_key\":\"drot_member\",\"active_member\":\"syren10\"}"));
 }
 
 int main() {
@@ -365,5 +395,6 @@ int main() {
     RUN_TEST(test_components_payload_carries_every_row_with_its_name);
     RUN_TEST(test_components_payload_separates_status_from_what_the_image_carries);
     RUN_TEST(test_components_payload_reports_the_member_setting_and_active_member);
+    RUN_TEST(test_components_payload_reports_the_foot_drive_bound_at_boot);
     return UNITY_END();
 }

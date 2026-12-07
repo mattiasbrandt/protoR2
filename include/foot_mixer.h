@@ -40,7 +40,8 @@
 #include "config.h"  // SPEED_LIMIT_MAX - the DriveTask speed cap, never exceeded
 
 // The builder's three Foot Mixer Settings (src/config_settings.cpp, Drive
-// section, declared only where PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC is 1). The
+// section, declared only where PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC or
+// PA_CAP_DRIVE_BACKEND_SABERTOOTH is 1). The
 // Flipsky Mini V6 MK5 and Sabertooth backends read them from the config cache
 // each tick (configCacheReadFootMix(), #543, #571); a hoverboard ignores them.
 struct FootMixSettings {

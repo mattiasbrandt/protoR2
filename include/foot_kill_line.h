@@ -74,14 +74,15 @@
 //
 // Optional by wiring, with no setting: the line is driven whenever the Flipsky
 // Mini V6 MK5 or the Sabertooth is the bound Foot Drive member, and a builder
-// who leaves the wire off loses nothing. A build with neither
-// PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC nor PA_CAP_DRIVE_BACKEND_SABERTOOTH links
-// none of the pin code.
+// who leaves the wire off loses nothing. The pin code is built where the
+// board's pin map has the line (PA_CAP_FOOT_KILL_LINE, include/config.h), not
+// wherever one of those backends is: artoo-esp32 carries the Sabertooth and
+// links none of it, having no stop line (#567).
 // =============================================================================
 #pragma once
 
 #include "component_registry.h"  // component_registry_detail::idEquals()
-#include "config.h"              // PA_CAP_DRIVE_BACKEND_*, PIN_FOOT_KILL
+#include "config.h"              // PA_CAP_FOOT_KILL_LINE, PIN_FOOT_KILL
 
 // -----------------------------------------------------------------------------
 // footKillLineHigh()
@@ -110,7 +111,8 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 //
 // Unconditional, and spelled with the registry's literals rather than the
 // gated kFlipskyVescRegistryId / kSabertoothRegistryId, so the native build
-// (artoo-esp32 capabilities, both gates 0) can prove the binding. Each gated
+// (artoo-esp32 capabilities: no Flipsky Mini V6 MK5 gate, no kill line) can
+// prove the binding. Each gated
 // id is static_asserted against this in src/drivers/foot_kill_line.cpp, under
 // its own gate, so a renamed id is a build error rather than a line that
 // silently stops being driven.
@@ -124,7 +126,7 @@ constexpr bool footKillLineServesMember(const char* partId) {
 static_assert(componentPartExists("flipsky_vesc") && componentPartExists("sabertooth_2x32"),
               "the Foot Kill Line cites a product id no Component Registry row declares");
 
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#if PA_CAP_FOOT_KILL_LINE
 // -----------------------------------------------------------------------------
 // footKillLineBegin()
 // Claims PIN_FOOT_KILL and drives it LOW when footKillLineServesMember() names
@@ -154,4 +156,4 @@ void footKillLineDrive(bool drivePathUp, bool estopLatched, bool failsafeActive)
 // log.
 // -----------------------------------------------------------------------------
 void footKillLineForceLow();
-#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#endif  // PA_CAP_FOOT_KILL_LINE

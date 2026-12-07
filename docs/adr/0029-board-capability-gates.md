@@ -180,6 +180,12 @@ Recorded from the operator's decision on #567 (map #558, epic
 - **No hardware stop line on artoo-esp32.** Its only free pins (GPIO27, GPIO4)
   are free in SBUS modes only (#560). The 50 Hz zero frames and the controller's
   serial timeout carry the stop (#563).
+- **Accepted 2026-12-07 (operator, #574): the dome holds through a frozen
+  DriveTask.** On artoo-esp32 with a packet-serial SyRen on the Sabertooth's
+  wire, a frozen DriveTask leaves the dome at its last command until the
+  watchdog restarts the controller: there is no stop line (#567), and the SyRen
+  arms no timeout. The feet stop on the Sabertooth's armed timeout. A hard dome
+  stop is the SyRen in R/C mode on the DOME pin.
 - **Flash is the open risk.** If the measured artoo-esp32 image with the
   Sabertooth driver does not fit its flash budget, the build stops and returns to
   the operator; the budget is not raised to make room.

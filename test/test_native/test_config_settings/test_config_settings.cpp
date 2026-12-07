@@ -65,6 +65,7 @@ const KeyPin kStoredKeys[] = {
     {"enableAudio", "en_audio", SettingStorage::Bool},        {"soundMember", "snd_member", SettingStorage::U8},
     {"enableProtoR2link", "en_r2link", SettingStorage::Bool}, {"enableArm1", "en_arm1", SettingStorage::Bool},
     {"bodyServoMember", "srv_member", SettingStorage::U8},     {"pcaAddress", "pca_addr", SettingStorage::U8},
+    {"footDriveMember", "ftd_member", SettingStorage::U8},    {"domeRotationMember", "drot_member", SettingStorage::U8},
     {"enableArm2", "en_arm2", SettingStorage::Bool},          {"enableAux1", "en_aux1", SettingStorage::Bool},
     {"enableAux2", "en_aux2", SettingStorage::Bool},          {"enableAux3", "en_aux3", SettingStorage::Bool},
     {"domeRotationNeutralUs", "drot_neu", SettingStorage::U16},   {"domeRotationMinPulseUs", "drot_minp", SettingStorage::U16},
@@ -355,16 +356,13 @@ void test_the_catalog_binding_parts_refuse_with_what_they_take() {
 
 // The Sabertooth's baud (#578): 9600 by default, each word the rate it names,
 // and 2400 refused with the list. The Setting is declared only where the
-// Sabertooth is built, which the native (artoo-esp32) build is not, so its
-// words are checked here through the same check, on a declaration of the
-// same shape.
+// Sabertooth is built, which the native (artoo-esp32) build is since #574, so
+// its own declaration is checked.
 void test_the_sabertooth_baud_words_default_to_9600_and_refuse_2400() {
-    SettingWords words = {0, kSabertoothBaudCount, sabertoothBaudName};
-    ConfigSetting setting = {"footDriveBaud", "components.footDrive.baud", "ftd_baud",
-                             ApplyTiming::AtReboot, SettingSection::System,
-                             (uint16_t)offsetof(SystemConfig, sabertooth_baud),
-                             SettingStorage::U8, 1, SettingRule::Words, 0, 0,
-                             kSabertoothBaudDefault, &words, 0, nullptr};
+    const ConfigSetting* declared = configSettingByForm("footDriveBaud");
+    TEST_ASSERT_NOT_NULL(declared);
+    const ConfigSetting& setting = *declared;
+    TEST_ASSERT_EQUAL_INT32(kSabertoothBaudDefault, setting.def);
 
     TEST_ASSERT_EQUAL_UINT32(9600, sabertoothBaudRate(kSabertoothBaudDefault));
 

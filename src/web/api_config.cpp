@@ -346,7 +346,7 @@ void addActiveMemberFields(JsonDocument& doc) {
     if (bodyServo != nullptr) {
         components["bodyServo"]["activeMember"] = bodyServo->id;
     }
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Drive DriveTask runs since the boot (#543), beside the saved
     // components.footDrive.member. Only an image with a Foot Drive member
     // setting has one to report.

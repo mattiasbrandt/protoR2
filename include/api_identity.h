@@ -31,11 +31,11 @@ bool formatIdentityJson(char* buf, size_t bufSize, const char* droidName, bool m
 // 576 since protoR2link's baud and protocol joined its Board Lane (#369): 35 B
 // against the 24 B the 512 B bound had left. 640 since the Flipsky Mini V6 MK5 drive
 // gate joined the capabilities (#543): 42 B against the 18 B 576 had left. The
-// Sabertooth drive gate (#571) spent the 40 B that left, so the worst case now
-// fills the buffer exactly and the next manifest row has to raise it. The
-// arithmetic is at the handler (src/web/api_identity.cpp); the buffer is on the
-// httpd task's 8 KB stack.
-constexpr size_t IDENTITY_JSON_MAX_BYTES = 640;
+// Sabertooth drive gate (#571) spent the 40 B that left, and 704 since the Foot
+// Kill Line gate (#574): 30 B against the 0 B 640 had left. The arithmetic is
+// at the handler (src/web/api_identity.cpp); the buffer is on the httpd task's
+// 8 KB stack.
+constexpr size_t IDENTITY_JSON_MAX_BYTES = 704;
 
 // Commit Step (ADR 0036 criterion 1): publishes `working` (already carrying
 // the caller's validated droid_name/mdns_use_name - normalizeDroidName() and
@@ -70,8 +70,8 @@ void handleIdentityPost(WebRequest& req);
 // It is identity's payload -- firmware is the runtime source of the lineup and
 // the `data/` copy is only a fallback (ADR 0042 as amended 2026-09-09) -- but
 // not identity's response: the manifest above is bounded at
-// IDENTITY_JSON_MAX_BYTES with nothing spare at worst, and the lineup runs to
-// around 3 KB. It streams by offset instead, so no backend holds it whole.
+// IDENTITY_JSON_MAX_BYTES with a few dozen bytes spare at worst, and the lineup
+// runs to around 3 KB. It streams by offset instead, so no backend holds it whole.
 // -----------------------------------------------------------------------------
 
 // Pin each family's active Component Member for the send that follows.

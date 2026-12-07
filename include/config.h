@@ -82,14 +82,29 @@
 // wired to a Sabertooth 2x32 (or a 2x25 V2) in packet serial (#571): UART1 TX
 // on the lane's TX pin to the controller's S1, one way, so the lane's RX pin is
 // left unclaimed (#559). A third Foot Drive member beside the hoverboard and the
-// Flipsky Mini V6 MK5, chosen the same way. On firebeetle2 only for now;
-// artoo-esp32 follows in #574.
+// Flipsky Mini V6 MK5, chosen the same way. On both boards (artoo-esp32 since
+// #574): on artoo-esp32 the lane is S1, UART1 TX GPIO16, and the SyRen 10
+// shares it at address 129 (#572, #577).
+//
+// PA_CAP_FOOT_KILL_LINE declares that the board's pin map has a GPIO for the
+// Foot Kill Line (include/foot_kill_line.h): PIN_FOOT_KILL, GPIO52 on
+// firebeetle2. A pin-map fact, not a drive-backend one, so the line is built
+// where the pin exists and nowhere else, whichever Foot Drive backends the
+// board carries. artoo-esp32 has no free pin for it and no stop line (#567).
 #if PA_BOARD == PA_BOARD_ARTOO_ESP32
   #define PA_CAP_NATIVE_WIFI 1
   #define PA_CAP_HOSTED_WIFI 0
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
-  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 0  // #574 brings it to artoo-esp32
+  // No stop line on this board (#567): a stalled DriveTask leaves a bound
+  // Sabertooth to its own serial timeout, which drive_backend_sabertooth.cpp
+  // arms at begin() and re-arms once a second (expected, unverified). The
+  // SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid
+  // arms none (#563); with no S2 stop here either, a SyRen on packet serial
+  // holds its last command until DriveTask feeds it again (expected,
+  // unverified; ADR 0029, 2026-12-07).
+  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 1
+  #define PA_CAP_FOOT_KILL_LINE 0
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller
 #elif PA_BOARD == PA_BOARD_FIREBEETLE2
   #define PA_CAP_NATIVE_WIFI 0
@@ -97,6 +112,7 @@
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 1
   #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 1
+  #define PA_CAP_FOOT_KILL_LINE 1  // PIN_FOOT_KILL, GPIO52
   #define PA_CAP_DEDICATED_AUDIO_UART 1  // 5 HP UARTs: audio gets UART_PORT_AUDIO to itself
 #else
   #error "PA_BOARD value not recognized in capability selection"
@@ -174,10 +190,11 @@ constexpr uint8_t UART_PORT_DRIVE = 1;  // Serial1, PCB S1
 constexpr uint8_t UART_PORT_DOME  = 2;  // Serial2, PCB S3
 constexpr uint8_t UART_PORT_AUDIO = 2;  // shared with the dome link -- S2 RX only, no spare TX
 
-// UART1 (Serial1)  --  Drive backend (hoverboard motor controller, Gen2.x protocol, PCB S1)
+// UART1 (Serial1)  --  Drive backend (the Foot Drive member's wire, PCB S1)
 // This board has one UART for the drive backend, no spare, so one Foot Drive at a time on S1.
 // See ADR 0029 (amended 2026-12-06): artoo-esp32's drive set is {hoverboard, sabertooth_2x32},
-// hoverboard the default; this image drives the hoverboard only.
+// hoverboard the default, picked at runtime (#567, #574). The Sabertooth uses TX only and
+// leaves RX unclaimed; a SyRen 10 on packet serial shares the TX line at address 129.
 constexpr uint8_t PIN_DRIVE_TX = 16;
 constexpr uint8_t PIN_DRIVE_RX = 17;
 
@@ -334,12 +351,11 @@ constexpr uint8_t PIN_I2C_SDA = 7;   // I2C data, board default
 // S2, or a Sabertooth 2x32's A1/A2 -- LOW until the drive path is up, while the
 // Latching Estop is latched and while contact is lost (include/foot_kill_line.h).
 // Driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the bound Foot
-// Drive, and only builds with PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC or
-// PA_CAP_DRIVE_BACKEND_SABERTOOTH touch it. GPIO52 was the board's one free
-// GPIO and docs/pin_map.md's battery-sense fallback reservation: the two now
-// conflict, whichever of those members drives the line. No battery-sense code
-// exists; the reservation is this comment and the pin map. LDO caution
-// (VDD_IO_6), like GPIO 49-51.
+// Drive, and only builds with PA_CAP_FOOT_KILL_LINE touch it. GPIO52 was the
+// board's one free GPIO and docs/pin_map.md's battery-sense fallback
+// reservation: the two now conflict, whichever of those members drives the
+// line. No battery-sense code exists; the reservation is this comment and the
+// pin map. LDO caution (VDD_IO_6), like GPIO 49-51.
 constexpr uint8_t PIN_FOOT_KILL = 52;  // ADC2_CHANNEL3, A7, LDO caution (VDD_IO_6)
 
 // FireBeetle 2 pin coherence guards — constexpr-driven inventory-driven checks.

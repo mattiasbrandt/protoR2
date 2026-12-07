@@ -485,7 +485,7 @@ void setup() {
     // same reasons, before domeRotationTaskInit() reads its start-up rule. A
     // stored value this image cannot drive resolves to the ISDT ESC70.
     domeRotationBindMember(bootCfg.system.dome_rotation_member);
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_FOOT_KILL_LINE
     // The kill line follows the member just bound, so it is claimed here and
     // not earlier; it is held low from here until DriveTask's first frame, and
     // stays low for good if DriveTask never reaches its loop (drive disabled).

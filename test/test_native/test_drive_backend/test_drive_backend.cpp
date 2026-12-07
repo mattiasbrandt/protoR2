@@ -12,10 +12,11 @@
 // artoo-esp32 image, so the Flipsky Mini V6 MK5 backend itself is not linked
 // here; what it calls is pure and is proven below.
 //
-// The Sabertooth's send path the same way (#571): its backend and profile are
-// firebeetle2's alone, so the profile is held by static_asserts in
-// src/drivers/drive_backend_sabertooth.cpp, and the bytes one tick puts on the
-// wire come from the pure step that backend calls (include/sabertooth_feet.h).
+// The Sabertooth's send path the same way (#571): the profile is held by
+// static_asserts in src/drivers/drive_backend_sabertooth.cpp, and the bytes
+// one tick puts on the wire come from the pure step that backend calls
+// (include/sabertooth_feet.h). artoo-esp32 carries the Sabertooth since #574,
+// so the native build links its row and binds it below.
 // =============================================================================
 #include <unity.h>
 
@@ -186,9 +187,10 @@ void test_the_speed_cap_holds_on_the_pulse_below_the_seam() {
 }
 
 // The member stored before the reboot is the one bound after it. Natively the
-// image is artoo-esp32's, whose one selectable Foot Drive is the hoverboard;
-// on firebeetle2 the Flipsky Mini V6 MK5's row is bound by the same lookup,
-// which drive_foot_member.cpp's static_assert holds to the registry. A
+// image is artoo-esp32's, whose selectable Foot Drives are the hoverboard and
+// the Sabertooth (#574); on firebeetle2 the Flipsky Mini V6 MK5's row is bound
+// by the same lookup, which drive_foot_member.cpp's static_assert holds to the
+// registry. A
 // stored Foot Drive protocol the member does not speak changes nothing: the
 // hoverboard has one backend whatever the Setting says (#544).
 void test_the_stored_foot_drive_member_is_the_one_bound_at_boot() {
@@ -262,13 +264,26 @@ void test_the_feet_encode_refuses_a_buffer_short_of_both_packets() {
     TEST_ASSERT_EQUAL_UINT(0, sabertoothFeetEncode(nullptr, sizeof(buf), 500, 300, 600, {}));
 }
 
-// What the firebeetle2 profile reads from the registry row, held here because
-// the row is in every image: packet serial, and nothing reported back (#568).
+// What the profile reads from the registry row: packet serial, and nothing
+// reported back (#568).
 void test_the_sabertooth_row_speaks_packet_serial_and_reports_nothing() {
     const ComponentPartEntry* sabertooth = componentPartById("sabertooth_2x32");
     TEST_ASSERT_NOT_NULL(sabertooth);
     TEST_ASSERT_EQUAL_STRING("de_packet_serial", sabertooth->protocol);
     TEST_ASSERT_FALSE(driveBackendReportsFeedback("sabertooth_2x32"));
+}
+
+// artoo-esp32's binding (#574): a stored Sabertooth boots on the Sabertooth's
+// backend row, on S1 like the hoverboard it replaces.
+void test_a_stored_sabertooth_binds_the_sabertooth_backend() {
+    const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
+    TEST_ASSERT_NOT_NULL(sabertooth);
+    TEST_ASSERT_TRUE(componentPartIsSelectable(*sabertooth));
+
+    driveBindFootDriveMember(sabertooth->value, (uint8_t)FootDriveProtocol::RcPwm);
+
+    TEST_ASSERT_EQUAL_PTR(sabertooth, driveActiveFootDriveMember().part);
+    TEST_ASSERT_EQUAL_PTR(&kSabertoothDriveBackend, driveActiveFootDriveMember().backend);
 }
 
 #if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
@@ -304,6 +319,7 @@ int main() {
     RUN_TEST(test_a_zero_frame_is_a_stop_packet_to_both_motors);
     RUN_TEST(test_the_feet_encode_refuses_a_buffer_short_of_both_packets);
     RUN_TEST(test_the_sabertooth_row_speaks_packet_serial_and_reports_nothing);
+    RUN_TEST(test_a_stored_sabertooth_binds_the_sabertooth_backend);
 #if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     RUN_TEST(test_a_flipsky_selection_without_the_gate_is_refused);
 #endif

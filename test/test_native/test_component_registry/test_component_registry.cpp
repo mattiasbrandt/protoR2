@@ -47,16 +47,16 @@ void test_sound_is_the_family_with_a_member_setting() {
     TEST_ASSERT_EQUAL_UINT8(3, componentCategorySelectableCount(COMPONENT_CATEGORY_SOUND));
 }
 
-// Foot Drive is the contrast case ADR 0042's own table names: on this image
-// (the native build is artoo-esp32) one part can be driven, so no member and no
-// picker. The family declares "ftd_member" for firebeetle2, where the Flipsky
-// VESC is built beside the hoverboard (#543), and this image reports none.
-void test_foot_drive_has_one_selectable_member_and_no_member_setting() {
+// Foot Drive on this image (the native build is artoo-esp32): the hoverboard
+// and the Sabertooth 2x32 can be driven since #574, so the family reports its
+// "ftd_member" setting here as it does on firebeetle2 (#543).
+void test_foot_drive_offers_the_hoverboard_and_the_sabertooth() {
     const ComponentCategoryEntry* drive = componentCategory(COMPONENT_CATEGORY_FOOT_DRIVE);
     TEST_ASSERT_NOT_NULL(drive);
-    TEST_ASSERT_EQUAL_STRING("ftd_member", drive->memberKey);
-    TEST_ASSERT_NULL(componentCategoryMemberKey(*drive));
-    TEST_ASSERT_EQUAL_UINT8(1, componentCategorySelectableCount(COMPONENT_CATEGORY_FOOT_DRIVE));
+    TEST_ASSERT_EQUAL_STRING("ftd_member", componentCategoryMemberKey(*drive));
+    TEST_ASSERT_EQUAL_UINT8(2, componentCategorySelectableCount(COMPONENT_CATEGORY_FOOT_DRIVE));
+    TEST_ASSERT_TRUE(componentPartIsSelectable(*componentPartById("hoverboard")));
+    TEST_ASSERT_TRUE(componentPartIsSelectable(*componentPartById("sabertooth_2x32")));
 }
 
 // A roadmap part is present in identity with no driver -- the reversal ADR 0042
@@ -74,8 +74,8 @@ void test_every_roadmap_row_is_present_and_carries_no_driver() {
     // Nine at #303; eight since the ELRS receiver became selectable (#369);
     // seven since the PCA9685 was built (#444); eight since ELRS went back to
     // roadmap (#477); seven since the Flipsky Mini V6 MK5 was built (#543); six
-    // since the Sabertooth 2x32 was (#571).
-    TEST_ASSERT_EQUAL_size_t(6, roadmap);
+    // since the Sabertooth 2x32 was (#571); five since the SyRen 10 was (#572).
+    TEST_ASSERT_EQUAL_size_t(5, roadmap);
 }
 
 // DFPlayer Mini is the named case: AUDIO_DFPLAYER used to be an #error, and is
@@ -178,7 +178,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_declared_member_key_means_more_than_one_selectable_member);
     RUN_TEST(test_sound_is_the_family_with_a_member_setting);
-    RUN_TEST(test_foot_drive_has_one_selectable_member_and_no_member_setting);
+    RUN_TEST(test_foot_drive_offers_the_hoverboard_and_the_sabertooth);
     RUN_TEST(test_every_roadmap_row_is_present_and_carries_no_driver);
     RUN_TEST(test_dfplayer_mini_is_a_row_with_no_driver);
     RUN_TEST(test_sound_rows_declare_the_capability_words_their_drivers_return);

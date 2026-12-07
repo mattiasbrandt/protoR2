@@ -106,15 +106,16 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
-    // steer itself. The Flipsky Mini V6 MK5 backend reads them from the cache
-    // every tick (configCacheReadFootMix(), #543); a hoverboard ignores them.
-    // Declared only where that backend is built: on an image whose only Foot
-    // Drive is the hoverboard they would change nothing, and a POST naming one
-    // is refused as a Setting this droid does not take. The DriveConfig fields
-    // stay on every image, so the stored layout does not move with the gate.
+    // steer itself. The Flipsky Mini V6 MK5 and Sabertooth backends read them
+    // from the cache every tick (configCacheReadFootMix(), #543, #571); a
+    // hoverboard ignores them. Declared only where one of those backends is
+    // built: on an image whose only Foot Drive is the hoverboard they would
+    // change nothing, and a POST naming one is refused as a Setting this droid
+    // does not take. The DriveConfig fields stay on every image, so the stored
+    // layout does not move with the gate.
     PA_BOOL("footReverseLeft", "drive.footReverseLeft", "ft_rev_l", Immediate, Drive, DriveConfig,
             footReverseLeft, false),
     PA_BOOL("footReverseRight", "drive.footReverseRight", "ft_rev_r", Immediate, Drive, DriveConfig,
@@ -176,16 +177,19 @@ const ConfigSetting kConfigSettings[] = {
     PA_RANGE("pcaAddress", "components.bodyServo.pcaAddress", "pca_addr", AtReboot, System,
              SystemConfig, pca_address, PCA9685_ADDRESS_FIRST, PCA9685_ADDRESS_LAST,
              PCA9685_ADDRESS_DEFAULT),
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-    // The Foot Drive (#543): the hoverboard or a Flipsky Mini V6 MK5, on an image that
-    // carries both. Bound once at start, as the sound module is (ADR 0042), so
-    // DriveTask runs one backend for the whole boot. Declared only where the
-    // Flipsky Mini V6 MK5 is built: elsewhere the hoverboard is the only Foot Drive, so
-    // there is nothing to choose and no Setting (GLOSSARY.md "Component Member"),
-    // and a POST naming it is refused as a Setting this droid does not take.
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The Foot Drive (#543, #571): the hoverboard, a Flipsky Mini V6 MK5 or a
+    // Sabertooth, whichever of them the image carries. Bound once at start, as
+    // the sound module is (ADR 0042), so DriveTask runs one backend for the
+    // whole boot. Declared only where a Foot Drive beside the hoverboard is
+    // built: elsewhere the hoverboard is the only Foot Drive, so there is
+    // nothing to choose and no Setting (GLOSSARY.md "Component Member"), and a
+    // POST naming it is refused as a Setting this droid does not take.
     PA_MEMBER("footDriveMember", "components.footDrive.member", "ftd_member", AtReboot, System,
               SystemConfig, foot_drive_member, COMPONENT_CATEGORY_FOOT_DRIVE,
               "is not a foot drive this firmware can drive"),
+#endif
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     // Which wire the Flipsky Mini V6 MK5 is driven over (#544): an R/C pulse
     // per foot, or VESC UART to ESC 1 with ESC 2 behind it on CAN. A protocol,
     // not a second member (include/drive_foot_member.h), bound with the member

@@ -14,11 +14,13 @@
 // reports nothing, which the profile and the registry row both say (#568).
 //
 // THE TX PIN AT BOOT. A 2x25 V1 can autobaud on noise on its S1 line while the
-// host boots (spec sheet 6.4, #562). On firebeetle2 the lane's TX is GPIO20,
-// which has no boot-strapping role: docs/pin_map.md lists the board's
-// strapping pins as GPIO 4, 5, 34, 35 and 36 ("GPIO Budget and Exposed Pin
-// Constraints"). The S1 pull-down the spec sheet asks for (7.3) is wiring,
-// not firmware.
+// host boots (spec sheet 6.4, #562). The lane's TX has no boot-strapping role
+// on either board. On firebeetle2 it is GPIO20; the ESP32-P4's strapping pins
+// are GPIO34-GPIO38 (docs/spec-sheets/firebeetle2-esp32-p4-spec-sheet.md,
+// "Strapping and Boot Behaviour"). On artoo-esp32 it is GPIO16; the classic
+// ESP32's are GPIO0, GPIO2, MTDI (GPIO12), MTDO (GPIO15) and GPIO5 (ESP32
+// Series Datasheet v5.3, section 3 "Boot Configurations"). The S1 pull-down
+// the spec sheet asks for (7.3) is wiring, not firmware.
 //
 // This translation unit is the only place in the drive path that knows the
 // feet are a Sabertooth. DriveTask above it decides what to send and when; the
@@ -43,13 +45,16 @@
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 
-// The builder's choice of this member, and the Foot Mixer Settings this file
-// reads every tick, are declared in src/config_settings.cpp only where the
-// Flipsky Mini V6 MK5 is built. Without them the Sabertooth could not be
-// picked, and Reverse and Swap could not be set: an image that turns this gate
-// on alone must declare them for it first (artoo-esp32, #574).
-#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-  #error "the Foot Drive member and Foot Mixer Settings are declared only under PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: declare them for the Sabertooth too"
+// The wire half -- begin(), send(), pollFeedback() and the UART they drive --
+// is the firmware's alone. Decided here, where only drive_backend.h has been
+// read, and so by what that header saw when it declared the DriveBackend row.
+// On the native build config_cache.h below reaches the Arduino.h stub (through
+// Preferences.h), which defines ARDUINO_ARCH_ESP32 too: an #ifdef further down
+// would build the wire half against a row declared without those members.
+#if defined(ARDUINO_ARCH_ESP32)
+#define PA_SABERTOOTH_WIRE 1
+#else
+#define PA_SABERTOOTH_WIRE 0
 #endif
 
 #include "component_registry.h"
@@ -61,7 +66,7 @@
 #include "sabertooth_baud.h"
 #include "sabertooth_feet.h"
 
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
 #include <Arduino.h>  // millis()
 #include <HardwareSerial.h>
 #include "soc/soc_caps.h"  // SOC_UART_FIFO_LEN
@@ -118,7 +123,7 @@ static DriveCurrentReport sabertoothCurrentReport() {
     return DriveCurrentReport::NotReported;
 }
 
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
 // The lane's RX pin, left to nobody: HardwareSerial::begin() keeps a negative
 // pin unchanged, and on a UART opened for the first time that is no pin, so
 // the RX pad is never attached (arduino-esp32 3.3.7, HardwareSerial.cpp and
@@ -219,13 +224,13 @@ static void sabertoothSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
 static bool sabertoothPollFeedback(HardwareSerial& /*uart*/, DriveFeedback* /*out*/) {
     return false;
 }
-#endif  // ARDUINO_ARCH_ESP32
+#endif  // PA_SABERTOOTH_WIRE
 
 const DriveBackend kSabertoothDriveBackend = {
     .profile = &kSabertoothDriveProfile,
     .currentReport = sabertoothCurrentReport,
     .linkWord = nullptr,  // a one-way wire has no link state to report
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
     .begin = sabertoothBegin,
     .send = sabertoothSend,
     .pollFeedback = sabertoothPollFeedback,

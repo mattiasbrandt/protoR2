@@ -9,7 +9,7 @@
 
 #include "foot_kill_line.h"
 
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#if PA_CAP_FOOT_KILL_LINE
 
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -22,6 +22,11 @@
 #include "logging.h"
 
 static const char* TAG = "FootKill";
+
+// The line serves only these two members (footKillLineServesMember()): a board
+// with the pin and neither backend would claim it for a member it can never bind.
+static_assert(PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH,
+              "PA_CAP_FOOT_KILL_LINE on a board with no Foot Drive the line serves");
 
 // The member check spells the registry ids as literals so the native build can
 // prove it (include/foot_kill_line.h). Each id is held to it here, under its
@@ -115,4 +120,4 @@ void footKillLineForceLow() {
     writeLine(false);
 }
 
-#endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#endif  // PA_CAP_FOOT_KILL_LINE
