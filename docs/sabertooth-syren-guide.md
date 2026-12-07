@@ -27,8 +27,7 @@ The facts and their sources are in the
 
 ## Addresses
 
-- The feet are 128 and the dome 129, the convention every astromech project
-  uses. On a 2x32, DIP 5 ON is 128; on a SyRen, DIP 4 down is 129.
+- The feet are 128 and the dome 129, the hobby's convention. On a 2x32, DIP 5 ON is 128; on a SyRen, DIP 4 down is 129.
 
 ## The Sabertooth 2x32 in DEScribe
 
@@ -77,9 +76,9 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 
 FireBeetle 2 only: the Artoo PCB has no stop line.
 
-- Run the board's Foot Drive kill line to the S2 of a 2x25 and of the SyRen, or
-  to a 2x32's A1 and A2 with DIP 6 OFF. Low means stop, so a controller stops
-  even when no packet reaches it.
+- Run the board's Foot Drive kill line to each controller's stop input: a 2x25's
+  S2 or a 2x32's A1 and A2 (DIP 6 OFF), and the SyRen's S2. Low means stop, so
+  a controller stops even when no packet reaches it.
 - One stop for both: with the SyRen's S2 on the line, any drive stop also stops
   the dome. That covers boot until driving is allowed, the Latching Estop, and
   any drive failsafe, a web drive timeout or a lost radio included.
