@@ -274,7 +274,7 @@ static void logEscStatus(uint8_t i) {
 static constexpr size_t kVescUartRxBufferBytes = 1024;
 static_assert(kVescUartRxBufferBytes >= kVescMaxFrameLen + kVescUartLinkRxBytesPerTick,
               "the RX ring must hold a whole app-config reply and one tick's read");
-static void flipskyVescUartBegin(HardwareSerial& uart) {
+static uint32_t flipskyVescUartBegin(HardwareSerial& uart) {
     if (uart.setRxBufferSize(kVescUartRxBufferBytes) != kVescUartRxBufferBytes) {
         PA_LOG_WARN(TAG, "drive UART receive buffer not set to %u B - a late tick may lose an app-config reply",
                     (unsigned)kVescUartRxBufferBytes);
@@ -298,6 +298,7 @@ static void flipskyVescUartBegin(HardwareSerial& uart) {
     } else {
         PA_LOG_INFO(TAG, "finding ESC 2 on CAN - ESC 1 held at zero and ESC 2 sent nothing until it answers");
     }
+    return kFlipskyVescUartDriveProfile.baud;
 }
 
 // One duty frame to each ESC, every tick, a zero frame included: (0, 0)

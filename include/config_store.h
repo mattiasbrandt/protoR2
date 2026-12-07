@@ -309,6 +309,14 @@ struct SystemConfig {
     // sits in the byte of padding after vesc_pole_pairs, so neither struct
     // grows.
     uint8_t dome_rotation_member;
+    // The rate the Sabertooth Foot Drive's UART opens at (#578): an index into
+    // kSabertoothBauds (include/sabertooth_baud.h), 0 for the factory 9600,
+    // never the rate itself. Written by the footDriveBaud Setting on an image
+    // that carries the Sabertooth (src/config_settings.cpp); elsewhere it stays
+    // 0. Read once, when DriveTask opens the UART, so a saved rate takes effect
+    // at the next boot. Only matches the droid to the controller: the droid
+    // never writes the controller's own baud (#562).
+    uint8_t sabertooth_baud;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -455,7 +463,13 @@ struct ConfigSnapshot {
 // #579 added SystemConfig.dome_rotation_member in the one-byte hole after
 // vesc_pole_pairs: SystemConfig stayed 560 B and ConfigSnapshot 940. Measured
 // off a host build of this header.
-static_assert(sizeof(ConfigSnapshot) == 940,
+//
+// #578 grew it to 944 B: SystemConfig.sabertooth_baud, the Sabertooth's baud.
+// One byte, and SystemConfig had no hole left (dome_rotation_member took the
+// last), so it grew 560 -> 562 B and ConfigSnapshot, 4-byte aligned, by four.
+// Measured off a host build of this header, and every chain re-walked with
+// tools/check_task_stack_chains.py on both chips before this number moved.
+static_assert(sizeof(ConfigSnapshot) == 944,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
 

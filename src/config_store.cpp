@@ -22,6 +22,7 @@
 #include "rc_action_dispatcher.h"  // RcAudioCategorySnapshot - configCacheReadRcActionContext()
 #include "rc_map_store.h"  // the RC Map's places: defaults, the label carry, the axis pick
 #include "rc_mapping.h"
+#include "sabertooth_baud.h"  // sabertoothBaudRate() - configCacheSabertoothBaud()
 #include "sequence_bulk_centre.h"  // sequenceCadenceFloorInUse() - configCacheCadenceFloorMs()
 #include "servo_legacy_field_sets.h"  // the NVS keys the fixed sets left behind
 
@@ -799,6 +800,15 @@ uint8_t configCacheVescPolePairs() {
     const uint8_t polePairs = configCache.system.vesc_pole_pairs;
     taskEXIT_CRITICAL(&configCacheMux);
     return polePairs;
+}
+#endif
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+uint32_t configCacheSabertoothBaud() {
+    taskENTER_CRITICAL(&configCacheMux);
+    const uint8_t stored = configCache.system.sabertooth_baud;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return sabertoothBaudRate(stored);
 }
 #endif
 

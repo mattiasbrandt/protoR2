@@ -53,10 +53,12 @@
 #endif
 
 #include "component_registry.h"
-#include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick
+#include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick;
+                           // configCacheSabertoothBaud() -- the baud, once in begin()
 #include "de_packet.h"
 #include "dome_packet_mailbox.h"
 #include "foot_mixer.h"
+#include "sabertooth_baud.h"
 #include "sabertooth_feet.h"
 
 #ifdef ARDUINO_ARCH_ESP32
@@ -65,13 +67,14 @@
 #include "soc/soc_caps.h"  // SOC_UART_FIFO_LEN
 #endif
 
-// The profile must describe this unit: packet serial, at the factory baud the
-// droid never changes (#562), and nothing read back.
+// The profile must describe this unit: packet serial, at the factory baud,
+// which is the footDriveBaud Setting's default (#578), and nothing read back.
+// The Setting picks the rate begin() opens at; the droid never sends command
+// 15, so it never changes the controller's own (#562).
 static_assert(component_registry_detail::idEquals(kSabertoothDriveProfile.protocol, "de_packet_serial"),
               "the Sabertooth row does not speak de_packet_serial: it is not this backend's");
-static_assert(kSabertoothDriveProfile.baud == 9600,
-              "the droid runs a Sabertooth at its factory 9600 baud and never sends command 15"
-              " (#562); a builder-set baud is its own change (#578)");
+static_assert(kSabertoothDriveProfile.baud == kSabertoothBauds[kSabertoothBaudDefault],
+              "the Sabertooth row's baud is not the footDriveBaud Setting's default (#578)");
 static_assert(!kSabertoothDriveProfile.reportsFeedback,
               "packet serial is one-way: the Sabertooth row cannot declare feedback");
 static_assert(kSabertoothFeetFrameLen <= DRIVE_BACKEND_FRAME_MAX_BYTES,
@@ -97,11 +100,14 @@ static_assert(kSabertoothWorstTickLen == 16,
 // Bus time (spec sheet 8.2): the worst tick, 10 bit-times a byte at 8N1, must
 // leave the wire within one tick, or each tick's packets would queue behind the
 // last one's and the feet would fall further behind the droid every tick.
+// The rate is the builder's (#578), so this holds for the slowest one the
+// footDriveBaud Setting offers; every faster one leaves more of the tick.
 // Stated in bit-times against the baud, so it needs no floating point:
 // 160 bits * 1000 ms <= 20 ms * 9600 baud (16.7 ms of 20).
 static_assert((uint32_t)kSabertoothWorstTickLen * 10u * 1000u <=
-                  (uint32_t)DRIVE_FRAME_PERIOD_MS * kSabertoothDriveProfile.baud,
-              "the worst tick's packets take longer on the wire than one drive tick at this baud");
+                  (uint32_t)DRIVE_FRAME_PERIOD_MS * sabertoothBaudSlowest(),
+              "the worst tick's packets take longer on the wire than one drive tick at the slowest"
+              " baud the footDriveBaud Setting offers");
 
 // The droid's one dome packet mailbox (include/dome_packet_mailbox.h). Here
 // because send() below is its one reader; the SyRen backend (#572) writes it.
@@ -121,9 +127,10 @@ static constexpr int8_t kNoRxPin = -1;
 
 // The write cannot block the drive task. begin() gives the UART no TX
 // buffer, so a write goes straight to the hardware FIFO and returns once the
-// bytes are in it. The worst tick's 16 fit it, and they leave it in 16.7 ms,
-// inside the 20 ms before the next tick, so each tick finds it empty. Nothing
-// here calls flush(), which would wait for the wire.
+// bytes are in it. The worst tick's 16 fit it, and they leave it in 16.7 ms at
+// the slowest baud offered, inside the 20 ms before the next tick, so each
+// tick finds it empty. Nothing here calls flush(), which would wait for the
+// wire.
 static_assert(kSabertoothWorstTickLen <= SOC_UART_FIFO_LEN,
               "the worst tick does not fit the UART's hardware FIFO: the drive task would"
               " wait on the wire");
@@ -133,24 +140,26 @@ static_assert(kSabertoothWorstTickLen <= SOC_UART_FIFO_LEN,
 static DomePacketReader s_domeReader = {};
 static uint32_t s_ticksSinceArm = 0;
 
-// Opens the drive UART, TX only, and arms the controller's serial timeout:
-// command 14, 200 ms, on every boot, because a 2x25 V2 forgets it at power-off
-// (#563). Sent here before the first motor packet, then again once a second
-// from send(), so a controller powered after this boot is armed within a
-// second of its first packet (#577). Whether it acts on command 14 at all is
-// the profile's Drifts.
-static void sabertoothBegin(HardwareSerial& uart) {
+// Opens the drive UART, TX only, at the footDriveBaud Setting's rate (#578),
+// read once here, so a saved rate takes effect at the next boot. Then arms
+// the controller's serial timeout: command 14, 200 ms, on every boot, because
+// a 2x25 V2 forgets it at power-off (#563). Sent here before the first motor
+// packet, then again once a second from send(), so a controller powered after
+// this boot is armed within a second of its first packet (#577). Whether it
+// acts on command 14 at all is the profile's Drifts. Returns the rate opened.
+static uint32_t sabertoothBegin(HardwareSerial& uart) {
     s_domeReader = {};
     s_ticksSinceArm = 0;
-    uart.begin(kSabertoothDriveProfile.baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
+    const uint32_t baud = configCacheSabertoothBaud();
+    uart.begin(baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
     uint8_t frame[kDeFrameLen];
     const size_t len = deEncodeSerialTimeout(frame, sizeof(frame), kDeAddressFeet);
     // Unreachable by construction, as in sabertoothSend(): the buffer is one
     // frame and the address is the feet's. Never a partial frame.
-    if (len == 0) {
-        return;
+    if (len != 0) {
+        uart.write(frame, len);
     }
-    uart.write(frame, len);
+    return baud;
 }
 
 // Two foot packets, every tick, a zero frame included: (0, 0) mixes to (0, 0)

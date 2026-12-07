@@ -25,6 +25,7 @@
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
+#include "sabertooth_baud.h"      // the Sabertooth baud words
 #include "sequence_bulk_centre.h" // SEQ_CADENCE_FLOOR_* - the Cadence Floor's default and bounds
 #include "servo_component_helpers.h"
 
@@ -66,6 +67,9 @@ constexpr SettingWords kDomeTurnDirectionWords = {DOME_TURN_DIR_UNSET, DOME_TURN
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 constexpr SettingWords kFootDriveProtocolWords = {(uint8_t)FootDriveProtocol::RcPwm,
                                                   kFootDriveProtocolCount, footDriveProtocolName};
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+constexpr SettingWords kSabertoothBaudWords = {0, kSabertoothBaudCount, sabertoothBaudName};
 #endif
 
 // -----------------------------------------------------------------------------
@@ -201,6 +205,21 @@ const ConfigSetting kConfigSettings[] = {
     // Immediate: the backend reads it with each telemetry reading.
     PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
              SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The rate the Sabertooth's UART opens at (#578), for a builder whose
+    // Sabertooth was set to another one: 9600 (the default), 19200, 38400 or
+    // 115200 (2x32 only), stored as an index (include/sabertooth_baud.h). It
+    // only matches the droid to the controller: the droid never sends command
+    // 15 and never writes the controller's own baud (#562). Not 2400 (operator,
+    // 2026-12-07): it cannot carry a 50 Hz tick, so a Sabertooth at 2400 is set
+    // to 9600 in DEScribe or with its DIP switches or tool, and a 2400 here is
+    // refused like any value off the list. Read when DriveTask opens the UART;
+    // the other Foot Drives ignore it. Declared only where the Sabertooth is
+    // built, and a POST naming it elsewhere is refused as a Setting this droid
+    // does not take.
+    PA_WORDS("footDriveBaud", "components.footDrive.baud", "ftd_baud", AtReboot, System,
+             SystemConfig, sabertooth_baud, kSabertoothBaudWords, kSabertoothBaudDefault),
 #endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST
