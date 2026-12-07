@@ -51,7 +51,8 @@ const surfaceDocument = (set) => {
 // guessing whether that board carries the row.
 const BOARD_CAPABILITIES = {
   PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: { artoo_esp32: false, firebeetle2: true },
-  PA_CAP_DRIVE_BACKEND_SABERTOOTH: { artoo_esp32: false, firebeetle2: true },
+  PA_CAP_DRIVE_BACKEND_SABERTOOTH: { artoo_esp32: true, firebeetle2: true },
+  PA_CAP_FOOT_KILL_LINE: { artoo_esp32: false, firebeetle2: true },
 };
 
 // GET /api/identity/components, read out of the registry itself.
@@ -100,7 +101,11 @@ const lineupFor = (board) => {
 
 export const configured = () => ({
   components: {
-    domeRotation: { enabled: false },
+    // Both boards build the Sabertooth and the SyRen 10 (#574), so both
+    // report the Foot Drive's and Dome Rotation's members (docs/api.md
+    // "GET /api/config").
+    domeRotation: { enabled: false, member: "isdt_esc70", activeMember: "isdt_esc70" },
+    footDrive: { member: "hoverboard", activeMember: "hoverboard", baud: "9600" },
     rcCh1: { enabled: true },
     rcCh2: { enabled: true },
     rcCh3: { enabled: false },
