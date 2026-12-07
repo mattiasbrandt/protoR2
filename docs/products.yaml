@@ -53,7 +53,11 @@
 #               supported product only. Every line is proven by a section of
 #               `sheet` that `source` names, by number or by whole title; a
 #               value the sheet does not know is written UNKNOWN. Quoted
-#               strings only, ASCII only, and never "lead", "driven" or "drives"
+#               strings only, ASCII only, and never "lead", "driven" or "drives".
+#               An optional `setup` list of { item, setting, note? } says what
+#               the builder sets on the product itself before it is wired: its
+#               DIP switches, a setting in its maker's tool (#581). A switch is
+#               written as the product marks it, ON/OFF or up/down
 #   notes       the project's own specifics about the product
 #
 # The column-by-column contract, and the reasons behind each rule, are in the
@@ -1167,6 +1171,19 @@ products:
     gate: null
     included: 0
     sheet: sabertooth-syren-packet-serial.md
+    wiring_card:
+      supply: "its own battery, 6-24 V. None from the board"
+      draw: "UNKNOWN. Rated 10 A, 15 A peak"
+      logic: "UNKNOWN"
+      setup:
+        - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire. The rest of this list is for packet serial" }
+        - { item: "DIP 1, 2", setting: "1 down, 2 up", note: "R/C mode instead, on the dome pin, when there is no Sabertooth" }
+        - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
+        - { item: "DIP 4", setting: "down", note: "address 129, the dome" }
+        - { item: "DIP 5, 6", setting: "up" }
+      wires: []
+      hazards: []
+      source: "4.2, 4.4, 5.1, 5.2"
     notes: |
       Two ways onto the Dome Rotation lane (#309, #565):
       - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
@@ -1688,6 +1705,21 @@ products:
     gate: PA_CAP_DRIVE_BACKEND_SABERTOOTH
     included: PA_CAP_DRIVE_BACKEND_SABERTOOTH
     sheet: sabertooth-syren-packet-serial.md
+    wiring_card:
+      supply: "its own drive battery, 6-33.6 V. None from the board"
+      draw: "UNKNOWN. Rated 32 A per motor, 64 A peak"
+      logic: "3.3 V into S1. No level shifter"
+      setup:
+        - { item: "DIP 1, 2", setting: "OFF", note: "serial" }
+        - { item: "DIP 3", setting: "OFF on a battery, ON on a power supply", note: "OFF stops the motors before the battery runs flat. Set your battery type in DEScribe; it starts as lithium polymer" }
+        - { item: "DIP 4", setting: "ON", note: "packet serial" }
+        - { item: "DIP 5", setting: "ON", note: "address 128, the feet" }
+        - { item: "DIP 6", setting: "ON", note: "OFF only with the optional stop wire to A1 and A2" }
+        - { item: "Serial Timeout", setting: "anything but Infinity", note: "in DEScribe. On Infinity a dropped wire leaves the feet turning" }
+        - { item: "Baud", setting: "9600", note: "in DEScribe. Another rate works once the droid is set to match" }
+      wires: []
+      hazards: []
+      source: "4.5, 5.2"
     notes: |
       The lineup names the Sabertooth 2x32 (#561). Dimension Engineering marks the
       2x25 discontinued and points at the 2x32, and Printed Droid steers builders
