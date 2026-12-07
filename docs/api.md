@@ -250,9 +250,11 @@ this one runs to roughly 5.5 KB; it is sent chunked.
       the saved choice `GET /api/config` reports under
       `components.audio.member` or `components.bodyServo.member`. The Foot
       Drive's, where it has a member setting, is the one DriveTask has run
-      since the last boot (`components.footDrive.member`). For the
-      Radio Controller there is no boot
-      latch, and it is the saved choice.
+      since the last boot (`components.footDrive.member`). Dome Rotation's is
+      the product the Dome Rotation task has run since the last boot
+      (`components.domeRotation.member`): the ISDT ESC70 where a SyRen 10 was
+      stored without the Sabertooth as the Foot Drive. For the Radio
+      Controller there is no boot latch, and it is the saved choice.
   - `parts`: one entry per product, each carrying
     - `id`, `name`: the stable token and the operator-visible product name
     - `value`: the stable numeric id a member setting stores

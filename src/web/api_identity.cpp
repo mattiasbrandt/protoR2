@@ -24,6 +24,7 @@
 #include "config_store.h"
 #include "config_cache.h"
 #include "config_write_lock.h"  // identitySetWriteWindow() lives here
+#include "dome_rotation_member.h"  // domeRotationActiveMember() - the Dome Rotation product bound at boot
 #include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "logging.h"
 #include "web_request.h"
@@ -108,10 +109,10 @@ bool identitySetWriteWindow(const char* droidName, bool mdnsUseName, ConfigSnaps
 // its own (ADR 0042 as amended 2026-09-09).
 void handleComponentsGet(WebRequest& req) {
     // Pin the active members before the send. Sound, the body servo
-    // controller and the Radio Controller have one; a family without a member
-    // setting reports active_member null, which is what never pinning it
-    // gives. The body servo controller's is the one ServoTask runs since the
-    // boot, as Sound's is (#444).
+    // controller, the Radio Controller, the Foot Drive and Dome Rotation have
+    // one; a family without a member setting reports active_member null,
+    // which is what never pinning it gives. The body servo controller's is the
+    // one ServoTask runs since the boot, as Sound's is (#444).
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_SOUND,
                                          configCacheReadActiveSoundMember());
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER,
@@ -124,6 +125,20 @@ void handleComponentsGet(WebRequest& req) {
     if (footDrive != nullptr && componentCategoryMemberKey(*footDrive) != nullptr &&
         footDriveMember != nullptr) {
         componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_FOOT_DRIVE, footDriveMember->value);
+    }
+    // The Dome Rotation product the Dome Rotation task was bound to at boot
+    // (#572), pinned the same way: only where the family has a member setting,
+    // an image that carries the SyRen 10 beside the ISDT ESC70. It is the one
+    // the boot runs, so a SyRen stored without the Sabertooth reports the
+    // ISDT ESC70 (domeRotationBindMember()), as GET /api/config's
+    // components.domeRotation.activeMember does.
+    const ComponentCategoryEntry* domeRotation =
+        componentCategory(COMPONENT_CATEGORY_DOME_ROTATION);
+    const ComponentPartEntry* domeRotationMember = domeRotationActiveMember().part;
+    if (domeRotation != nullptr && componentCategoryMemberKey(*domeRotation) != nullptr &&
+        domeRotationMember != nullptr) {
+        componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_DOME_ROTATION,
+                                             domeRotationMember->value);
     }
     // The radio member drives nothing on the controller, so there is no boot
     // latch to report: the saved choice is the active one. No radio fitted

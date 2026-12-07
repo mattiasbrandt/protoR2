@@ -18,6 +18,8 @@
 #include "config_cache.h"
 #include "drive_backend.h"      // kSabertoothRegistryId
 #include "drive_foot_member.h"  // driveBindFootDriveMember() - what the boot reports as active
+#include "dome_rotation_backend.h"  // kSyren10RegistryId
+#include "dome_rotation_member.h"   // domeRotationBindMember() - the Dome Rotation boot binding
 #include "seq_store_util.h"  // seqStoreCapacityCheck() - what refuses a file over the cap
 #include "web_request_test_backend.h"
 #include "config_write_window_check.h"  // the holder check this suite arms (#418)
@@ -355,11 +357,16 @@ void test_components_payload_reports_the_member_setting_and_active_member() {
 }
 
 // artoo-esp32's Foot Drive (#574): the hoverboard or the Sabertooth, so the
-// family offers its member setting and reports the one bound at boot.
+// family offers its member setting and reports the one bound at boot; and the
+// Dome Rotation product beside it, the SyRen 10 on the Sabertooth's wire,
+// which GET /api/config already reported and this route did not (#572).
 void test_components_payload_reports_the_foot_drive_bound_at_boot() {
     const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
+    const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
     TEST_ASSERT_NOT_NULL(sabertooth);
+    TEST_ASSERT_NOT_NULL(syren);
     driveBindFootDriveMember(sabertooth->value, (uint8_t)FootDriveProtocol::RcPwm);
+    domeRotationBindMember(syren->value);
 
     WebRequestTestBackend backend;
     WebRequest req(&backend);
@@ -368,6 +375,9 @@ void test_components_payload_reports_the_foot_drive_bound_at_boot() {
     TEST_ASSERT_NOT_NULL(strstr(backend.sentBody,
                                 "\"id\":\"foot_drive\",\"name\":\"Foot Drive\",\"selectable\":2,"
                                 "\"member_key\":\"ftd_member\",\"active_member\":\"sabertooth_2x32\"}"));
+    TEST_ASSERT_NOT_NULL(strstr(backend.sentBody,
+                                "\"id\":\"dome_rotation\",\"name\":\"Dome Rotation\",\"selectable\":2,"
+                                "\"member_key\":\"drot_member\",\"active_member\":\"syren10\"}"));
 }
 
 int main() {
