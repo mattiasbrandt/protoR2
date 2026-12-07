@@ -37,7 +37,7 @@ protoR2 works with the part. **Tested** means it has run on a real droid.
 | Dome Controller | [AstroPixels Plus](spec-sheets/astropixels-dome-controller.md) | Yes | Runs the [protoR2 version](https://github.com/mattiasbrandt/AstroPixelsPlus) of its firmware. Other versions get basic commands at best |
 | Foot Drive | [Hoverboard, hacked firmware](spec-sheets/hoverboard-hacked-firmware-foot-drive.md) | | You build and flash the hoverboard's firmware yourself |
 | | [Flipsky Mini V6 MK5](spec-sheets/flipsky-vesc-foot-drive.md) | | FireBeetle 2 only. Waiting for a builder to test it |
-| | [Sabertooth 2x32](spec-sheets/sabertooth-syren-packet-serial.md) | | The older 2x25 (V2) works too. [Setup guide](sabertooth-syren-guide.md). Waiting for a builder to test it |
+| | [Sabertooth 2x32](spec-sheets/sabertooth-syren-packet-serial.md) | | The older 2x25 (V2) takes the same commands. [Setup guide](sabertooth-syren-guide.md). Waiting for a builder to test it |
 | Sound | [CHIRP Audio Trigger](spec-sheets/chirp-audio-trigger-sound.md) | Yes | A stock module needs its speed set to 9600 |
 | | [DY-SV5W](spec-sheets/dy-sv5w-sound.md) | Yes | |
 | | [MP3 Trigger](spec-sheets/mp3-trigger-sound.md) | | Needs its speed set to 9600 and a blank track on the card |
