@@ -166,13 +166,15 @@
   //   notYetRun  the product's own words for "not yet run on a droid", in
   //              place of NOT_YET_RUN_SENTENCE: the Flipsky Mini V6 MK5 was
   //              built from the spec with no ESC to run it on (operator,
-  //              2026-12-05 on #538)
+  //              2026-12-05 on #538), and the Sabertooth and the SyRen 10
+  //              with no controller to run them on (#580)
   //   says       one line the product's card always carries: a SyRen in R/C
   //              mode is a Dome ESC, so it is the ISDT ESC70's card, and the
   //              SyRen's own card is packet serial beside a Sabertooth (#572)
   const PRODUCT_SUB_SELECTIONS = {
     esp32_gpio_ledc: { borrowsArt: "body_controller" },
     flipsky_vesc: { notYetRun: "Built from the spec. Not yet run on a droid." },
+    sabertooth_2x32: { notYetRun: "Built from the spec. Not yet run on a droid." },
     isdt_esc70: { says: "A SyRen 10 in R/C mode goes here too." },
     syren10: { says: "Beside a Sabertooth Foot Drive.", notYetRun: "Built from the spec. Not yet run on a droid." },
     hotrc_ds650: { receivers: ["sbus"] },
