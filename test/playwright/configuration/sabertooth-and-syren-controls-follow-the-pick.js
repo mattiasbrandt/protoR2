@@ -4,17 +4,17 @@
 // Dome Rotation choice offers both dome products and shows a refusal, and a
 // SyRen beside a Foot Drive that is not fitted says so.
 //
-// THE DROID. The shared fixture droid is an artoo-esp32, whose lineup carries
-// neither product and whose config has no components.footDrive, so this
-// script answers as a firebeetle2 on top of it, in this browser only:
+// THE DROID. The shared fixture droid is an artoo-esp32, which builds both
+// products since #574 but not the Flipsky Mini V6 MK5, so this script answers
+// as a firebeetle2 on top of it, in this browser only:
 //   - GET /api/identity/components is the fixture's own answer (parsed from
 //     include/component_registry.inc), with the rows the firebeetle2 builds
 //     (the Flipsky Mini V6 MK5's and the Sabertooth's Board Capability Gates)
 //     included and the Foot Drive and Dome Rotation families keyed, as
 //     componentRegistryJson() reports them there.
-//   - GET /api/config is the fixture's config plus components.footDrive and
-//     components.domeRotation's member, as docs/api.md "GET /api/config" has
-//     them on firebeetle2.
+//   - GET /api/config is the fixture's config with components.footDrive and
+//     components.domeRotation's member as docs/api.md "GET /api/config" has
+//     them on firebeetle2 (the Flipsky's protocol, ESC 2's id, pole pairs).
 //   - POST /api/config takes the Component Toggles, the two members, the
 //     Foot Drive's Settings and guided Setup's visit record, answers the
 //     config, and refuses as configApply() does (src/web/api_config_apply.cpp,
@@ -30,15 +30,16 @@
 //   b  The hoverboard picked: none of the Foot Drive's Settings show.
 //   c  The Sabertooth picked: baud, Swap and Reverse show, the connection and
 //      VESC UART rows do not, and the Swap hint shown is the motor one.
-//   d  The baud bar is lit at the droid's value, a press sends footDriveBaud
-//      and lights the press once the droid has answered.
+//   d  The baud bar offers exactly the rates the droid takes, is lit at the
+//      droid's value, and a press sends footDriveBaud and lights the press
+//      once the droid has answered.
 //   e  The Flipsky Mini V6 MK5 picked: the connection row shows and the baud
 //      row does not, and the Swap hint shown is the ESC one.
 //   f  The Dome Rotation picker offers the ISDT ESC70 and the SyRen 10.
 //   g  The SyRen picked beside a Foot Drive that is not the Sabertooth is
-//      refused: the Dome Rotation step's own line is an error naming the
-//      refusal (not the generic one), on screen beside the cards pressed, and
-//      the ESC70 stays the chosen card.
+//      refused: the Dome Rotation step's own line is an error in the page's
+//      words (not the droid's stubbed `error` string), on screen beside the
+//      cards pressed, and the ESC70 stays the chosen card.
 //   h  Both steps say their change waits for the next start, once a pick
 //      differs from what the droid started with.
 //   i  The SyRen stored and the Foot Drive Not fitted: the one line shows;
@@ -62,6 +63,9 @@ const BAUDS = (() => {
   if (!match) throw new Error('include/sabertooth_baud.h: kSabertoothBauds not found');
   return match[1].split(',').map((rate) => rate.trim()).filter(Boolean);
 })();
+// The droid's own sentence for the SyRen refusal: the page says it in its
+// own words, so row g checks this is not what is shown.
+const DOME_REFUSAL = 'The SyRen 10 rides the Sabertooth\'s wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode.';
 const FIREBEETLE_GATES = ['PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC', 'PA_CAP_DRIVE_BACKEND_SABERTOOTH'];
 const KEYED = { foot_drive: 'ftd_member', dome_rotation: 'drot_member' };
 
@@ -117,8 +121,7 @@ const installDroid = async (page) => {
         'The SyRen 10 on the dome rides the Sabertooth\'s wire. Pick another dome product first.');
     }
     if (form.domeRotationMember !== undefined && nextDome === 'syren10' && nextFoot !== 'sabertooth_2x32') {
-      return refuse(route, 'domeRotationMember', 'conflict',
-        'The SyRen 10 rides the Sabertooth\'s wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode.');
+      return refuse(route, 'domeRotationMember', 'conflict', DOME_REFUSAL);
     }
     foot.member = nextFoot;
     dome.member = nextDome;
@@ -185,6 +188,8 @@ lib.runCheck({
 
     const lit = () => page.evaluate(() => [...document.querySelectorAll('#foot-drive-baud button[aria-checked="true"]')]
       .map((button) => button.dataset.value));
+    const offeredBauds = await page.evaluate(() => [...document.querySelectorAll('#foot-drive-baud button')]
+      .map((button) => button.dataset.value));
     const before = await lit();
     const target = BAUDS[2];
     const sentBefore = droid.posts.length;
@@ -192,9 +197,9 @@ lib.runCheck({
     await settled();
     const after = await lit();
     const sent = droid.posts.slice(sentBefore).some((form) => form.footDriveBaud === target);
-    report.add('d', 'the baud bar is lit at the droid\'s value and a press saves and lights the rate',
-      lib.verdict(before.join() === BAUDS[0] && sent && after.join() === target),
-      `before=${before} sent=${sent} after=${after}`);
+    report.add('d', 'the baud bar offers the droid\'s rates, is lit at its value, and a press saves and lights the rate',
+      lib.verdict(offeredBauds.join() === BAUDS.join() && before.join() === BAUDS[0] && sent && after.join() === target),
+      `offered=${offeredBauds} bauds=${BAUDS} before=${before} sent=${sent} after=${after}`);
 
     await pick('foot_drive', 'flipsky_vesc');
     const onFlipsky = await rows();
@@ -219,7 +224,8 @@ lib.runCheck({
     const chosen = await page.evaluate(() =>
       document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate.is-chosen')?.dataset.option);
     report.add('g', 'the SyRen beside another Foot Drive is refused with its sentence and the ESC70 stays',
-      lib.verdict(refusal.error && refusal.onScreen && /Sabertooth/.test(refusal.text) && chosen === 'isdt_esc70'),
+      lib.verdict(refusal.error && refusal.onScreen && refusal.text.trim() !== ''
+        && refusal.text.replace(/\.$/, '') !== DOME_REFUSAL.replace(/\.$/, '') && chosen === 'isdt_esc70'),
       `line="${refusal.text}" onScreen=${refusal.onScreen} chosen=${chosen}`);
 
     await pick('foot_drive', 'sabertooth_2x32');
