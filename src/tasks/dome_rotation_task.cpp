@@ -46,6 +46,7 @@
 #include "dome_bearing_act.h"  // domeBearingRefusalReason() - the one copy of those reasons
 #include "dome_math.h"
 #include "dome_rotation_backend.h"  // the seam every turn and stop goes out through
+#include "dome_rotation_member.h"   // domeRotationActiveMember() - the product row bound at boot
 #include "dome_turn_calibration.h"
 #include "drive_motion.h"  // driveMotionIsDriving() - Resting Behaviour waits while driving
 #include "logging.h"
@@ -353,7 +354,7 @@ void domeRotationTaskInit() {
     // the same stop out again and holds it, which blocks.
     domeRotationBackendStop(cfg);
     PA_LOG_INFO(TAG, "Dome ESC arming (neutral=%d us for %d ms)", (int)cfg.dome_neutral_us,
-                (int)kDomeRotationBackend.startupNeutralMs);
+                (int)domeRotationActiveMember().profile->startupNeutralMs);
 
     domeRotationBackendStart(cfg);
 
