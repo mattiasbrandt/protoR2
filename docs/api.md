@@ -2056,13 +2056,15 @@ Returns current config snapshot.
   address as a number (64 is `0x40`). With the PCA9685 chosen its sixteen
   Outputs are rows on `GET /api/servo/outputs` (`pca:0`..`pca:15`), never here.
 - `components.footDrive`: the Foot Drive (#543), on `firebeetle2` only -
-  `member`, the saved choice (`hoverboard`, the default, or `flipsky_vesc`),
+  `member`, the saved choice (`hoverboard`, the default, `flipsky_vesc` or
+  `sabertooth_2x32`),
   and `activeMember`, the one DriveTask has run since the last boot; and, for
   the Flipsky Mini V6 MK5 (#544), `protocol`, the wire it is driven over
   (`rc_pwm` or `vesc_uart`), `esc2CanId`, the second ESC's CAN id over
   VESC UART as a number (255: found at start), and `polePairs`, the motors'
-  pole pairs that turn the ESCs' electrical RPM into wheel RPM. Absent on `artoo_esp32`, where
-  the hoverboard is the only Foot Drive.
+  pole pairs that turn the ESCs' electrical RPM into wheel RPM; and, for the
+  Sabertooth (#578), `baud`, the rate its UART opens at, as a word (`"9600"`).
+  Absent on `artoo_esp32`, where the hoverboard is the only Foot Drive.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2143,9 +2145,11 @@ Updates supported config fields and persists to NVS.
   beside the board's own, which keep working (#444). Saved immediately, **takes
   effect at the next reboot**. Configuration writes it.
 - components (Component Member): `footDriveMember` — the Foot Drive, a Component
-  Registry part id from the `foot_drive` category: `hoverboard` (the default)
-  or `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs, one per foot, mixed by the
-  Foot Mixer, on R/C pulse or VESC UART as `footDriveProtocol` says). Declared on `firebeetle2` only: on `artoo_esp32` the
+  Registry part id from the `foot_drive` category: `hoverboard` (the default),
+  `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs, one per foot, mixed by the
+  Foot Mixer, on R/C pulse or VESC UART as `footDriveProtocol` says) or
+  `sabertooth_2x32` (a Sabertooth 2x32 or 2x25 V2 in packet serial, mixed by
+  the Foot Mixer, at the rate `footDriveBaud` says). Declared on `firebeetle2` only: on `artoo_esp32` the
   hoverboard is the only Foot Drive, and the field is refused as one this
   droid does not take. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
@@ -2178,6 +2182,17 @@ Updates supported config fields and persists to NVS.
   ESCs report electrical RPM; wheel RPM in the drive feedback is that divided
   by this number, so set it to the motor's own count, as in VESC Tool.
   Declared on `firebeetle2` only. Takes effect at once.
+- components: `footDriveBaud(9600|19200|38400|115200)` — the rate the
+  Sabertooth Foot Drive's UART opens at (#578), for a Sabertooth set to a rate
+  other than its factory 9600, the default. `115200` exists only on a 2x32.
+  Taken as a word or a number. It matches the droid to the controller and
+  nothing more: the droid never sends command 15 and never writes the
+  controller's own baud (#562), which is set in DEScribe or with the
+  controller's DIP switches or tool. `2400` is not offered, because it cannot
+  carry a 50 Hz drive tick; it is refused like any value off the list, `400`
+  with `field` `footDriveBaud` and `reason` `out-of-range`. The other Foot
+  Drives ignore it. Declared on `firebeetle2` only, like `footDriveMember`.
+  Saved immediately, **takes effect at the next reboot**.
 - `pcaAddress(64..127)` — the PCA9685's I2C address (`0x40`..`0x7F`, base
   `0x40` plus its address jumpers); default 64 (`0x40`). Takes effect at the
   next reboot. `112`..`115` (`0x70`..`0x73`) are refused, `400` with `field`

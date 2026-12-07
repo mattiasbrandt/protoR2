@@ -151,8 +151,10 @@ struct DriveBackend {
     // decode state it keeps. Called once by DriveTask, before the first send. A
     // backend that programs a hardware timeout of its own does it here. A
     // backend that does not speak serial leaves `uart` closed: the lane's pins
-    // are then its own.
-    void (*begin)(HardwareSerial& uart);
+    // are then its own. Returns the baud it opened `uart` at, 0 when it left it
+    // closed: the profile's, or the builder's where a Setting overrides it (the
+    // Sabertooth's, #578), so DriveTask's start line names the rate on the wire.
+    uint32_t (*begin)(HardwareSerial& uart);
 
     // send()
     // Emit one command. Called every tick by DriveTask, including the zero
@@ -327,7 +329,10 @@ static_assert(componentPartExists(kSabertoothRegistryId),
 // #571). Wire facts: docs/spec-sheets/sabertooth-syren-packet-serial.md.
 //
 // Baud: 9600, the factory default of every Sabertooth this row covers (spec
-// sheet 6.4, #562). The droid never sends command 15, so it never changes the
+// sheet 6.4, #562), and the default of the footDriveBaud Setting
+// (include/sabertooth_baud.h, #578), which overrides it at boot: begin() opens
+// the UART at the stored rate, for a builder whose Sabertooth was set to
+// another one. The droid never sends command 15, so it never changes the
 // controller's stored rate.
 //
 // Starvation (spec sheet 7.1, #563): begin() arms the controller's serial
@@ -347,8 +352,9 @@ static_assert(componentPartExists(kSabertoothRegistryId),
 //
 // Bus time: the worst tick is two foot frames, one dome frame and the re-arm,
 // 16 bytes at 8N1, 160 bit-times, 16.7 ms at 9600 baud, inside the 20 ms tick
-// (spec sheet 8.2). A static_assert in the backend holds the two together, so
-// a lower baud that cannot carry the worst tick is a build error.
+// (spec sheet 8.2). A static_assert in the backend holds it to the slowest
+// rate the Setting offers, so a lower baud added to the list that cannot carry
+// the worst tick is a build error.
 //
 // Nothing is read back: packet serial is one-way, and the registry row's
 // capability word says so (#568).

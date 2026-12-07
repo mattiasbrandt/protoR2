@@ -90,6 +90,14 @@ uint8_t configCacheVescEsc2CanId();
 // (#547). Read with each telemetry reading, so the Setting is Immediate.
 uint8_t configCacheVescPolePairs();
 #endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// configCacheSabertoothBaud: components.footDrive.baud as a rate, the one the
+// Sabertooth backend opens the drive UART at (#578): 9600, 19200, 38400 or
+// 115200 (include/sabertooth_baud.h). Read once, when DriveTask starts the
+// backend, so a saved rate takes effect at the next boot. A narrow read, as
+// configCacheVescEsc2CanId() is.
+uint32_t configCacheSabertoothBaud();
+#endif
 // configCacheCadenceFloorMs: the Cadence Floor in use, in ms - the stored
 // Setting, and never zero (sequenceCadenceFloorInUse(),
 // include/sequence_bulk_centre.h).

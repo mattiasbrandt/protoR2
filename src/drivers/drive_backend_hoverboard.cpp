@@ -64,12 +64,13 @@ static DriveCurrentReport hoverboardCurrentReport() {
 }
 
 #ifdef ARDUINO_ARCH_ESP32
-static void hoverboardBegin(HardwareSerial& uart) {
+static uint32_t hoverboardBegin(HardwareSerial& uart) {
     uart.begin(kHoverboardDriveProfile.baud, SERIAL_8N1, PIN_DRIVE_RX, PIN_DRIVE_TX);
     // After begin(), never before: a mid-stream accumulator left over from a
     // prior UART session would otherwise corrupt the first new frame.
     initHoverboardFeedbackParser(&g_feedbackParser);
     g_begun = true;
+    return kHoverboardDriveProfile.baud;
 }
 
 static void hoverboardSend(HardwareSerial& uart, int16_t speed, int16_t steer) {

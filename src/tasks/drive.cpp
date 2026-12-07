@@ -73,19 +73,21 @@ void driveTask(void* pvParameters) {
     // read once here, so the loop below calls one fixed row every tick.
     const DriveBackend& backend = *driveActiveFootDriveMember().backend;
     const DriveBackendProfile& profile = *backend.profile;
-    backend.begin(driveSerial);
+    // The rate begin() opened the UART at: the profile's, or the builder's
+    // where a Setting overrides it (the Sabertooth's baud, #578).
+    const uint32_t baud = backend.begin(driveSerial);
     // A baud of 0 is a backend that speaks no serial (an R/C pulse per foot):
     // its begin() left the UART closed, so naming one here would be false.
     // A serial backend that reads nothing back (the Sabertooth's one-way
     // packet serial, #571) opened TX alone and left the RX pin unclaimed.
-    if (profile.baud != 0 && profile.reportsFeedback) {
+    if (baud != 0 && profile.reportsFeedback) {
         PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d RX=%d",
                     profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
-                    (unsigned long)profile.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
-    } else if (profile.baud != 0) {
+                    (unsigned long)baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    } else if (baud != 0) {
         PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
                     profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
-                    (unsigned long)profile.baud, PIN_DRIVE_TX);
+                    (unsigned long)baud, PIN_DRIVE_TX);
     } else {
         PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, no UART, GPIO %d and %d",
                     profile.id, profile.protocol, PIN_DRIVE_TX, PIN_DRIVE_RX);

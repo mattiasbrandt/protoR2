@@ -581,9 +581,11 @@ channels"*. ShadowMD's answer is `serialLatency = 25` ms, rate-limiting feet to
 A faster baud is the other answer. Its cost on a line that mixes V1 and V2
 controllers is the baud-sequencing order in Section 6.4, a one-time step.
 
-protoR2 stays at 9600 (#562): 12.5 ms of the 20 ms tick, written into the UART's
-buffer so the drive task does not block, and one writer sends feet and dome every
-tick (#565). Once a second the tick also re-arms the Sabertooth's timeout
+protoR2 defaults to 9600 (#562): 12.5 ms of the 20 ms tick, written into the
+UART's buffer so the drive task does not block, and one writer sends feet and dome
+every tick (#565). A builder whose Sabertooth was set to another rate sets 19200,
+38400 or 115200 on the droid to match (#578); never 2400, which cannot carry the
+tick. The droid never changes the controller's own rate. Once a second the tick also re-arms the Sabertooth's timeout
 (command 14, Section 7.1), 16 bytes and 16.7 ms, still inside the tick (#577).
 ShadowMD's lag was an Arduino flooding the wire, not the rate.
 

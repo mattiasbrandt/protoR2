@@ -278,9 +278,9 @@
             "audioTask"
           ],
           "frames": [],
-          "chain_bytes": 6944,
+          "chain_bytes": 6960,
           "stack_bytes": 8704,
-          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames _Unwind_RaiseException 1296 B, audioTask 1280 B, _svfprintf_r 1152 B, uw_init_context_1 432 B. The NVS open under the catalog observation, and the C++ unwinder its allocation can reach, put it there.",
+          "note": "Deepest route: audioTask -> publishCatalogObservation() -> Preferences::begin() -> nvs_flash_init_partition -> nvs::NVSPartitionManager::init_partition() -> nvs::NVSPartitionManager::init_custom() -> nvs::Storage::init() -> nvs::PageManager::load() -> nvs::Page::load() -> ... (33 more); widest frames audioTask 1296 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, uw_init_context_1 432 B. The NVS open under the catalog observation, and the C++ unwinder its allocation can reach, put it there. It grew 6944 -> 6960 B when ConfigSnapshot grew 940 -> 944 B (#578, the Sabertooth baud): audioTask's own frame, which holds a snapshot, rounded up one 16-byte RISC-V stack step (1280 -> 1296 B).",
           "created": "only when bootCfg.system.enable_audio: audio output is enabled at boot (ADR 0027)"
         }
       }
