@@ -396,7 +396,7 @@ The FireBeetle 2's DFR1237 shield exposes exactly **24 GPIO pins** from the ESP3
 - GPIO 52 carries the Foot Drive kill line (#542), and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them. `include/config.h` makes a second claim a build error only when it is added as a production inventory row (`include/firebeetle_required_pins.inc`); a pin declared outside the inventory is not checked against it.
 - No headroom for additional peripherals without removing an existing lane.
 
-See spec sheet "Exposed GPIO table" and the chip errata for P3 strapping pins (GPIO 4, 5, 34, 35, 36) if GPIO matrix bindings are needed.
+See spec sheet "Exposed GPIO table" and the chip errata for the P3 pins (strapping GPIO34-GPIO38, JTAG GPIO2-GPIO5) if GPIO matrix bindings are needed.
 
 ---
 
