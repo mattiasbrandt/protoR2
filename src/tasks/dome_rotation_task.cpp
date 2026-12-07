@@ -364,7 +364,9 @@ void domeRotationTaskInit() {
 
     domeRotationBackendStart(cfg);
 
-    PA_LOG_INFO(TAG, "%s armed and ready", profile.id);
+    // "done", not "armed": the SyRen 10's start-up byte goes later, from
+    // DriveTask, and this line cannot see it go.
+    PA_LOG_INFO(TAG, "%s start-up rule done", profile.id);
 }
 
 // -----------------------------------------------------------------------------
