@@ -1194,7 +1194,7 @@ products:
         - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX" }
         - { from: "S1 and 0V", to: "a 10k resistor across them", note: "keeps the wire quiet while the board starts" }
         - { from: "0V", to: "the board's ground" }
-        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only. Never to a Sabertooth 2x32's serial output" }
+        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only, pull-down to 0V here. Never to a Sabertooth 2x32's serial output" }
         - { from: "5V", to: "nothing", note: "it cannot power the board" }
       hazards:
         - "Built from the spec. Not yet run on a droid."
@@ -1755,7 +1755,7 @@ products:
         - { from: "S1", to: "the board's Foot Drive TX", note: "one way: the board talks, the Sabertooth listens" }
         - { from: "0V", to: "the board's ground" }
         - { from: "S2", to: "nothing", note: "its own serial TX. Never the kill line or a SyRen's stop input" }
-        - { from: "A1, A2", to: "the board's Foot Drive kill line", note: "optional, with DIP 6 OFF. Low stops the motors" }
+        - { from: "A1, A2", to: "the board's Foot Drive kill line", note: "optional, with DIP 6 OFF, pull-down to 0V here. Low stops the motors" }
       hazards:
         - "Built from the spec. Not yet run on a droid."
         - "On a power supply, set at least one power output as a voltage clamp, as its manual asks."
