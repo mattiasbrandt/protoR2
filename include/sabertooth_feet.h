@@ -7,7 +7,7 @@
 // address 128 (include/de_packet.h, #564). Pure logic, header-only: no
 // hardware, no FreeRTOS, no heap, so the drive backend calls it on the Core 1
 // real-time path every tick, and the native build can prove the bytes without
-// the backend that calls it (which only firebeetle2 compiles today).
+// the backend that calls it.
 //
 // WHICH FOOT IS WHICH MOTOR. The left foot is motor 1 (commands 0/1) and the
 // right foot motor 2 (commands 4/5). That is the order every Foot Drive

@@ -304,9 +304,9 @@ struct SystemConfig {
     // componentResolveMember() like sound_member, so a value this image cannot
     // drive boots the family's default, the ISDT ESC70. Written by the
     // domeRotationMember Setting on an image that carries the SyRen 10 beside
-    // the ESC70, firebeetle2 (src/config_settings.cpp, #572), whose defaults
-    // store the ESC70; elsewhere no Setting writes it, it stays 0 and resolves
-    // to the ESC70. Bound once at start (include/dome_rotation_member.h, ADR 0027). It
+    // the ESC70, both boards since #574 (src/config_settings.cpp, #572), whose
+    // defaults store the ESC70; on an image without it no Setting writes it, it
+    // stays 0 and resolves to the ESC70. Bound once at start (include/dome_rotation_member.h, ADR 0027). It
     // sits in the byte of padding after vesc_pole_pairs, so neither struct
     // grows.
     uint8_t dome_rotation_member;

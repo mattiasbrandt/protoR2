@@ -14,11 +14,13 @@
 // reports nothing, which the profile and the registry row both say (#568).
 //
 // THE TX PIN AT BOOT. A 2x25 V1 can autobaud on noise on its S1 line while the
-// host boots (spec sheet 6.4, #562). On firebeetle2 the lane's TX is GPIO20,
-// which has no boot-strapping role: docs/pin_map.md lists the board's
-// strapping pins as GPIO 4, 5, 34, 35 and 36 ("GPIO Budget and Exposed Pin
-// Constraints"). The S1 pull-down the spec sheet asks for (7.3) is wiring,
-// not firmware.
+// host boots (spec sheet 6.4, #562). The lane's TX has no boot-strapping role
+// on either board. On firebeetle2 it is GPIO20; the ESP32-P4's strapping pins
+// are GPIO34-GPIO38 (docs/spec-sheets/firebeetle2-esp32-p4-spec-sheet.md,
+// "Strapping and Boot Behaviour"). On artoo-esp32 it is GPIO16; the classic
+// ESP32's are GPIO0, GPIO2, MTDI (GPIO12), MTDO (GPIO15) and GPIO5 (ESP32
+// Series Datasheet v5.3, section 3 "Boot Configurations"). The S1 pull-down
+// the spec sheet asks for (7.3) is wiring, not firmware.
 //
 // This translation unit is the only place in the drive path that knows the
 // feet are a Sabertooth. DriveTask above it decides what to send and when; the
