@@ -50,6 +50,9 @@
     document.getElementById("dome-calibrate-holds")?.querySelectorAll("button[data-speed]") || [],
   );
 
+  const domeEscHeading = document.getElementById("dome-esc-heading");
+  const domeEscOnly = Array.from(document.querySelectorAll(".dome-settings [data-dome-esc]"));
+  const domeNoPulseHints = Array.from(document.querySelectorAll(".dome-settings [data-no-pulse]"));
   const domeTurnState = document.getElementById("dome-turn-state");
   const domeTurnMs = document.getElementById("dome-turn-ms");
   const domeTurnPct = document.getElementById("dome-turn-pct");
@@ -72,6 +75,42 @@
   // Never the box, which can hold a number the droid refused or has not been
   // sent yet; a hold under a lower limit would teach the ESC narrow ends.
   let savedSpeedLimitPct = null;
+
+  // ---------------------------------------------------------------------------
+  // Which kind of Dome Rotation product this boot runs (#580). A Dome ESC
+  // takes the R/C pulse, and its pulse calibration and the ISD Go app are its
+  // own; the SyRen 10 on packet serial takes no pulse, so those rows are
+  // hidden, the section is named for it, and the hints that name an ESC or a
+  // pulse say their data-no-pulse words. Read off the bound product's
+  // protocol (components.domeRotation.activeMember through the lineup,
+  // data/component_picker.js), never its id, and never off the reported
+  // pulse: that is 0 whenever the Dome Rotation task is not running, which an
+  // ESC70 with Dome Rotation switched off would read as no pulse. An image
+  // with no member (artoo-esp32) runs the ISDT ESC70, and a lineup not read
+  // yet leaves the page as a Dome ESC's.
+  // ---------------------------------------------------------------------------
+  const PULSE_PROTOCOL = "rc_pwm";
+  const ESC_HEADING = domeEscHeading?.textContent || "";
+  let boundMember = null;
+
+  const boundNoPulsePart = () => {
+    if (!boundMember) return null;
+    const part = window.ComponentPicker?.partOf?.(boundMember) || null;
+    return part && part.protocol !== PULSE_PROTOCOL ? part : null;
+  };
+  const takesPulse = () => boundNoPulsePart() === null;
+
+  // The hints' own words, read once, for a product that takes a pulse.
+  const hintWords = new Map(domeNoPulseHints.map((hint) => [hint, hint.textContent]));
+
+  const paintDomeProduct = () => {
+    const noPulse = boundNoPulsePart();
+    domeEscOnly.forEach((element) => {
+      element.hidden = noPulse !== null;
+    });
+    setText(domeEscHeading, noPulse ? noPulse.name : ESC_HEADING);
+    paintSlowHints();
+  };
 
   const FEEDBACK_BASE_CLASS = "feedback";
 
@@ -349,6 +388,13 @@
   };
 
   const paintSlowHints = () => {
+    // No pulse, no pulse figures: the words for the product, and nothing
+    // pointing at a Smallest turn that is not on the page.
+    if (!takesPulse()) {
+      domeNoPulseHints.forEach((hint) => setText(hint, hint.dataset.noPulse));
+      return;
+    }
+    domeNoPulseHints.forEach((hint) => setText(hint, hintWords.get(hint)));
     const off = typed(domeSmallestTurn) !== "" && Number(typed(domeSmallestTurn)) === 0;
     const full = off ? nearerPulseUs(1) : null;
     setText(domeSpeedLimitHint, full !== null
@@ -564,7 +610,8 @@
     if (domeRndPauseMin && domeRotation.rndPauseMin !== undefined) domeRndPauseMin.value = domeRotation.rndPauseMin;
     if (domeRndPauseMax && domeRotation.rndPauseMax !== undefined) domeRndPauseMax.value = domeRotation.rndPauseMax;
     if (domeRndMoveMs && domeRotation.rndMoveMs !== undefined) domeRndMoveMs.value = domeRotation.rndMoveMs;
-    paintSlowHints();
+    boundMember = components.domeRotation?.activeMember || null;
+    paintDomeProduct();
     renderTurnSnapshot(domeRotation);
 
     setDomeHardwareEnabled(Boolean(components.domeRotation?.enabled));
@@ -688,6 +735,9 @@
   // one fallback poll for the whole shell (data/live_reading.js).
   window.PALiveReading.subscribe(renderReading);
   window.PADomeBearing?.subscribe(renderBearing);
+  // The lineup that says what the bound product takes can answer after the
+  // config.
+  window.ComponentPicker?.onChange?.(paintDomeProduct);
 
   // -------------------------------------------------------------------------
   // Boot — load config then start status subscription
@@ -711,6 +761,7 @@
       "/live_reading.js": "live updates",
       "/dome_bearing.js": "where the dome points",
       "/shell.js": "page layout",
+      "/component_picker.js": "the component lineup",
       "/dome.js": "dome control",
     });
     SECTIONS.forEach(([name, load, label]) =>
