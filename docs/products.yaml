@@ -1708,7 +1708,7 @@ products:
     wiring_card:
       supply: "its own drive battery, 6-33.6 V. None from the board"
       draw: "UNKNOWN. Rated 32 A per motor, 64 A peak"
-      logic: "3.3 V into its S1. No level shifter"
+      logic: "3.3 V in. No level shifter"
       setup:
         - { item: "DIP 1, 2", setting: "OFF", note: "serial" }
         - { item: "DIP 3", setting: "OFF on a battery, ON on a power supply", note: "OFF stops the motors before the battery runs flat" }
