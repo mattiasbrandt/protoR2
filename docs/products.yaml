@@ -1214,9 +1214,10 @@ products:
         at 128): the dome's power rides DriveTask's tick through the dome packet
         mailbox (include/dome_packet_mailbox.h, #577). Storing it with any other
         Foot Drive is refused, and a droid that boots with one anyway runs the ISDT
-        ESC70's row, the R/C pulse on the dome pin. Built where the Sabertooth is,
-        firebeetle2 (PA_CAP_DRIVE_BACKEND_SABERTOOTH): artoo-esp32 has no spare UART
-        for a second wire, and firebeetle2 no free pin (#559, #560).
+        ESC70's row, the R/C pulse on the dome pin. Built wherever the Sabertooth
+        is (PA_CAP_DRIVE_BACKEND_SABERTOOTH), both boards since #574. Neither has a
+        second wire for it: artoo-esp32 has no spare UART, and firebeetle2 no free
+        pin (#559, #560).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
@@ -1837,9 +1838,9 @@ products:
       and out of scope (#568). The row's capability word is 0 (no feedback), and
       every surface already decides by that bit.
 
-      Board sets: on firebeetle2 it is to take the Foot Drive lane (#559). On
-      artoo-esp32 it may replace the hoverboard on S1, picked at runtime; ADR 0029
-      and ADR 0042 were amended 2026-12-06 (#567). No driver exists yet.
+      Board sets: on firebeetle2 it takes the Foot Drive lane (#559, #571). On
+      artoo-esp32 it replaces the hoverboard on S1, picked at runtime (#574); ADR
+      0029 and ADR 0042 were amended 2026-12-06 (#567).
 
       Builder provisioning is work for the docs, not the code: DIP switches,
       address 128, the battery-type switch, the baud setting, and on a 2x32 the
