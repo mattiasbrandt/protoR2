@@ -122,6 +122,25 @@ class BoardLabelCheck(unittest.TestCase):
         loose = "<p>W1</p>\n"
         self.assertEqual(1, len(Tree(self.stack, html=loose).findings()))
 
+    def test_a_wiring_cards_from_is_the_products_own_terminal(self):
+        # A wiring card's wires[].from is the product's side, its terminal as
+        # printed on the product (a Sabertooth's S1), so it is not this board's
+        # legend. Its `to` and `note` are the board's side or plain copy, and
+        # the same mark there is a finding (#575).
+        card = lambda wire: (
+            '<script type="application/json" id="wiring-product-cards">'
+            '{"widget_box":{"supply":"5 V","wires":[' + wire + '],"hazards":[]}}</script>\n'
+        )
+        terminal = card('{"from":"W1","to":"the board\'s widget TX","note":"one way"}')
+        self.assertEqual([], Tree(self.stack, html=terminal).findings())
+        in_to = card('{"from":"RX","to":"W1","note":"one way"}')
+        self.assertEqual(1, len(Tree(self.stack, html=in_to).findings()))
+        in_note = card('{"from":"RX","to":"the board\'s widget TX","note":"beside W1"}')
+        self.assertEqual(1, len(Tree(self.stack, html=in_note).findings()))
+        # Another JSON block's "from" is not a card's.
+        elsewhere = '<script type="application/json" id="other">{"from":"W1"}</script>\n'
+        self.assertEqual(1, len(Tree(self.stack, html=elsewhere).findings()))
+
     def test_the_lane_manifests_header_comment_is_not_read_as_a_lane(self):
         # `Define PA_BOARD_LANE(name, ...)` in the header once produced a lane
         # called `name` and a finding about an unlabelled `enable_name`.

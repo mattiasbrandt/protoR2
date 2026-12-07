@@ -134,12 +134,13 @@ families:
     member_key: drot_member
     comment: |
       Dome Rotation has a member setting where the image carries more than one
-      Dome Rotation product: firebeetle2, where the SyRen 10 on packet serial is
-      built beside the ISDT ESC70 (#572). "drot_member" is its NVS key, the
-      domeRotationMember Setting (src/config_settings.cpp), declared only on
-      such an image and bound once at boot (include/dome_rotation_member.h); on
-      artoo-esp32 the ISDT ESC70 is the only member and identity reports no key
-      (componentCategoryMemberKey()).
+      Dome Rotation product: wherever the Sabertooth is built
+      (PA_CAP_DRIVE_BACKEND_SABERTOOTH), the SyRen 10 on packet serial is built
+      beside the ISDT ESC70 (#572), and since #574 that is both boards.
+      "drot_member" is its NVS key, the domeRotationMember Setting
+      (src/config_settings.cpp), declared only on such an image and bound once
+      at boot (include/dome_rotation_member.h); an image with the ISDT ESC70
+      alone would report no key (componentCategoryMemberKey()).
     section: |
       Dome Rotation -- what turns the dome.
 
@@ -158,20 +159,20 @@ families:
     member_key: ftd_member
     comment: |
       Foot Drive has a member setting where the image carries more than one
-      Foot Drive: firebeetle2, where the Flipsky Mini V6 MK5 is built beside the
-      hoverboard (#543). "ftd_member" is its NVS key, the footDriveMember
-      Setting (src/config_settings.cpp), declared only on such an image; on
-      artoo-esp32 the hoverboard is the only member and identity reports no key
-      (componentCategoryMemberKey()).
+      Foot Drive: firebeetle2 builds the Flipsky Mini V6 MK5 and the Sabertooth
+      2x32 beside the hoverboard (#543, #571), and artoo-esp32 the Sabertooth
+      (#574). "ftd_member" is its NVS key, the footDriveMember Setting
+      (src/config_settings.cpp), declared only on such an image; an image with
+      the hoverboard alone would report no key (componentCategoryMemberKey()).
     section: |
       Foot Drive -- what drives the feet.
 
       The capability word is the ONE declaration of whether a Foot Drive reports
       readings back (include/drive_capabilities.h). The drive backend profile reads
       the hoverboard's bit from this row rather than restating it
-      (include/drive_backend.h), so the two cannot disagree. The two roadmap rows declare 0: whether
-      a Sabertooth or a VESC reports back over the seam is #304's open follow-up,
-      and a bit on either row would answer it here. One exception, because a row
+      (include/drive_backend.h), so the two cannot disagree. The Sabertooth 2x32
+      declares 0: its legacy packets are write-only, and reading a 2x32 back is
+      its CRC protocol, out of scope (#568). One exception, because a row
       carries one protocol: the Flipsky Mini V6 MK5 declares 0, its R/C PWM
       answer, and its VESC UART profile declares feedback itself (#547,
       include/drive_backend.h). So the pages read the bound profile's answer
@@ -1181,7 +1182,7 @@ products:
     sheet: sabertooth-syren-packet-serial.md
     wiring_card:
       supply: "its own battery, 6-24 V. None from the board"
-      draw: "UNKNOWN. Rated 10 A, 15 A peak"
+      draw: "UNKNOWN. Rated 10 A, 8 A at 24 V, 15 A peak"
       logic: "UNKNOWN"
       setup:
         - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire" }
@@ -1189,9 +1190,18 @@ products:
         - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
         - { item: "DIP 4", setting: "down", note: "packet serial: address 129, the dome" }
         - { item: "DIP 5, 6", setting: "up", note: "packet serial" }
-      wires: []
-      hazards: []
-      source: "4.2, 4.4, 5.1, 5.2"
+      wires:
+        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX" }
+        - { from: "S1 and 0V", to: "a 10k resistor across them", note: "keeps the wire quiet while the board starts" }
+        - { from: "0V", to: "the board's ground" }
+        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only, pull-down to 0V here. Never to a Sabertooth 2x32's serial output" }
+        - { from: "5V", to: "nothing", note: "it cannot power the board" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "Power it together with the board. A SyRen switched on by itself stays deaf until the droid restarts."
+        - "No serial timeout is known for it. If the board stops talking, the dome may keep turning."
+        - "Its 5V terminal gives 100 mA, and only 10 mA above 12.6 V. Never power the board from it."
+      source: "4.2, 4.4, 5.1, 5.2, 6.4, 7.1, 7.2, 7.3"
     notes: |
       Two ways onto the Dome Rotation lane (#309, #565):
       - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
@@ -1204,9 +1214,10 @@ products:
         at 128): the dome's power rides DriveTask's tick through the dome packet
         mailbox (include/dome_packet_mailbox.h, #577). Storing it with any other
         Foot Drive is refused, and a droid that boots with one anyway runs the ISDT
-        ESC70's row, the R/C pulse on the dome pin. Built where the Sabertooth is,
-        firebeetle2 (PA_CAP_DRIVE_BACKEND_SABERTOOTH): artoo-esp32 has no spare UART
-        for a second wire, and firebeetle2 no free pin (#559, #560).
+        ESC70's row, the R/C pulse on the dome pin. Built wherever the Sabertooth
+        is (PA_CAP_DRIVE_BACKEND_SABERTOOTH), both boards since #574. Neither has a
+        second wire for it: artoo-esp32 has no spare UART, and firebeetle2 no free
+        pin (#559, #560).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
@@ -1740,9 +1751,16 @@ products:
         - { item: "DIP 6", setting: "ON", note: "OFF only with the optional stop wire to A1 and A2" }
         - { item: "Serial Timeout", setting: "anything but Infinity", note: "in DEScribe. On Infinity a dropped wire leaves the feet turning" }
         - { item: "Baud", setting: "9600", note: "in DEScribe. Another rate works once the droid is set to match" }
-      wires: []
-      hazards: []
-      source: "4.5, 5.2"
+      wires:
+        - { from: "S1", to: "the board's Foot Drive TX", note: "one way: the board talks, the Sabertooth listens" }
+        - { from: "0V", to: "the board's ground" }
+        - { from: "S2", to: "nothing", note: "its own serial TX. Never the kill line or a SyRen's stop input" }
+        - { from: "A1, A2", to: "the board's Foot Drive kill line", note: "optional, with DIP 6 OFF, pull-down to 0V here. Low stops the motors" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "On a power supply, set at least one power output as a voltage clamp, as its manual asks."
+        - "DIP recipes from other droid projects are for the 2x25 and wrong on a 2x32. Use the Set up list."
+      source: "4.5, 5.2, 7.2"
     notes: |
       The lineup names the Sabertooth 2x32 (#561). Dimension Engineering marks the
       2x25 discontinued and points at the 2x32, and Printed Droid steers builders
@@ -1820,9 +1838,9 @@ products:
       and out of scope (#568). The row's capability word is 0 (no feedback), and
       every surface already decides by that bit.
 
-      Board sets: on firebeetle2 it is to take the Foot Drive lane (#559). On
-      artoo-esp32 it may replace the hoverboard on S1, picked at runtime; ADR 0029
-      and ADR 0042 were amended 2026-12-06 (#567). No driver exists yet.
+      Board sets: on firebeetle2 it takes the Foot Drive lane (#559, #571). On
+      artoo-esp32 it replaces the hoverboard on S1, picked at runtime (#574); ADR
+      0029 and ADR 0042 were amended 2026-12-06 (#567).
 
       Builder provisioning is work for the docs, not the code: DIP switches,
       address 128, the battery-type switch, the baud setting, and on a 2x32 the

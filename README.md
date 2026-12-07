@@ -116,18 +116,20 @@ run on a real droid.
 |  | PCA9685 | ✓ |  |  |
 |  | Pololu Maestro |  |  | ✓ |
 | <img src="docs/images/families/dome-rotation.svg" width="20" height="20" alt=""> **Dome Rotation** | ISDT ESC70 (RC ESC) | ✓ | ✓ |  |
-|  | SyRen 10 |  |  | ✓ |
+|  | SyRen 10 | ✓ |  |  |
 | <img src="docs/images/families/dome-controller.svg" width="20" height="20" alt=""> **Dome Controller** | AstroPixels Plus | ✓ | ✓ |  |
 |  | Teeces |  |  | ✓ |
 | <img src="docs/images/families/foot-drive.svg" width="20" height="20" alt=""> **Foot Drive** | Hoverboard, hacked firmware | ✓ |  |  |
 |  | Flipsky Mini V6 MK5 | ✓ |  |  |
-|  | Sabertooth 2x32 |  |  | ✓ |
+|  | Sabertooth 2x32 | ✓ |  |  |
 | <img src="docs/images/families/sound.svg" width="20" height="20" alt=""> **Sound** | DY-SV5W | ✓ | ✓ |  |
 |  | MP3 Trigger | ✓ |  |  |
 |  | CHIRP Audio Trigger | ✓ | ✓ |  |
 |  | DFPlayer Mini |  |  | ✓ |
 
 The Flipsky Mini V6 MK5 runs on the FireBeetle 2 only, and is waiting for a builder to test it.
+The Sabertooth 2x32 and the SyRen 10 are waiting for a builder to test them too
+([setup guide](docs/sabertooth-syren-guide.md)).
 
 [Full support detail](docs/goal.md#target-hardware-profile)
 

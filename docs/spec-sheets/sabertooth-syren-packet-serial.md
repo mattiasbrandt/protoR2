@@ -26,7 +26,8 @@ test that would settle them.
 
 Covers packet serial, the four operating modes, DIP switch configuration, both
 products' electrical limits, the safety mechanisms, the shared bus, the library,
-and how the astromech hobby uses these.
+and how the astromech hobby uses these. How a builder sets the two up and wires
+them for protoR2 is the [Sabertooth and SyRen guide](../sabertooth-syren-guide.md).
 
 The Sabertooth 2x32 is covered: it speaks the same 4-byte packets as the 2x25
 (Section 4.5). Its manual: *"For compatibility with existing programs, Sabertooth
@@ -206,6 +207,10 @@ marked ON and OFF, and its manual gives every setting that way:
   default setting for battery protect is Lithium Polymer."* The options are
   Lithium Polymer or Lithium Ion, LiFePO4, Lead Acid, NiMH, NiCd and Custom. An
   SLA droid sets DIP 3 OFF and the type to Lead Acid.
+- **On a power supply, a voltage clamp.** The manual's "Power Supply" section
+  (p. 12): *"At least one of the power outputs should be configured as a voltage
+  clamp when using a power supply."* How a power output is set up as a clamp is
+  in a part of the manual not yet read here.
 - **DIP 4** ON = packet serial or plain-text serial (it answers either); OFF =
   legacy Simplified Serial.
 - **DIP 5** sets the packet serial address: *"The ON position sets address 128,
@@ -718,6 +723,11 @@ it is not optional.
    sees; no DE document says whether an address byte meant for another driver
    counts. Expected, unverified. Test: a SyRen 10 and a Sabertooth on one line,
    powered with the controller; the dome answers a turn after boot, or does not.
+9. **What rail S2's internal pull-up goes to, and how strong it is.** The 2x25 V2
+   and SyRen 10 manuals say only *"pulled high internally"* (Section 7.2). If it
+   pulls up to 5 V, a 3.3 V GPIO holding S2 high against it, as the optional
+   stop wire does (#566), is unmeasured. Expected, unverified. Test: S2's
+   open-circuit voltage on a powered SyRen, then the current into a 3.3 V source.
 
 ## 13. Sources
 
