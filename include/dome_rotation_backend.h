@@ -65,11 +65,12 @@ static_assert(componentPartExists(kIsdtEsc70RegistryId),
 // startup, return throttle to center position and maintain for two seconds to
 // clear the error"; docs/spec-sheets/isdt-esc70-dome-esc.md).
 //
-// Only one row exists, so it is selected unconditionally. A second Dome
-// Rotation product - #309's SyRen 10 on packet serial - adds its own row here
-// and the selection between them (a Board Capability Gate, as
-// include/drive_backend.h selects its row, or the stored Component Member),
-// with its own start-up rule (an autobaud byte) and its own stop.
+// Which row a boot runs is the stored Component Member, bound once in setup()
+// (include/dome_rotation_member.h, #579); the Dome Rotation task reads the
+// bound row, never this one by name. Only this row exists, so the binding
+// always lands on it. A second Dome Rotation product - the SyRen 10 on packet
+// serial (#572) - adds its own row here and to that binding's table, with its
+// own start-up rule (an autobaud byte) and its own stop.
 inline constexpr DomeRotationBackendProfile kDomeRotationBackend = {
     .id = kIsdtEsc70RegistryId,
     .protocol = componentPartProtocol(kIsdtEsc70RegistryId),

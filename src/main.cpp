@@ -29,6 +29,7 @@
 #include "console_task.h"
 #include "reaction_task.h"
 #include "dome_link.h"
+#include "dome_rotation_member.h"
 #include "dome_rotation_task.h"
 #include "drive.h"
 #include "drive_arbiter.h"
@@ -480,6 +481,10 @@ void setup() {
     // its gate -- resolves to the hoverboard. The protocol is bound with it:
     // the Flipsky Mini V6 MK5's R/C pulse or VESC UART (#544).
     driveBindFootDriveMember(bootCfg.system.foot_drive_member, bootCfg.system.foot_drive_protocol);
+    // The Dome Rotation product's row (#579), bound the same way and for the
+    // same reasons, before domeRotationTaskInit() reads its start-up rule. A
+    // stored value this image cannot drive resolves to the ISDT ESC70.
+    domeRotationBindMember(bootCfg.system.dome_rotation_member);
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     // The kill line follows the member just bound, so it is claimed here and
     // not earlier; it is held low from here until DriveTask's first frame, and

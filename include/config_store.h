@@ -299,6 +299,16 @@ struct SystemConfig {
     // not read. Read with each telemetry reading, so a saved value applies to
     // the next one.
     uint8_t vesc_pole_pairs;
+    // Which Dome Rotation product is fitted (#579): a Component Registry part
+    // `value` in the Dome Rotation family, resolved through
+    // componentResolveMember() like sound_member, so a value this image cannot
+    // drive boots the family's default, the ISDT ESC70. Written by the
+    // domeRotationMember Setting on an image that declares it
+    // (src/config_settings.cpp); elsewhere it stays 0 and resolves to the
+    // ESC70. Bound once at start (include/dome_rotation_member.h, ADR 0027). It
+    // sits in the byte of padding after vesc_pole_pairs, so neither struct
+    // grows.
+    uint8_t dome_rotation_member;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -441,6 +451,10 @@ struct ConfigSnapshot {
 // #547 added SystemConfig.vesc_pole_pairs: SystemConfig grew 558 -> 560 B,
 // and ConfigSnapshot's own alignment padding took the two bytes, so it stayed
 // at 940. Measured off a host build of this header.
+//
+// #579 added SystemConfig.dome_rotation_member in the one-byte hole after
+// vesc_pole_pairs: SystemConfig stayed 560 B and ConfigSnapshot 940. Measured
+// off a host build of this header.
 static_assert(sizeof(ConfigSnapshot) == 940,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
