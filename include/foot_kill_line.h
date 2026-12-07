@@ -12,7 +12,7 @@
 //   - Sabertooth 2x25 and SyRen: S2. In packet serial *"the S2 input is
 //     configured as an active-low emergency stop. It is pulled high
 //     internally"*, and *"all the S2 inputs can be tied together"*, so the
-//     one line can stop the feet' 2x25 and the dome's SyRen together
+//     one line can stop the feet's 2x25 and the dome's SyRen together
 //     (docs/spec-sheets/sabertooth-syren-packet-serial.md 7.2).
 //   - Sabertooth 2x32: A1 and A2, enabled with DIP 6 OFF: *"This emergency
 //     stop is active low and internally pulled down. To enable the M1 output,
