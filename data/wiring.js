@@ -633,10 +633,10 @@
   // One card for each fitted product that has one: on the screen it opens on
   // the row of the parts wiring table its product is on, and on paper every
   // one follows Power wiring (operator, 2026-10-01 on #463). A card's facts -
-  // supply, draw, logic level, each wire, the hazards - are its product's
-  // wiring card in docs/products.yaml, generated into the image
-  // (tools/generate_wiring_cards.py) and handed over in the model as `cards`,
-  // keyed by Component Registry id.
+  // supply, draw, logic level, what to set on the product, each wire, the
+  // hazards - are its product's wiring card in docs/products.yaml, generated
+  // into the image (tools/generate_wiring_cards.py) and handed over in the
+  // model as `cards`, keyed by Component Registry id.
   // Nothing here restates one. An image built without them hands over none,
   // and then no row offers a card and the paper has no section for them: no
   // heading and no placeholder (ADR 0065, amended 2026-09-30).
@@ -651,8 +651,9 @@
   // cannot name two different pins. A product no lane and no Output reports
   // (the dome ESC, the RC receiver: UNSEEN below) gets no pins line.
   //
-  // The markup is plain: a heading, a definition list, two lists. The saved
-  // bench copy has no stylesheet, and this is what reads on paper without one.
+  // The markup is plain: a heading, a definition list, up to three lists. The
+  // saved bench copy has no stylesheet, and this is what reads on paper
+  // without one.
   // ---------------------------------------------------------------------------
   // Whose Outputs a body servo controller's card lists: the board's own, or an
   // expander's channels (productPins() below, fittedProducts()).
@@ -684,6 +685,12 @@
       `<li><b>${esc(wire.from)}</b> to ${esc(wire.to)}` +
       (wire.note ? ` <span class="wcard-note">- ${esc(wire.note)}</span>` : "") +
       `</li>`).join("");
+    // What the builder sets on the product itself before it is wired (#581):
+    // its switches and settings. Most cards carry none.
+    const setup = (card.setup || []).map((entry) =>
+      `<li><b>${esc(entry.item)}</b> ${esc(entry.setting)}` +
+      (entry.note ? ` <span class="wcard-note">- ${esc(entry.note)}</span>` : "") +
+      `</li>`).join("");
     const hazards = card.hazards.map((hazard) => `<li>${esc(hazard)}</li>`).join("");
     return (
       `<section class="wcard" data-product="${escAttr(product.id)}">` +
@@ -693,6 +700,7 @@
       cardFact("Supply", esc(card.supply)) +
       cardFact("Draw", esc(card.draw)) +
       cardFact("Logic", esc(card.logic)) +
+      (setup ? cardFact("Set up", `<ul>${setup}</ul>`) : "") +
       (wires ? cardFact("Wires", `<ul>${wires}</ul>`) : "") +
       (hazards ? cardFact("Hazards", `<ul class="wcard-hazards">${hazards}</ul>`) : "") +
       `</dl></section>`

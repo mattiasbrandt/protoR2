@@ -33,7 +33,8 @@ This generator refuses, each because the alternative ships something wrong:
 
   - two products with one id: the page finds a card by it;
   - a card whose product names no `sheet`, or a sheet that is not there;
-  - a missing or unknown field, or a value that is not a quoted string: YAML
+  - a missing or unknown field (only `setup` may be left out), or a value
+    that is not a quoted string: YAML
     reads a bare `5` or `off` as a number or a boolean, and a card is text;
   - a `source` naming a section its sheet does not have. Every line of a
     card is proven by a section, so a citation of nothing is a guess;
@@ -80,7 +81,12 @@ GENERATOR_NAME = rel(__file__)
 CARDS_ELEMENT_ID = "wiring-product-cards"
 
 FIELDS = ("supply", "draw", "logic", "wires", "hazards", "source")
+# A card may also carry a Set up list: what the builder sets on the product
+# itself before it is wired, such as its DIP switches (#581). A card without
+# one is generated exactly as before, with no `setup` key at all.
+OPTIONAL_FIELDS = ("setup",)
 WIRE_FIELDS = ("from", "to", "note")
+SETUP_FIELDS = ("item", "setting", "note")
 
 FENCE_RE = re.compile(r"^```.*?^```\s*$", re.M | re.S)
 HEADING_RE = re.compile(r"^#{1,6} +(.+?)\s*$", re.M)
@@ -138,7 +144,7 @@ def read_card(where, card, headings, problems):
         problems.append(f"{where}: `wiring_card` holds no mapping")
         return None
     for key in card:
-        if key not in FIELDS:
+        if key not in FIELDS and key not in OPTIONAL_FIELDS:
             problems.append(f"{where}: unknown field `{key}`")
     for key in FIELDS:
         if key not in card:
@@ -164,6 +170,22 @@ def read_card(where, card, headings, problems):
         if "note" in wire:
             row["note"] = _text(where, f"{at}.note", wire["note"], problems)
         out["wires"].append(row)
+
+    if "setup" in card:
+        setup = card["setup"]
+        if not isinstance(setup, list):
+            problems.append(f"{where}: `setup` must be a list")
+            setup = []
+        out["setup"] = []
+        for position, entry in enumerate(setup):
+            at = f"setup[{position}]"
+            if not isinstance(entry, dict) or any(key not in SETUP_FIELDS for key in entry):
+                problems.append(f"{where}: `{at}` must be a mapping of item, setting and an optional note")
+                continue
+            row = {key: _text(where, f"{at}.{key}", entry.get(key), problems) for key in ("item", "setting")}
+            if "note" in entry:
+                row["note"] = _text(where, f"{at}.note", entry["note"], problems)
+            out["setup"].append(row)
 
     hazards = card["hazards"]
     if not isinstance(hazards, list):
