@@ -583,7 +583,9 @@ controllers is the baud-sequencing order in Section 6.4, a one-time step.
 
 protoR2 stays at 9600 (#562): 12.5 ms of the 20 ms tick, written into the UART's
 buffer so the drive task does not block, and one writer sends feet and dome every
-tick (#565). ShadowMD's lag was an Arduino flooding the wire, not the rate.
+tick (#565). Once a second the tick also re-arms the Sabertooth's timeout
+(command 14, Section 7.1), 16 bytes and 16.7 ms, still inside the tick (#577).
+ShadowMD's lag was an Arduino flooding the wire, not the rate.
 
 ## 9. The library, and where it contradicts itself
 
