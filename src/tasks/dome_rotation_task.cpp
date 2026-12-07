@@ -404,11 +404,6 @@ void domeRotationTask(void* pvParameters) {
             hwmLogged = true;
         }
 
-        // Every tick, the sleeping and estopped ones included: what is on the
-        // wire stays there until this tick writes something else. A packet
-        // backend's output goes stale without it (domeRotationBackendHold()).
-        domeRotationBackendHold();
-
         // Read safety state under mutex
         taskENTER_CRITICAL(&robotStateMux);
         bool estop = robotState.estop;
@@ -432,6 +427,8 @@ void domeRotationTask(void* pvParameters) {
                 // discard while sleeping
             }
             hasCommand = false;
+            // The tick's hold, as at the loop's end: the stop above restated.
+            domeRotationBackendHold();
             esp_task_wdt_reset();
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
@@ -689,6 +686,14 @@ void domeRotationTask(void* pvParameters) {
                 }
             }
         }
+
+        // Every tick, the sleeping one above and estopped ones included, what
+        // is on the wire is restated: a packet backend's output goes stale
+        // without it (domeRotationBackendHold()). Last, after the estop, the
+        // silence stop and the random moves have written, so a tick that
+        // stops the dome restates the stop and never the power it replaced
+        // (#572 review N1).
+        domeRotationBackendHold();
 
         // Feed watchdog
         esp_task_wdt_reset();
