@@ -655,7 +655,7 @@
   const saveEscConfig = async () => {
     if (!window.PAApi) return;
     if (!domeHardwareEnabled) {
-      showFeedback(escFeedback, "Dome ESC settings unavailable: switch Dome Rotation on in Configuration.", "warning");
+      showFeedback(escFeedback, "Switch Dome Rotation on in Configuration to save these.", "warning");
       return;
     }
 
