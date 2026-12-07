@@ -187,7 +187,7 @@ curl -s http://artoo.local/api/identity
 #### Example response
 
 ```json
-{"droidName":"artoo","mdnsUseName":true,"board":"artoo_esp32","learned_sequence_cap":5,"learned_sequence_max_bytes":12288,"board_capabilities":{"PA_CAP_NATIVE_WIFI":true,"PA_CAP_HOSTED_WIFI":false,"PA_CAP_DRIVE_BACKEND_HOVERBOARD":true,"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC":false,"PA_CAP_DRIVE_BACKEND_SABERTOOTH":false,"PA_CAP_DEDICATED_AUDIO_UART":false},"board_lanes":{"drive":{"uart":1,"tx":16,"rx":17},"audio":{"uart":2,"tx":26,"rx":35},"protor2link":{"uart":2,"tx":33,"rx":34,"baud":9600,"protocol":"marcduino"}},"build_flags":{"PA_HEAP_PROFILE":false,"PA_HEAP_TRACING":false,"PA_ADMISSION_TRACE":false}}
+{"droidName":"artoo","mdnsUseName":true,"board":"artoo_esp32","learned_sequence_cap":5,"learned_sequence_max_bytes":12288,"board_capabilities":{"PA_CAP_NATIVE_WIFI":true,"PA_CAP_HOSTED_WIFI":false,"PA_CAP_DRIVE_BACKEND_HOVERBOARD":true,"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC":false,"PA_CAP_DRIVE_BACKEND_SABERTOOTH":true,"PA_CAP_FOOT_KILL_LINE":false,"PA_CAP_DEDICATED_AUDIO_UART":false},"board_lanes":{"drive":{"uart":1,"tx":16,"rx":17},"audio":{"uart":2,"tx":26,"rx":35},"protor2link":{"uart":2,"tx":33,"rx":34,"baud":9600,"protocol":"marcduino"}},"build_flags":{"PA_HEAP_PROFILE":false,"PA_HEAP_TRACING":false,"PA_ADMISSION_TRACE":false}}
 ```
 
 ### POST /api/identity
@@ -219,7 +219,7 @@ curl -s -X POST http://artoo.local/api/identity \
 #### Example response
 
 ```json
-{"droidName":"r2d2","mdnsUseName":true,"board":"artoo_esp32","learned_sequence_cap":5,"learned_sequence_max_bytes":12288,"board_capabilities":{"PA_CAP_NATIVE_WIFI":true,"PA_CAP_HOSTED_WIFI":false,"PA_CAP_DRIVE_BACKEND_HOVERBOARD":true,"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC":false,"PA_CAP_DRIVE_BACKEND_SABERTOOTH":false,"PA_CAP_DEDICATED_AUDIO_UART":false},"board_lanes":{"drive":{"uart":1,"tx":16,"rx":17},"audio":{"uart":2,"tx":26,"rx":35},"protor2link":{"uart":2,"tx":33,"rx":34,"baud":9600,"protocol":"marcduino"}},"build_flags":{"PA_HEAP_PROFILE":false,"PA_HEAP_TRACING":false,"PA_ADMISSION_TRACE":false}}
+{"droidName":"r2d2","mdnsUseName":true,"board":"artoo_esp32","learned_sequence_cap":5,"learned_sequence_max_bytes":12288,"board_capabilities":{"PA_CAP_NATIVE_WIFI":true,"PA_CAP_HOSTED_WIFI":false,"PA_CAP_DRIVE_BACKEND_HOVERBOARD":true,"PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC":false,"PA_CAP_DRIVE_BACKEND_SABERTOOTH":true,"PA_CAP_FOOT_KILL_LINE":false,"PA_CAP_DEDICATED_AUDIO_UART":false},"board_lanes":{"drive":{"uart":1,"tx":16,"rx":17},"audio":{"uart":2,"tx":26,"rx":35},"protor2link":{"uart":2,"tx":33,"rx":34,"baud":9600,"protocol":"marcduino"}},"build_flags":{"PA_HEAP_PROFILE":false,"PA_HEAP_TRACING":false,"PA_ADMISSION_TRACE":false}}
 ```
 
 ### GET /api/identity/components
@@ -241,8 +241,8 @@ this one runs to roughly 5.5 KB; it is sent chunked.
       where the family has no member setting on this image. Always present,
       whatever `selectable` says. A family has a member setting only where this
       image can drive more than one of its members: the Foot Drive has one on
-      `firebeetle2`, where the Flipsky Mini V6 MK5 is built beside the hoverboard, and
-      none on `artoo_esp32`.
+      both boards, where the Sabertooth 2x32 (and on `firebeetle2` the Flipsky
+      Mini V6 MK5) is built beside the hoverboard.
     - `active_member`: the member in use, or `null` where the family has no
       member setting or none is fitted. For Sound and the Body servo
       controller it is the member the controller has been running since its
@@ -2034,7 +2034,7 @@ checked as it arrives and lands only whole.
 Returns current config snapshot.
 
 - Success: `200` JSON including:
-- `drive`: speed limits, presets, web timeout, the Foot Mixer settings (`footReverseLeft`, `footReverseRight`, `footSwap`, firebeetle2 only), stationary
+- `drive`: speed limits, presets, web timeout, the Foot Mixer settings (`footReverseLeft`, `footReverseRight`, `footSwap`, where a Foot Drive beside the hoverboard is built), stationary
 - `rc`: input mode, `member` (the RC Radio: a Radio Controller registry id, or
   `""` with none chosen), SBUS timeout, `sbus.recvCh2`, and `activeInputMode`, the
   input mode the droid started with (#371). A saved `inputMode` that differs
@@ -2055,23 +2055,23 @@ Returns current config snapshot.
   while a change waits for a restart; and `pcaAddress`, the PCA9685's I2C
   address as a number (64 is `0x40`). With the PCA9685 chosen its sixteen
   Outputs are rows on `GET /api/servo/outputs` (`pca:0`..`pca:15`), never here.
-- `components.footDrive`: the Foot Drive (#543), on `firebeetle2` only -
-  `member`, the saved choice (`hoverboard`, the default, `flipsky_vesc` or
-  `sabertooth_2x32`),
+- `components.footDrive`: the Foot Drive (#543), on both boards -
+  `member`, the saved choice (`hoverboard`, the default, `flipsky_vesc` on
+  `firebeetle2`, or `sabertooth_2x32`),
   and `activeMember`, the one DriveTask has run since the last boot; and, for
   the Flipsky Mini V6 MK5 (#544), `protocol`, the wire it is driven over
   (`rc_pwm` or `vesc_uart`), `esc2CanId`, the second ESC's CAN id over
   VESC UART as a number (255: found at start), and `polePairs`, the motors'
   pole pairs that turn the ESCs' electrical RPM into wheel RPM; and, for the
   Sabertooth (#578), `baud`, the rate its UART opens at, as a word (`"9600"`).
-  Absent on `artoo_esp32`, where the hoverboard is the only Foot Drive.
+  `protocol`, `esc2CanId` and `polePairs` are absent on `artoo_esp32`, which
+  carries no Flipsky Mini V6 MK5.
 - `components.domeRotation.member` and `components.domeRotation.activeMember`:
-  the Dome Rotation product (#572), on `firebeetle2` only - the saved choice
+  the Dome Rotation product (#572), on both boards - the saved choice
   (`isdt_esc70`, the default, or `syren10`) and the one the Dome Rotation task
   has run since the last boot. They differ while a change waits for a restart,
   and where a `syren10` is stored beside a Foot Drive that is not the
-  Sabertooth, which boots `isdt_esc70`. Absent on `artoo_esp32`, where the
-  ISDT ESC70 is the only Dome Rotation product.
+  Sabertooth, which boots `isdt_esc70`.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2125,7 +2125,7 @@ Updates supported config fields and persists to NVS.
 
 - Supported form fields include:
 - drive: `speedLimitMax(0..600)`, `speedPresetSlow(0..600)`, `speedPresetNormal(0..600)`, `speedPresetTurbo(0..600)`, `webDriveTimeoutMs(100..5000)`, `stationary(bool)`
-- drive (Foot Mixer, bool, default `false`): `footReverseLeft`, `footReverseRight`, `footSwap`. For a Foot Drive whose two foot controllers cannot mix speed and steer themselves (Flipsky Mini V6 MK5): the droid sends `speed + steer` to the left foot and `speed - steer` to the right, each held to the speed limit, then swaps the two when `footSwap` is set, then reverses the left and right outputs as set. Swap comes first, so `footReverseLeft` always acts on what ends up on the left. Present only on a board that can carry a Flipsky Mini V6 MK5 (firebeetle2); elsewhere they are absent from GET and a POST naming one is refused. The Flipsky Mini V6 MK5 backend reads them on every drive frame; a hoverboard mixes for itself and ignores all three.
+- drive (Foot Mixer, bool, default `false`): `footReverseLeft`, `footReverseRight`, `footSwap`. For a Foot Drive that cannot mix speed and steer itself (Flipsky Mini V6 MK5, Sabertooth 2x32): the droid sends `speed + steer` to the left foot and `speed - steer` to the right, each held to the speed limit, then swaps the two when `footSwap` is set, then reverses the left and right outputs as set. Swap comes first, so `footReverseLeft` always acts on what ends up on the left. Present on every board that can carry a Flipsky Mini V6 MK5 or a Sabertooth (both boards today); elsewhere they would be absent from GET and a POST naming one refused. Those backends read them on every drive frame; a hoverboard mixes for itself and ignores all three.
 - servo: `cadenceFloorMs(50..5000)` — the Cadence Floor: the least time, in ms, between two body Outputs the droid starts itself (back to centre, the power-up pass, a pose, a Gesture, a flutter's legs). Steps an author wrote keep their own timing. The default, 450, is the dome's measured figure; nobody has measured the body's. Takes effect from the next move. The Console's `servo.config.cadence-floor` sets the same value. GET also reads `servo.cadenceFloorSource`: `dome` while the value is the dome's figure, `builder` once another has been set. It is a reading, ignored on POST.
 - system: `logLevel(1..4|error|warning|info|debug)` — 1 Error, 2 Warning, 3 Info, 4 Debug; the words are taken as well as the numbers, at every door (the Console's `system.config.log-level` takes the same), and GET always reads the number. Emission changes immediately; the log ring's depth follows the saved level at the next reboot.
 - rc: `rcInputMode(standard_pwm|single_sbus|dual_sbus|elrs|not_fitted)` (`elrs`: ELRS is roadmap, so a request that would change the mode to `elrs` is refused (400, `rcInputMode elrs is not read by this firmware yet`); a droid that stored it earlier keeps it, may state it again, and its RC path behaves as with no receiver. `not_fitted`: no Radio Controller at all, a droid driven from the web alone; storing it also clears `rcMember` and sets `enableRcCh1`..`enableRcCh6` false, each unless the same request states it, and the RC path starts nothing, so the SBUS boot lock and the two radio failsafe layers stand down), `rcMember` (the RC Radio: a Radio Controller registry id), `sbusTimeoutMs(50..1000)`, `sbusRecvCh2(bool)`
@@ -2156,9 +2156,9 @@ Updates supported config fields and persists to NVS.
   `flipsky_vesc` (two Flipsky Mini V6 MK5 ESCs, one per foot, mixed by the
   Foot Mixer, on R/C pulse or VESC UART as `footDriveProtocol` says) or
   `sabertooth_2x32` (a Sabertooth 2x32 or 2x25 V2 in packet serial, mixed by
-  the Foot Mixer, at the rate `footDriveBaud` says). Declared on `firebeetle2` only: on `artoo_esp32` the
-  hoverboard is the only Foot Drive, and the field is refused as one this
-  droid does not take. Anything else is `400`
+  the Foot Mixer, at the rate `footDriveBaud` says). `flipsky_vesc` on
+  `firebeetle2` only; on `artoo_esp32` the choice is the hoverboard or the
+  Sabertooth. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
   While the Dome Rotation product is `syren10` - the one this request sent,
   else the saved one - anything but `sabertooth_2x32` is `400` with `field`
@@ -2171,9 +2171,8 @@ Updates supported config fields and persists to NVS.
   product (#572), a Component Registry part id from the `dome_rotation`
   category: `isdt_esc70` (the default; a Dome ESC, the R/C pulse on the dome
   pin, which a SyRen in R/C mode also takes) or `syren10` (a SyRen 10 in packet
-  serial at address 129, on the Sabertooth's wire). Declared on `firebeetle2`
-  only: on `artoo_esp32` the ISDT ESC70 is the only Dome Rotation product, and
-  the field is refused as one this droid does not take. Any other value is
+  serial at address 129, on the Sabertooth's wire), on both boards. Any other
+  value is
   `400` `{"ok":false,"error":"domeRotationMember is not a dome rotation product this firmware can drive"}`.
   `syren10` beside a Foot Drive that is not `sabertooth_2x32` - the one this
   request sent, else the saved one - is `400` with `field` `domeRotationMember`
@@ -2188,8 +2187,8 @@ Updates supported config fields and persists to NVS.
   left foot's ESC (ESC 1) on the drive lane, with the right foot's ESC (ESC 2)
   reached over a CAN cable from ESC 1 (`COMM_FORWARD_CAN`). Both send duty; the
   ESCs' app must be set in VESC Tool to match (PPM, or an app that starts the
-  UART). The hoverboard ignores it. Declared on `firebeetle2` only, like
-  `footDriveMember`. Saved immediately, **takes effect at the next reboot**.
+  UART). The hoverboard ignores it. Declared on `firebeetle2` only, the one
+  board that carries the Flipsky Mini V6 MK5. Saved immediately, **takes effect at the next reboot**.
 - components: `footDriveEsc2CanId(0..255)` — ESC 2's CAN id over VESC UART
   (#544). `255`, the default, finds it at start: ESC 1 is asked which ids
   answer on CAN (`COMM_PING_CAN`, a few seconds), and exactly one id is ESC 2.
@@ -2217,7 +2216,7 @@ Updates supported config fields and persists to NVS.
   controller's DIP switches or tool. `2400` is not offered, because it cannot
   carry a 50 Hz drive tick; it is refused like any value off the list, `400`
   with `field` `footDriveBaud` and `reason` `out-of-range`. The other Foot
-  Drives ignore it. Declared on `firebeetle2` only, like `footDriveMember`.
+  Drives ignore it. Declared on both boards, like `footDriveMember`.
   Saved immediately, **takes effect at the next reboot**.
 - `pcaAddress(64..127)` — the PCA9685's I2C address (`0x40`..`0x7F`, base
   `0x40` plus its address jumpers); default 64 (`0x40`). Takes effect at the

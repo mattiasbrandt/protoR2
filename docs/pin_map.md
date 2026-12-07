@@ -75,11 +75,16 @@ S3 — Dome Control
 | PCB Header | Function | TX GPIO | RX GPIO | Baud | Protocol |
 |------------|----------|---------|---------|------|----------|
 | S0 | USB debug | 1 | 3 | 115200 | Standard UART0 |
-| S1 | Foot Drive (hoverboard) | 16 | 17 | 115200 | Gen2.x 8-byte frames |
+| S1 | Foot Drive: hoverboard (default) or Sabertooth 2x32 | 16 | 17 | 115200 hoverboard; 9600 Sabertooth by default | Hoverboard: Gen2.x 8-byte frames. Sabertooth: packet serial, TX only, RX unclaimed |
 | S2 | Sound module | 26 | 35 | 9600 | The fitted module's serial protocol: DY-SV5W, MP3 Trigger or CHIRP (TX primary, RX for status queries) |
 | S3 | protoR2link (slip ring) | 33 | 34 | 9600 | Marcduino ASCII, bidirectional |
 
 **Notes:**
+- The Foot Drive member is picked at runtime and takes effect at the next boot (#574). With the
+  Sabertooth fitted, a SyRen 10 in packet serial shares S1's TX line at address 129; with any other
+  Foot Drive, a SyRen runs in R/C mode on the DOME header (GPIO 25). This board has no Foot Drive
+  kill line (#567): a Sabertooth that loses its feed relies on its own serial timeout, which the
+  droid arms (expected, unverified).
 - GPIO 34 (S3 RX) and GPIO 35 (S2 RX) are ESP32 input-only pins — they cannot be used as outputs.
 - GPIO 35 has no internal pull-up (GPIO 34-39 have none), so S2 RX needs an external pull-up to 3.3 V for an unplugged MP3 Trigger to sit idle; floating, it fills the soft-UART RX with noise until the firmware switches that interrupt off for a backoff (#417).
 - SBUS1 (GPIO 15) and SBUS2 (GPIO 13) use the ESP32 RMT peripheral, not hardware UARTs,
