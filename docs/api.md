@@ -2160,6 +2160,10 @@ Updates supported config fields and persists to NVS.
   hoverboard is the only Foot Drive, and the field is refused as one this
   droid does not take. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
+  While the Dome Rotation product is `syren10` - the one this request sent,
+  else the saved one - anything but `sabertooth_2x32` is `400` with `field`
+  `footDriveMember` and `reason` `conflict` (#572):
+  `{"ok":false,"error":"The SyRen 10 on the dome rides the Sabertooth's wire. Pick another dome product first."}`.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.

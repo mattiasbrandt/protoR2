@@ -910,23 +910,35 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The SyRen 10 on packet serial rides the Sabertooth's wire: DriveTask's
     // Sabertooth backend is the one thing that carries its packet (#565,
-    // #577). Storing it beside any other Foot Drive is refused (#572), judged
-    // with the Foot Drive it will be stored beside - the one this request
-    // sent, else the stored one - as the dome pulses are. Only when the
-    // request sent the Dome Rotation product; a droid that reaches the pair
-    // anyway (a Foot Drive changed afterwards) boots the ISDT ESC70's R/C
-    // pulse instead (domeRotationBindMember()). The sentence points the
-    // builder at that same way out: a SyRen in R/C mode on the dome pin.
-    if (configParamHas(params, "domeRotationMember")) {
+    // #577). So the pair is refused whichever half a request moves (#572):
+    // storing the SyRen beside any other Foot Drive, and moving the Foot Drive
+    // off the Sabertooth while the SyRen stays (operator, 2026-12-07). Judged
+    // on what will be stored - each member as this request sent it, else as
+    // stored - as the dome pulses are, so a request that changes both to a
+    // pair that works is taken. A droid that reaches the pair anyway (a stored
+    // Foot Drive this image cannot drive) boots the ISDT ESC70's R/C pulse
+    // instead (domeRotationBindMember()).
+    const bool domeMemberSent = configParamHas(params, "domeRotationMember");
+    if (domeMemberSent || configParamHas(params, "footDriveMember")) {
         const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
         const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
         const SystemConfig& system = working->system;
         if (syren != nullptr && system.dome_rotation_member == syren->value &&
             (sabertooth == nullptr || system.foot_drive_member != sabertooth->value)) {
-            setError(result,
-                     "The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a "
-                     "Sabertooth. Without one, wire it to the dome pin in R/C mode.",
-                     ApplyRefusalReason::Conflict, "domeRotationMember");
+            // The sentence follows the half the request moved: the dome
+            // product points to R/C mode on the dome pin, the Foot Drive to
+            // the dome product that holds it.
+            if (domeMemberSent) {
+                setError(result,
+                         "The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a "
+                         "Sabertooth. Without one, wire it to the dome pin in R/C mode.",
+                         ApplyRefusalReason::Conflict, "domeRotationMember");
+            } else {
+                setError(result,
+                         "The SyRen 10 on the dome rides the Sabertooth's wire. Pick another "
+                         "dome product first.",
+                         ApplyRefusalReason::Conflict, "footDriveMember");
+            }
             return;
         }
     }
