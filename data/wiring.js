@@ -111,6 +111,26 @@
     protor2link: "Dome link",
   };
 
+  // ---------------------------------------------------------------------------
+  // Which way a lane's signal runs, and whose lane a product is on
+  //
+  // Both are read off the fitted product's Component Protocol (the lineup's
+  // row, include/component_registry.inc), never off its id. DE packet serial
+  // is written and never read: the droid opens that UART with no RX pin
+  // (src/drivers/drive_backend_sabertooth.cpp, #571), so a lane carrying only
+  // packet-serial products is TX only. Not the Foot Drive's reportsFeedback:
+  // the Flipsky Mini V6 MK5 on R/C PWM reports nothing back and still uses
+  // both of the lane's pins, one pulse per foot.
+  //
+  // And packet serial is one wire, the Foot Drive's: DriveTask is its one
+  // writer, and a SyRen 10 on packet serial rides it at its own address
+  // (#572). So a Dome Rotation product on packet serial is on the Foot Drive's
+  // lane, not on its own toggle's pin, which is the R/C pulse's.
+  // ---------------------------------------------------------------------------
+  const PACKET_SERIAL = "de_packet_serial";
+  const ONE_WAY_PROTOCOLS = new Set([PACKET_SERIAL]);
+  const PACKET_SERIAL_LANE = "drive";
+
   const esc = (value) => window.PAUtils.escapeHtml(value);
   const escAttr = (value) => window.PAUtils.escapeAttr(value);
 
@@ -162,9 +182,17 @@
   // ---------------------------------------------------------------------------
   // The Board Lanes: the serial links, one wire each
   // ---------------------------------------------------------------------------
-  const loomRows = ({ lanes = {}, components = {}, capabilities = {} } = {}) => {
+  //
+  // `products` are the fitted products (fittedProducts() below), each with the
+  // lane it is on and its protocol. A lane is one way when every product on it
+  // speaks a one-way protocol; a lane no product names keeps both ways, which
+  // is what a model with no products (the printed copy's tests, an unanswered
+  // picker) has always drawn.
+  const loomRows = ({ lanes = {}, components = {}, capabilities = {}, products = [] } = {}) => {
     const toggles = componentIndex(components);
     return Object.keys(lanes).map((key) => {
+      const carried = products.filter((product) => product.lane === key);
+      const oneWay = carried.length > 0 && carried.every((product) => ONE_WAY_PROTOCOLS.has(product.protocol));
       const lane = lanes[key] || {};
       const on = switchedOn(toggles, key);
       const name = LANE_NAMES[key] || key;
@@ -181,6 +209,7 @@
         rx: lane.rx,
         label: labelOf(toggles, key),
         shared,
+        oneWay,
         on,
       };
     });
@@ -387,7 +416,8 @@
   // The line type says what the wire carries. A Board Lane is a serial link,
   // TX and RX - two conductors and a signal both ways - so it is drawn as a
   // pair with an arrow at each end. A servo wire's signal is one conductor
-  // running out to the part, so it is one line with one arrow.
+  // running out to the part, so it is one line with one arrow, and so is a
+  // one-way lane's, TX alone (laneWire()).
   const svgLink = (index, { key, ink, pair, silk, detail, name, role, note }) => {
     const y = TOP + index * ROW_H + ROW_H / 2;
     const from = BOARD_X + BOARD_W;
@@ -515,23 +545,31 @@
 
   // Where a Board Lane is routed, as the firmware reports it: on its wire in
   // the drawing, and beside its product's wiring card.
-  const laneDetail = (lane) => `UART ${lane.uart} - TX ${lane.tx} / RX ${lane.rx}`;
+  // A one-way lane names its TX pin only: an RX the product never answers on
+  // is not a wire to run (loomRows()).
+  const laneDetail = (lane) =>
+    lane.oneWay ? `UART ${lane.uart} - TX ${lane.tx}` : `UART ${lane.uart} - TX ${lane.tx} / RX ${lane.rx}`;
 
+  // A one-way lane is one signal conductor out to the product, so it is drawn
+  // as a servo wire is: one line, one arrow (svgLink()).
   const laneWire = (lane, order) => ({
     key: lane.key,
     ink: wireInk(order, `lane:${lane.key}`),
-    pair: true,
+    pair: !lane.oneWay,
     silk: lane.label,
     detail: laneDetail(lane),
     name: lane.name,
-    role: "serial, both ways",
+    role: lane.oneWay ? "serial, one way" : "serial, both ways",
     note: laneNote(lane),
   });
 
   // A UART is crossed: this board's TX lands on the far end's RX (docs/pin_map.md,
   // "Dome Control slip ring wiring").
   const LANE_SHARED = "shares its UART with the dome link, RX only";
-  const laneNote = (lane) => (lane.shared ? LANE_SHARED : "TX to the far end's RX, RX to its TX, and ground");
+  const laneNote = (lane) =>
+    lane.shared ? LANE_SHARED
+      : lane.oneWay ? "TX to the far end's RX, and ground"
+        : "TX to the far end's RX, RX to its TX, and ground";
 
   // Only the wires a builder has run are drawn (operator, 2026-09-29 on #411:
   // "the drawing should only draw the actaul lines (wires) currently
@@ -738,9 +776,10 @@
 
   // The links as the table lists them, read only: every Board Lane the
   // firmware reports, by what the board prints for it, with where it is
-  // routed while its component is fitted. `product` is the fitted product on
-  // the link where this image carries its wiring card (#458), and `route` is
-  // where the link is switched.
+  // routed while its component is fitted. `product` is the fitted product of
+  // the link's own family (its Component Toggle is the lane's: `home`) where
+  // this image carries its wiring card (#458), and `route` is where the link
+  // is switched.
   //
   // Then a row for each fitted product with a card that no row above carries:
   // the dome's ESC, the radio and its receiver, which no Board Lane reports
@@ -752,6 +791,11 @@
   // where the config carries a label. Where it is routed nothing reports, so
   // that cell is empty rather than guessed. The board's own card and the
   // card of the Outputs on it are the board group's (boardCards()).
+  //
+  // A product on another family's lane - a SyRen 10 on packet serial, on the
+  // Foot Drive's wire (#572) - gets such a row too, and there the lane does
+  // report where it is routed: its label and its pins, as the lane's row
+  // says them, whether or not the Foot Drive is fitted.
   const ownsBoardCard = (product) => product.family === BOARD_FAMILY || Boolean(product.outputs);
 
   const linkRows = (model = {}) => {
@@ -759,9 +803,8 @@
     const lanes = loomRows(model);
     const toggles = componentIndex(model.components);
     const route = { href: MOVES.configuration.href, label: "Configuration" };
-    return [
-      ...lanes.map((lane) => {
-        const product = lane.on ? carded.find((each) => each.lane === lane.key) : null;
+    const laneRows = lanes.map((lane) => {
+        const product = lane.on ? carded.find((each) => each.lane === lane.key && each.home === lane.key) : null;
         return {
           key: lane.key,
           name: lane.name,
@@ -772,19 +815,24 @@
           product: product ? { id: product.id, name: product.name } : null,
           route,
         };
-      }),
+      });
+    return [
+      ...laneRows,
       ...carded
-        .filter((product) => !ownsBoardCard(product) && !lanes.some((lane) => lane.on && lane.key === product.lane))
-        .map((product) => ({
-          key: `product:${product.id}`,
-          name: product.title || product.name,
-          output: labelOf(toggles, product.lane),
-          note: "",
-          wire: "",
-          fitted: true,
-          product: { id: product.id, name: product.name },
-          route,
-        })),
+        .filter((product) => !ownsBoardCard(product) && !laneRows.some((row) => row.product?.id === product.id))
+        .map((product) => {
+          const lane = lanes.find((each) => each.key === product.lane);
+          return {
+            key: `product:${product.id}`,
+            name: product.title || product.name,
+            output: lane ? lane.label || `UART ${lane.uart}` : labelOf(toggles, product.lane),
+            note: "",
+            wire: lane ? `serial · ${laneDetail(lane)}` : "",
+            fitted: true,
+            product: { id: product.id, name: product.name },
+            route,
+          };
+        }),
     ];
   };
 
@@ -1358,9 +1406,14 @@
     { family: "body_servo_controller", outputs: true },
   ];
 
+  // Every fitted product, whether or not this image carries its card: the
+  // lane a product is on and the protocol it speaks are what the drawing and
+  // the table read a lane's direction from (loomRows()), and an image with no
+  // cards (artoo-esp32's) draws its lanes too. Only cardedProducts() asks for
+  // a card.
   const fittedProducts = () => {
     const picker = window.ComponentPicker;
-    if (!productCards || !picker?.answered?.()) return [];
+    if (!picker?.answered?.()) return [];
     const toggles = componentIndex(components);
     const found = [];
     PRODUCT_FAMILIES.forEach(({ family, toggle = "", outputs = false, titled = false }) => {
@@ -1373,21 +1426,25 @@
       // is another product and the image carries a card for it.
       const parts = outputs
         ? [picker.partOf(BOARD_GPIO_PRODUCT),
-          chosen && chosen.id !== BOARD_GPIO_PRODUCT && Object.hasOwn(productCards, chosen.id) ? chosen : null]
+          chosen && chosen.id !== BOARD_GPIO_PRODUCT && productCards && Object.hasOwn(productCards, chosen.id) ? chosen : null]
         : [chosen];
       parts.filter(Boolean).forEach((part) => {
         // A Board Lane's key is its Component Toggle's, folded to lower case
-        // (componentIndex() above).
+        // (componentIndex() above): that is the family's `home`. A product on
+        // packet serial is on the Foot Drive's lane wherever its family's
+        // toggle is (PACKET_SERIAL_LANE).
         // `outputs` says whose Outputs the card lists (productPins()).
         const owns = !outputs ? "" : part.id === BOARD_GPIO_PRODUCT ? OWNS_BOARD_OUTPUTS : OWNS_EXPANDER_OUTPUTS;
-        found.push({ id: part.id, name: part.name, family, title, lane: toggle.toLowerCase(), outputs: owns });
+        const home = toggle.toLowerCase();
+        const lane = part.protocol === PACKET_SERIAL ? PACKET_SERIAL_LANE : home;
+        found.push({ id: part.id, name: part.name, family, title, home, lane, protocol: part.protocol, outputs: owns });
       });
     });
     if (!picker.isRadioNotFitted()) {
       // The radio and the receiver it talks to are two products of one
       // family, and each is a row of its own.
       [[picker.chosenPart("radio_controller"), "Radio Controller"], [picker.chosenReceiverPart(), "RC receiver"]].forEach(([part, title]) => {
-        if (part) found.push({ id: part.id, name: part.name, family: "radio_controller", title, lane: "", outputs: "" });
+        if (part) found.push({ id: part.id, name: part.name, family: "radio_controller", title, home: "", lane: "", protocol: part.protocol, outputs: "" });
       });
     }
     return found;
