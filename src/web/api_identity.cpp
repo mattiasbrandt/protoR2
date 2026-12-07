@@ -117,8 +117,8 @@ void handleComponentsGet(WebRequest& req) {
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER,
                                          configCacheReadActiveBodyServoMember());
     // The Foot Drive's is the backend DriveTask was bound to at boot (#543),
-    // pinned only where the family has a member setting in this image: on
-    // artoo-esp32 the hoverboard is the only Foot Drive and nothing is chosen.
+    // pinned only where the family has a member setting in this image: one
+    // that carries a Foot Drive beside the hoverboard.
     const ComponentCategoryEntry* footDrive = componentCategory(COMPONENT_CATEGORY_FOOT_DRIVE);
     const ComponentPartEntry* footDriveMember = driveActiveFootDriveMember().part;
     if (footDrive != nullptr && componentCategoryMemberKey(*footDrive) != nullptr &&

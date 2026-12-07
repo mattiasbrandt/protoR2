@@ -43,6 +43,19 @@
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 
+// The wire half -- begin(), send(), pollFeedback() and the UART they drive --
+// is the firmware's alone. Decided here, before config_cache.h: on the native
+// build that header reaches the Arduino.h stub (through Preferences.h), which
+// defines ARDUINO_ARCH_ESP32 too, so an #ifdef below it would build the wire
+// half against a DriveBackend row that drive_backend.h, parsed above without
+// the stub, declared without those members. PA_NATIVE_TEST_STUBS is what tells
+// the two builds apart.
+#if defined(ARDUINO_ARCH_ESP32) && !PA_NATIVE_TEST_STUBS
+#define PA_SABERTOOTH_WIRE 1
+#else
+#define PA_SABERTOOTH_WIRE 0
+#endif
+
 #include "component_registry.h"
 #include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick;
                            // configCacheSabertoothBaud() -- the baud, once in begin()
@@ -52,7 +65,7 @@
 #include "sabertooth_baud.h"
 #include "sabertooth_feet.h"
 
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
 #include <Arduino.h>  // millis()
 #include <HardwareSerial.h>
 #include "soc/soc_caps.h"  // SOC_UART_FIFO_LEN
@@ -109,7 +122,7 @@ static DriveCurrentReport sabertoothCurrentReport() {
     return DriveCurrentReport::NotReported;
 }
 
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
 // The lane's RX pin, left to nobody: HardwareSerial::begin() keeps a negative
 // pin unchanged, and on a UART opened for the first time that is no pin, so
 // the RX pad is never attached (arduino-esp32 3.3.7, HardwareSerial.cpp and
@@ -210,13 +223,13 @@ static void sabertoothSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
 static bool sabertoothPollFeedback(HardwareSerial& /*uart*/, DriveFeedback* /*out*/) {
     return false;
 }
-#endif  // ARDUINO_ARCH_ESP32
+#endif  // PA_SABERTOOTH_WIRE
 
 const DriveBackend kSabertoothDriveBackend = {
     .profile = &kSabertoothDriveProfile,
     .currentReport = sabertoothCurrentReport,
     .linkWord = nullptr,  // a one-way wire has no link state to report
-#ifdef ARDUINO_ARCH_ESP32
+#if PA_SABERTOOTH_WIRE
     .begin = sabertoothBegin,
     .send = sabertoothSend,
     .pollFeedback = sabertoothPollFeedback,
