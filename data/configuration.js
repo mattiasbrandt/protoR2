@@ -166,6 +166,13 @@ const BOARD_LABELS = {
     setFeedbackState(featureFeedback, message, variant);
   };
 
+  // A step's own line for a pick the droid refused, keyed as guided Setup
+  // keys its steps: the form's line is at its foot, a screen below the cards
+  // the pick was made on, so the refusal is said beside them too (#580).
+  const pickFeedback = new Map([...document.querySelectorAll("[data-pick-feedback]")]
+    .map((line) => [line.dataset.pickFeedback, line]));
+  const clearPickFeedback = () => pickFeedback.forEach((line) => setFeedbackState(line, ""));
+
   // What a builder calls the protocol the firmware names on a lane. A word
   // this table does not know is shown as the firmware sent it.
   const PROTOCOL_WORDS = { marcduino: "Marcduino" };
@@ -874,8 +881,9 @@ const BOARD_LABELS = {
     const requestEditGeneration = featureEditGeneration;
     const requestRcChangeGeneration = rcChangeGeneration;
     setFeatureFeedback("Saving...");
+    // Outside the try: a refusal is worded with what was sent.
+    const body = new URLSearchParams();
     try {
-      const body = new URLSearchParams();
       Object.values(featureToggles).forEach((toggle) => {
         if (toggle.input && toggle.available) {
           body.set(toggle.form, toggle.input.checked ? "true" : "false");
@@ -900,6 +908,7 @@ const BOARD_LABELS = {
       const savedAt = new Date().toLocaleTimeString();
       const timing = waitingTiming();
       setFeatureFeedback(TIMING.saved(timing, savedAt), "success");
+      clearPickFeedback();
       paintRowTimings();
       notifyTimingChange();
     } catch (error) {
@@ -909,6 +918,12 @@ const BOARD_LABELS = {
       // the saved line reads it, so a next start is not lost any more than a
       // restart is.
       setFeatureFeedback(TIMING.failed(window.PAApi.messageFor(error), waitingTiming()), "error");
+      // The step whose Setting the droid named says it too, beside its cards.
+      const refusedStep = Object.keys(STEP_SETTINGS).find((key) => STEP_SETTINGS[key].includes(error?.field));
+      if (refusedStep && pickFeedback.has(refusedStep)) {
+        const said = window.PAApi.messageFor(error, body).replace(/\.$/, "");
+        setFeedbackState(pickFeedback.get(refusedStep), `${said}.`, "error");
+      }
       // A refused pick is read back rather than left on screen: the cards
       // then show what the droid holds, not the answer it did not take.
       if (carriedPick) loadFeatures({ afterRefusal: true });

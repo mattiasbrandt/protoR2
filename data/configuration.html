@@ -159,6 +159,9 @@
         <div class="note note-info" role="note">
           <span id="label-desc-enable_drive" class="component-label-desc">Wire it to <strong id="label-enable_drive"></strong>.</span>
         </div>
+        <!-- A pick the droid refused, said here beside the cards rather than
+             only at the form's foot, a screen below (data/configuration.js). -->
+        <div class="feedback" data-pick-feedback="drive" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_drive">
           <label class="toggle-switch">
             <input type="checkbox" id="enable-drive" name="enableDrive">
@@ -224,6 +227,7 @@
              never opens the wire (#572, #580). data/configuration.js shows it
              where the two answers meet. -->
         <p class="note note-info hidden" id="dome-rotation-needs-feet" role="note"></p>
+        <div class="feedback" data-pick-feedback="domerot" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_dome_esc">
           <label class="toggle-switch">
             <input type="checkbox" id="enable-dome-esc" name="enableDomeRotation">

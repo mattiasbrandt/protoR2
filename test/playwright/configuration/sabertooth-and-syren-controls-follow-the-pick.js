@@ -36,8 +36,9 @@
 //      row does not, and the Swap hint shown is the ESC one.
 //   f  The Dome Rotation picker offers the ISDT ESC70 and the SyRen 10.
 //   g  The SyRen picked beside a Foot Drive that is not the Sabertooth is
-//      refused: the form's line is an error naming the refusal (not the
-//      generic one), and the ESC70 stays the chosen card.
+//      refused: the Dome Rotation step's own line is an error naming the
+//      refusal (not the generic one), on screen beside the cards pressed, and
+//      the ESC70 stays the chosen card.
 //   h  Both steps say their change waits for the next start, once a pick
 //      differs from what the droid started with.
 //   i  The SyRen stored and the Foot Drive Not fitted: the one line shows;
@@ -210,14 +211,16 @@ lib.runCheck({
     await pick('dome_rotation', 'syren10');
     await page.waitForTimeout(600);
     const refusal = await page.evaluate(() => {
-      const line = document.getElementById('feature-feedback');
-      return { text: line.textContent, error: line.classList.contains('error') };
+      const line = document.querySelector('[data-pick-feedback="domerot"]');
+      const box = line.getBoundingClientRect();
+      const onScreen = box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+      return { text: line.textContent, error: line.classList.contains('error'), onScreen };
     });
     const chosen = await page.evaluate(() =>
       document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate.is-chosen')?.dataset.option);
     report.add('g', 'the SyRen beside another Foot Drive is refused with its sentence and the ESC70 stays',
-      lib.verdict(refusal.error && /Sabertooth/.test(refusal.text) && chosen === 'isdt_esc70'),
-      `line="${refusal.text}" chosen=${chosen}`);
+      lib.verdict(refusal.error && refusal.onScreen && /Sabertooth/.test(refusal.text) && chosen === 'isdt_esc70'),
+      `line="${refusal.text}" onScreen=${refusal.onScreen} chosen=${chosen}`);
 
     await pick('foot_drive', 'sabertooth_2x32');
     await pick('dome_rotation', 'syren10');
