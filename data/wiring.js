@@ -129,7 +129,6 @@
   // ---------------------------------------------------------------------------
   const PACKET_SERIAL = "de_packet_serial";
   const ONE_WAY_PROTOCOLS = new Set([PACKET_SERIAL]);
-  const PACKET_SERIAL_LANE = "drive";
 
   const esc = (value) => window.PAUtils.escapeHtml(value);
   const escAttr = (value) => window.PAUtils.escapeAttr(value);
@@ -698,8 +697,18 @@
   const OWNS_BOARD_OUTPUTS = "board";
   const OWNS_EXPANDER_OUTPUTS = "expander";
 
+  // A product on another family's lane whose own family is switched off - a
+  // SyRen 10 on packet serial with the Foot Drive not fitted - is on no wire:
+  // DriveTask, the wire's one writer, never opens it then, and no firmware
+  // fallback exists (src/tasks/drive.cpp, #572, operator 2026-12-07). Said in
+  // Configuration's words for the same case (data/configuration.js
+  // paintDomeNeedsFeet()), so the two pages agree (#582).
+  const NOT_WIRED = "not wired";
+  const laneOffReason = (lane) => `${lane.name} not fitted`;
+
   const productPins = (product, model) => {
     const lane = product.lane ? loomRows(model).find((each) => each.key === product.lane) : null;
+    if (lane && !lane.on) return [NOT_WIRED, laneOffReason(lane)];
     // A lane that shares its UART says so here in the drawing's own words,
     // so the pins beside a card never read as a link of the product's own.
     if (lane) return [lane.label, laneDetail(lane), lane.shared ? LANE_SHARED : ""].filter(Boolean);
@@ -795,7 +804,9 @@
   // A product on another family's lane - a SyRen 10 on packet serial, on the
   // Foot Drive's wire (#572) - gets such a row too, and there the lane does
   // report where it is routed: its label and its pins, as the lane's row
-  // says them, whether or not the Foot Drive is fitted.
+  // says them. With the Foot Drive not fitted the lane is open to nobody, so
+  // the row reads not wired, with the reason, and has no wire to tick
+  // (`fitted: false`, as the lane's own row has then).
   const ownsBoardCard = (product) => product.family === BOARD_FAMILY || Boolean(product.outputs);
 
   const linkRows = (model = {}) => {
@@ -822,13 +833,14 @@
         .filter((product) => !ownsBoardCard(product) && !laneRows.some((row) => row.product?.id === product.id))
         .map((product) => {
           const lane = lanes.find((each) => each.key === product.lane);
+          const unwired = Boolean(lane) && !lane.on;
           return {
             key: `product:${product.id}`,
             name: product.title || product.name,
             output: lane ? lane.label || `UART ${lane.uart}` : labelOf(toggles, product.lane),
-            note: "",
-            wire: lane ? `serial · ${laneDetail(lane)}` : "",
-            fitted: true,
+            note: unwired ? laneOffReason(lane) : "",
+            wire: !lane ? "" : unwired ? NOT_WIRED : `serial · ${laneDetail(lane)}`,
+            fitted: !unwired,
             product: { id: product.id, name: product.name },
             route,
           };
@@ -1394,9 +1406,10 @@
   // Configuration mounts it, and Wiring does not mount Configuration, so it
   // cannot be read from the picker here. A family added to Configuration is
   // added to this list too, or its product has no wiring card.
+  const FOOT_DRIVE_FAMILY = "foot_drive";
   const PRODUCT_FAMILIES = [
     { family: BOARD_FAMILY },
-    { family: "foot_drive", toggle: "drive" },
+    { family: FOOT_DRIVE_FAMILY, toggle: "drive" },
     // Titled by its Component Toggle's label, the builder's word for the
     // family (data/web_api.js), so the row and Configuration cannot disagree.
     { family: "dome_rotation", toggle: "domeRotation", titled: true },
@@ -1405,6 +1418,12 @@
     // The one family whose product is reached on the Outputs.
     { family: "body_servo_controller", outputs: true },
   ];
+
+  // The lane packet serial rides: the Foot Drive's, keyed by its toggle as
+  // every Board Lane is (componentIndex()). Read off the family's row above,
+  // so the two cannot name different toggles (#582).
+  const PACKET_SERIAL_LANE =
+    PRODUCT_FAMILIES.find(({ family }) => family === FOOT_DRIVE_FAMILY).toggle.toLowerCase();
 
   // Every fitted product, whether or not this image carries its card: the
   // lane a product is on and the protocol it speaks are what the drawing and
