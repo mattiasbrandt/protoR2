@@ -84,8 +84,9 @@ S3 — Dome Control
   Sabertooth fitted, a SyRen 10 in packet serial shares S1's TX line at address 129; with any other
   Foot Drive, a SyRen runs in R/C mode on the DOME header (GPIO 25). This board has no Foot Drive
   kill line (#567): a Sabertooth that loses its feed relies on its own serial timeout, which the
-  droid arms, and a SyRen 10 on packet serial, which has no such timeout, holds its last command
-  until it is fed again (both expected, unverified).
+  droid arms. The SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid arms
+  none, so a SyRen on packet serial holds its last command until it is fed again (both expected,
+  unverified). A hard dome stop is the SyRen in R/C mode on the DOME pin (ADR 0029).
 - GPIO 34 (S3 RX) and GPIO 35 (S2 RX) are ESP32 input-only pins — they cannot be used as outputs.
 - GPIO 35 has no internal pull-up (GPIO 34-39 have none), so S2 RX needs an external pull-up to 3.3 V for an unplugged MP3 Trigger to sit idle; floating, it fills the soft-UART RX with noise until the firmware switches that interrupt off for a backoff (#417).
 - SBUS1 (GPIO 15) and SBUS2 (GPIO 13) use the ESP32 RMT peripheral, not hardware UARTs,

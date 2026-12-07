@@ -98,10 +98,11 @@
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
   // No stop line on this board (#567): a stalled DriveTask leaves a bound
   // Sabertooth to its own serial timeout, which drive_backend_sabertooth.cpp
-  // arms at begin() and re-arms once a second (expected, unverified). A SyRen
-  // 10 on packet serial has no serial timeout to arm (#563) and here no S2 stop
-  // either, so it holds its last command until DriveTask feeds it again
-  // (expected, unverified).
+  // arms at begin() and re-arms once a second (expected, unverified). The
+  // SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid
+  // arms none (#563); with no S2 stop here either, a SyRen on packet serial
+  // holds its last command until DriveTask feeds it again (expected,
+  // unverified; ADR 0029, 2026-12-07).
   #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 1
   #define PA_CAP_FOOT_KILL_LINE 0
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller

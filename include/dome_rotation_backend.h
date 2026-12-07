@@ -119,7 +119,8 @@ static_assert(componentPartExists(kSyren10RegistryId),
 //   - Stop: power 0 in the dome packet.
 //   - No pulse: the Dome Bearing is fed the signed share alone.
 //   - Starved, it holds its last command: its manuals document commands 0-3
-//     only, so it gets no command 14 and has no serial timeout to arm (#563).
+//     only, so it gets no command 14: it documents no serial timeout (spec
+//     sheet: UNKNOWN), and the droid arms none (#563).
 //     The mailbox's 100 ms stale stop and the 0.5 s silence stop above the
 //     seam are the dome's.
 inline constexpr DomeRotationBackendProfile kSyren10DomeRotationBackend = {
