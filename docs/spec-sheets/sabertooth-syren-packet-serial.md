@@ -158,9 +158,10 @@ wire-acid, or a power supply.
 > 2.0v per cell may not ever recharge... it is important to unplug the battery
 > from the Sabertooth promptly once the cutoff is reached."*
 >
-> Padawan360's README is the only project doc that catches it. On a 2x32 both the
-> polarity and the default differ again, so a 2x25 recipe copied onto a 2x32 is
-> wrong twice.
+> Padawan360's README is the only project doc that catches it. On a 2x32 switch 3
+> means something else again: OFF protects any battery, of the type set in DEScribe
+> (Lithium Polymer by default), and ON is power-supply mode (Section 4.5). A 2x25
+> recipe copied onto a 2x32 is wrong there too.
 
 ### 4.5 Sabertooth 2x32
 
@@ -189,8 +190,22 @@ honours over them is *expected, unverified*.
 does not allow motor driver information such as battery voltage, temperatures or
 currents to be read back from the Sabertooth."*
 
-**Serial-mode DIP switches differ from the 2x25:**
+**Serial-mode DIP switches differ from the 2x25.** The 2x32's switches are
+marked ON and OFF, and its manual gives every setting that way:
 
+- **DIP 1 and 2** select the mode: *"DIP switches 1 and 2 select the control
+  mode."* Serial is **DIP 1 OFF, DIP 2 OFF**. The positions are only in the
+  manual's figures, not its prose: the figure *"Serial Mode DIP Switch Settings"*
+  labels switch 1 *"OFF"* and switch 2 *"OFF"*. The other modes' figures, for
+  comparison: Analog 1 ON, 2 ON; Radio Control 1 OFF, 2 ON; USB 1 ON, 2 OFF.
+- **DIP 3** is the battery switch: *"When running from a battery that can be
+  damaged by deep discharge, such as a lithium polymer or lead acid battery, you
+  should set DIP switch 3 to the battery protect position, which is OFF."* ON is
+  power-supply mode: *"Power Supply mode is selected by setting DIP switch 3 to
+  the ON position."* Which battery it protects is a DEScribe setting: *"The
+  default setting for battery protect is Lithium Polymer."* The options are
+  Lithium Polymer or Lithium Ion, LiFePO4, Lead Acid, NiMH, NiCd and Custom. An
+  SLA droid sets DIP 3 OFF and the type to Lead Acid.
 - **DIP 4** ON = packet serial or plain-text serial (it answers either); OFF =
   legacy Simplified Serial.
 - **DIP 5** sets the packet serial address: *"The ON position sets address 128,
