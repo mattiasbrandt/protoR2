@@ -437,6 +437,7 @@
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
     footDriveBaud: { applies: "at-reboot", word: "Sabertooth baud", path: "components.footDrive.baud" },
+    domeRotationMember: { applies: "at-reboot", word: "dome rotation product", path: "components.domeRotation.member", refused: NOT_LISTED },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
     domeRotationNeutralUs: { applies: "immediate", word: "neutral pulse", unit: US, path: "domeRotation.neutralUs", clash: PULSE_CLASH },

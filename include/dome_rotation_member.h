@@ -47,7 +47,13 @@ struct ActiveDomeRotationMember {
 // is running takes effect at the next boot, exactly as a Component Toggle does
 // (ADR 0027, ADR 0042).
 //
-// Called once, from setup(), before any task is created.
+// The SyRen 10 on packet serial binds only beside the Sabertooth as the Foot
+// Drive, the one backend that carries its packet (#572); stored with any other
+// Foot Drive, the boot binds the ISDT ESC70's row, the R/C pulse on the dome
+// pin, and says so in the log.
+//
+// Called once, from setup(), before any task is created, and after the Foot
+// Drive's binding (driveBindFootDriveMember()), which the rule above reads.
 void domeRotationBindMember(uint8_t storedMemberValue);
 
 // What setup() bound. Safe to read without a lock from any task: the binding

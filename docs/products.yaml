@@ -131,7 +131,15 @@ families:
   - id: dome_rotation
     enumerator: COMPONENT_CATEGORY_DOME_ROTATION
     name: Dome Rotation
-    member_key: null
+    member_key: drot_member
+    comment: |
+      Dome Rotation has a member setting where the image carries more than one
+      Dome Rotation product: firebeetle2, where the SyRen 10 on packet serial is
+      built beside the ISDT ESC70 (#572). "drot_member" is its NVS key, the
+      domeRotationMember Setting (src/config_settings.cpp), declared only on
+      such an image and bound once at boot (include/dome_rotation_member.h); on
+      artoo-esp32 the ISDT ESC70 is the only member and identity reports no key
+      (componentCategoryMemberKey()).
     section: |
       Dome Rotation -- what turns the dome.
 
@@ -1165,11 +1173,11 @@ products:
     name: SyRen 10
     family: dome_rotation
     protocol: de_packet_serial
-    status: roadmap
+    status: supported
     confirmed_on_droid: false
     capabilities: []
-    gate: null
-    included: 0
+    gate: PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    included: PA_CAP_DRIVE_BACKEND_SABERTOOTH
     sheet: sabertooth-syren-packet-serial.md
     wiring_card:
       supply: "its own battery, 6-24 V. None from the board"
@@ -1187,26 +1195,35 @@ products:
     notes: |
       Two ways onto the Dome Rotation lane (#309, #565):
       - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
-        PIN_DOME_ESC already puts out for the ISDT ESC70 on both boards. #309
-        observes that a SyRen in R/C mode needs no new code there; not tried on
-        this project's hardware. This is the way with any Foot Drive.
-      - Packet serial shares the Foot Drive wire, and only when the Foot Drive is a
-        Sabertooth on that wire (SyRen at 129, Sabertooth at 128). artoo-esp32 has
-        no spare UART for a second wire, and firebeetle2 no free pin (#559, #560).
+        PIN_DOME_ESC already puts out for the ISDT ESC70 on both boards. A SyRen in
+        R/C mode is a Dome ESC (GLOSSARY.md "Dome ESC"): the builder picks the ISDT
+        ESC70's row, and no SyRen code runs. Not tried on this project's hardware.
+        This is the way with any Foot Drive.
+      - Packet serial is this row (#572). It shares the Foot Drive wire, and only
+        when the Foot Drive is a Sabertooth on that wire (SyRen at 129, Sabertooth
+        at 128): the dome's power rides DriveTask's tick through the dome packet
+        mailbox (include/dome_packet_mailbox.h, #577). Storing it with any other
+        Foot Drive is refused, and a droid that boots with one anyway runs the ISDT
+        ESC70's row, the R/C pulse on the dome pin. Built where the Sabertooth is,
+        firebeetle2 (PA_CAP_DRIVE_BACKEND_SABERTOOTH): artoo-esp32 has no spare UART
+        for a second wire, and firebeetle2 no free pin (#559, #560).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
 
       No documented serial failsafe. The SyRen manuals document commands 0-3 only,
       so whether one honours command 14 is UNKNOWN (the sheet's Open Item 1), and
-      the driver will not send it (#563). The dome is to rely on the 50 Hz zero
-      frames and the dome command timeout above the seam. The Foot Drive seam's
+      the driver does not send it (#563). The dome relies on the 50 Hz zero
+      frames and the dome command timeout above the seam, and on the mailbox's
+      100 ms stale stop: a dome task that stops publishing gets a dome stop on
+      every tick. Starved, the row declares Drifts. The Foot Drive seam's
       packet-serial case (include/drive_backend.h: a 2x25 V2 armed with command 14
       stops when starved) must not be read across to the SyRen: an unarmed one holds
       its last command, and the dome keeps turning.
 
-      It is a V1 autobaud device. The driver is to wait at least 2 s after boot and
-      send 0xAA once (#562); a SyRen power-cycled on its own stays deaf until the droid
+      It is a V1 autobaud device. The SyRen backend asks DriveTask for the 0xAA once,
+      before its first power, and DriveTask sends it no earlier than 2 s after boot
+      (#562); a SyRen power-cycled on its own stays deaf until the droid
       reboots, so it is powered together with the controller. Boot noise on the TX
       line can mis-baud it until a power cycle, so the 10k pull-down from S1 to 0V
       is required wiring. On a shared line the Sabertooth keeps its rate (factory
@@ -1221,6 +1238,11 @@ products:
       Baud: 9600, the factory default, with a builder setting for a controller set
       to another rate (#562). Drive plus dome takes 12.5 ms of the 20 ms drive tick
       (see sabertooth_2x32).
+
+      Open, expected, unverified (#577): on the shared wire the SyRen hears the
+      Sabertooth's command 14 and about 2 s of foot packets before the 0xAA. Whether
+      a SyRen 10 autobauds on those address bytes or waits for the 0xAA is not
+      documented (the sheet's open items).
 
       The product has not run on this project's hardware.
 

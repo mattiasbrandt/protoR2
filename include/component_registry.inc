@@ -118,7 +118,14 @@ PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_RADIO_CONTROLLER,      "radio_controlle
 // built (#444), so it has a member setting: "srv_member", the bodyServoMember
 // Setting (src/config_settings.cpp).
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, "body_servo_controller", "Body servo controller", "srv_member")
-PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_ROTATION,         "dome_rotation",         "Dome Rotation",         nullptr)
+// Dome Rotation has a member setting where the image carries more than one
+// Dome Rotation product: firebeetle2, where the SyRen 10 on packet serial is
+// built beside the ISDT ESC70 (#572). "drot_member" is its NVS key, the
+// domeRotationMember Setting (src/config_settings.cpp), declared only on
+// such an image and bound once at boot (include/dome_rotation_member.h); on
+// artoo-esp32 the ISDT ESC70 is the only member and identity reports no key
+// (componentCategoryMemberKey()).
+PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_ROTATION,         "dome_rotation",         "Dome Rotation",         "drot_member")
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_CONTROLLER,       "dome_controller",       "Dome Controller",       nullptr)
 // Foot Drive has a member setting where the image carries more than one
 // Foot Drive: firebeetle2, where the Flipsky Mini V6 MK5 is built beside the
@@ -198,7 +205,7 @@ PA_COMPONENT_PART(10, "pololu_maestro",  "Pololu Maestro",             COMPONENT
 // -----------------------------------------------------------------------------
 // Confirmed on a droid: operator, 2026-09-30, #455.
 PA_COMPONENT_PART(11, "isdt_esc70", "ISDT ESC70 (RC ESC)", COMPONENT_CATEGORY_DOME_ROTATION, "rc_pwm",           COMPONENT_STATUS_SUPPORTED, COMPONENT_CONFIRMED_ON_DROID,     0, nullptr, 1)
-PA_COMPONENT_PART(12, "syren10",    "SyRen 10",            COMPONENT_CATEGORY_DOME_ROTATION, "de_packet_serial", COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(12, "syren10",    "SyRen 10",            COMPONENT_CATEGORY_DOME_ROTATION, "de_packet_serial", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_SABERTOOTH", PA_CAP_DRIVE_BACKEND_SABERTOOTH)
 
 // -----------------------------------------------------------------------------
 // Dome Controller -- the dome's own board, panels and lighting, over protoR2link.

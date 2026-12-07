@@ -221,6 +221,21 @@ const ConfigSetting kConfigSettings[] = {
     PA_WORDS("footDriveBaud", "components.footDrive.baud", "ftd_baud", AtReboot, System,
              SystemConfig, sabertooth_baud, kSabertoothBaudWords, kSabertoothBaudDefault),
 #endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The Dome Rotation product (#579, #572): the ISDT ESC70 or the SyRen 10
+    // on packet serial, on an image that carries both. Bound once at start, as
+    // the Foot Drive's is (include/dome_rotation_member.h), so the Dome
+    // Rotation task runs one product for the whole boot. Declared only where
+    // the SyRen 10 is built, which is where the Sabertooth is: elsewhere the
+    // ISDT ESC70 is the only Dome Rotation product, so there is nothing to
+    // choose and no Setting (GLOSSARY.md "Component Member"), and a POST
+    // naming it is refused as a Setting this droid does not take. The SyRen
+    // stored beside a Foot Drive that is not the Sabertooth is refused in
+    // configApply(), a rule across two Settings.
+    PA_MEMBER("domeRotationMember", "components.domeRotation.member", "drot_member", AtReboot,
+              System, SystemConfig, dome_rotation_member, COMPONENT_CATEGORY_DOME_ROTATION,
+              "is not a dome rotation product this firmware can drive"),
+#endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST
     // takes it back there (`wired`), so it has no path here; the form name is

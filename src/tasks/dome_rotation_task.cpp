@@ -11,7 +11,9 @@
 // the Dome Bearing. Every turn and every stop goes out through
 // include/dome_rotation_backend.h, which alone knows how a speed becomes a
 // wire signal; for a Dome ESC that is one standard RC pulse
-// (src/drivers/dome_rotation_backend_rc_pwm.cpp).
+// (src/drivers/dome_rotation_backend_rc_pwm.cpp), and for the SyRen 10 on
+// packet serial a power DriveTask carries in a dome packet
+// (src/drivers/dome_rotation_backend_syren.cpp).
 //
 // For a Dome ESC the pulse limits (neutral, min, max), Smallest turn and the
 // speed limit percentage are read from persisted config (DomeConfig's
@@ -334,7 +336,8 @@ static inline __attribute__((always_inline)) uint32_t sendDomeSpeed(float speed)
 // domeRotationTaskInit()
 // The Dome Rotation backend's start-up rule (domeRotationBackendStart()): for
 // a Dome ESC, the configured neutral pulse held for the profile's
-// startupNeutralMs before the loop's first turn.
+// startupNeutralMs before the loop's first turn; for the SyRen 10, the wake
+// request for its autobaud byte, which holds nothing here.
 // -----------------------------------------------------------------------------
 void domeRotationTaskInit() {
     // Feature toggle: skip the start-up rule entirely when dome is disabled.
@@ -350,15 +353,18 @@ void domeRotationTaskInit() {
     }
 
     // Write, log, hold, as it always ran: the stop goes out first, so the
-    // arming line follows the first neutral pulse. The start-up rule then puts
-    // the same stop out again and holds it, which blocks.
+    // arming line follows the first stop. For a Dome ESC the start-up rule
+    // then puts the same stop out again and holds it, which blocks. The line
+    // names the bound row and its own hold, the one the start-up rule below
+    // waits out (#572).
+    const DomeRotationBackendProfile& profile = *domeRotationActiveMember().profile;
     domeRotationBackendStop(cfg);
-    PA_LOG_INFO(TAG, "Dome ESC arming (neutral=%d us for %d ms)", (int)cfg.dome_neutral_us,
-                (int)domeRotationActiveMember().profile->startupNeutralMs);
+    PA_LOG_INFO(TAG, "%s arming (stop held %u ms)", profile.id,
+                (unsigned)profile.startupNeutralMs);
 
     domeRotationBackendStart(cfg);
 
-    PA_LOG_INFO(TAG, "Dome ESC armed and ready");
+    PA_LOG_INFO(TAG, "%s armed and ready", profile.id);
 }
 
 // -----------------------------------------------------------------------------
@@ -395,6 +401,11 @@ void domeRotationTask(void* pvParameters) {
                          (unsigned)uxTaskGetStackHighWaterMark(NULL));
             hwmLogged = true;
         }
+
+        // Every tick, the sleeping and estopped ones included: what is on the
+        // wire stays there until this tick writes something else. A packet
+        // backend's output goes stale without it (domeRotationBackendHold()).
+        domeRotationBackendHold();
 
         // Read safety state under mutex
         taskENTER_CRITICAL(&robotStateMux);
