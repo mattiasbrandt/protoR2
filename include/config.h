@@ -82,8 +82,9 @@
 // wired to a Sabertooth 2x32 (or a 2x25 V2) in packet serial (#571): UART1 TX
 // on the lane's TX pin to the controller's S1, one way, so the lane's RX pin is
 // left unclaimed (#559). A third Foot Drive member beside the hoverboard and the
-// Flipsky Mini V6 MK5, chosen the same way. On firebeetle2 only for now;
-// artoo-esp32 follows in #574.
+// Flipsky Mini V6 MK5, chosen the same way. On both boards (artoo-esp32 since
+// #574): on artoo-esp32 the lane is S1, UART1 TX GPIO16, and the SyRen 10
+// shares it at address 129 (#572, #577).
 //
 // PA_CAP_FOOT_KILL_LINE declares that the board's pin map has a GPIO for the
 // Foot Kill Line (include/foot_kill_line.h): PIN_FOOT_KILL, GPIO52 on
@@ -95,8 +96,11 @@
   #define PA_CAP_HOSTED_WIFI 0
   #define PA_CAP_DRIVE_BACKEND_HOVERBOARD 1
   #define PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC 0
-  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 0  // #574 brings it to artoo-esp32
-  #define PA_CAP_FOOT_KILL_LINE 0  // no stop line on this board (#567)
+  // No stop line on this board (#567): a stalled DriveTask leaves a bound
+  // Sabertooth to its own serial timeout, which drive_backend_sabertooth.cpp
+  // arms at begin() and re-arms once a second (expected, unverified).
+  #define PA_CAP_DRIVE_BACKEND_SABERTOOTH 1
+  #define PA_CAP_FOOT_KILL_LINE 0
   #define PA_CAP_DEDICATED_AUDIO_UART 0  // 3 HP UARTs: audio shares the dome link's controller
 #elif PA_BOARD == PA_BOARD_FIREBEETLE2
   #define PA_CAP_NATIVE_WIFI 0
@@ -182,10 +186,11 @@ constexpr uint8_t UART_PORT_DRIVE = 1;  // Serial1, PCB S1
 constexpr uint8_t UART_PORT_DOME  = 2;  // Serial2, PCB S3
 constexpr uint8_t UART_PORT_AUDIO = 2;  // shared with the dome link -- S2 RX only, no spare TX
 
-// UART1 (Serial1)  --  Drive backend (hoverboard motor controller, Gen2.x protocol, PCB S1)
+// UART1 (Serial1)  --  Drive backend (the Foot Drive member's wire, PCB S1)
 // This board has one UART for the drive backend, no spare, so one Foot Drive at a time on S1.
 // See ADR 0029 (amended 2026-12-06): artoo-esp32's drive set is {hoverboard, sabertooth_2x32},
-// hoverboard the default; this image drives the hoverboard only.
+// hoverboard the default, picked at runtime (#567, #574). The Sabertooth uses TX only and
+// leaves RX unclaimed; a SyRen 10 on packet serial shares the TX line at address 129.
 constexpr uint8_t PIN_DRIVE_TX = 16;
 constexpr uint8_t PIN_DRIVE_RX = 17;
 

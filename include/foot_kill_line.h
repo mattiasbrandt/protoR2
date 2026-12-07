@@ -111,7 +111,8 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 //
 // Unconditional, and spelled with the registry's literals rather than the
 // gated kFlipskyVescRegistryId / kSabertoothRegistryId, so the native build
-// (artoo-esp32 capabilities, both gates 0) can prove the binding. Each gated
+// (artoo-esp32 capabilities: no Flipsky Mini V6 MK5 gate, no kill line) can
+// prove the binding. Each gated
 // id is static_asserted against this in src/drivers/foot_kill_line.cpp, under
 // its own gate, so a renamed id is a build error rather than a line that
 // silently stops being driven.
