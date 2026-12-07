@@ -27,6 +27,14 @@
 // sabertoothFeetEncode() (include/sabertooth_feet.h), pure: the Foot Mixer,
 // then one packet per foot.
 //
+// THE DOME RIDES THIS WIRE (#565, #577). A SyRen at address 129 shares the
+// TX line, and DriveTask is its one writer too: each tick, after the feet,
+// send() appends the dome packet the Dome Rotation task left in the Dome
+// Packet Mailbox (include/dome_packet_mailbox.h), a stop once that is older
+// than 100 ms, and nothing while it has never been filled. The SyRen's one
+// 0xAA autobaud byte goes the same way. Every dome decision, estop and Sleep
+// included, is made above the dome's seam; this file only carries it.
+//
 // The whole file is gated: every env compiles all of src/, and an image
 // without the Board Capability Gate links none of this.
 // =============================================================================
@@ -47,11 +55,14 @@
 #include "component_registry.h"
 #include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick
 #include "de_packet.h"
+#include "dome_packet_mailbox.h"
 #include "foot_mixer.h"
 #include "sabertooth_feet.h"
 
 #ifdef ARDUINO_ARCH_ESP32
+#include <Arduino.h>  // millis()
 #include <HardwareSerial.h>
+#include "soc/soc_caps.h"  // SOC_UART_FIFO_LEN
 #endif
 
 // The profile must describe this unit: packet serial, at the factory baud the
@@ -65,14 +76,36 @@ static_assert(!kSabertoothDriveProfile.reportsFeedback,
               "packet serial is one-way: the Sabertooth row cannot declare feedback");
 static_assert(kSabertoothFeetFrameLen <= DRIVE_BACKEND_FRAME_MAX_BYTES,
               "both feet's packets do not fit the catalogue's frame ceiling");
-// Bus time (spec sheet 8.2): both packets, 10 bit-times a byte at 8N1, must
+
+// Command 14 again, once a second, besides begin()'s (#577): a Sabertooth
+// still starting up when begin() ran, or one that browned out since, has lost
+// its timeout, and on a one-way wire the droid cannot tell (spec sheet 7.1,
+// caution 1). To the Sabertooth only, never the SyRen (#563).
+static constexpr uint32_t kSabertoothRearmTicks = DRIVE_FREQ_HZ;
+
+// What one tick can put on the wire. Every tick: both feet. Then at most one
+// of the dome packet and the SyRen's wake byte (the wake tick holds the dome,
+// include/dome_packet_mailbox.h), and every kSabertoothRearmTicks-th tick
+// command 14. The worst tick is feet + dome + timeout, 16 B.
+static constexpr size_t kSabertoothDomeLen =
+    (kDeFrameLen > kDeWakeLen) ? kDeFrameLen : kDeWakeLen;
+static constexpr size_t kSabertoothWorstTickLen =
+    kSabertoothFeetFrameLen + kSabertoothDomeLen + kDeFrameLen;
+static_assert(kSabertoothWorstTickLen == 16,
+              "the worst tick is 2 foot + 1 dome + 1 timeout packet (#577): if one of them"
+              " changed size, recheck the bus time and the FIFO below");
+// Bus time (spec sheet 8.2): the worst tick, 10 bit-times a byte at 8N1, must
 // leave the wire within one tick, or each tick's packets would queue behind the
 // last one's and the feet would fall further behind the droid every tick.
 // Stated in bit-times against the baud, so it needs no floating point:
-// 80 bits * 1000 ms <= 20 ms * 9600 baud.
-static_assert((uint32_t)kSabertoothFeetFrameLen * 10u * 1000u <=
+// 160 bits * 1000 ms <= 20 ms * 9600 baud (16.7 ms of 20).
+static_assert((uint32_t)kSabertoothWorstTickLen * 10u * 1000u <=
                   (uint32_t)DRIVE_FRAME_PERIOD_MS * kSabertoothDriveProfile.baud,
-              "both feet's packets take longer on the wire than one drive tick at this baud");
+              "the worst tick's packets take longer on the wire than one drive tick at this baud");
+
+// The droid's one Dome Packet Mailbox (include/dome_packet_mailbox.h). Here
+// because send() below is its one reader; the SyRen backend (#572) writes it.
+DomePacketMailbox g_domePacketMailbox;
 
 // Nothing is ever read back.
 static DriveCurrentReport sabertoothCurrentReport() {
@@ -86,16 +119,29 @@ static DriveCurrentReport sabertoothCurrentReport() {
 // esp32-hal-uart.c _uartAttachPins()).
 static constexpr int8_t kNoRxPin = -1;
 
+// The write cannot block the drive task. begin() gives the UART no TX
+// buffer, so a write goes straight to the hardware FIFO and returns once the
+// bytes are in it. The worst tick's 16 fit it, and they leave it in 16.7 ms,
+// inside the 20 ms before the next tick, so each tick finds it empty. Nothing
+// here calls flush(), which would wait for the wire.
+static_assert(kSabertoothWorstTickLen <= SOC_UART_FIFO_LEN,
+              "the worst tick does not fit the UART's hardware FIFO: the drive task would"
+              " wait on the wire");
+
+// Reader state for the Dome Packet Mailbox, and the ticks since command 14
+// last went. DriveTask's alone: begin() and send() are only called from it.
+static DomePacketReader s_domeReader = {};
+static uint32_t s_ticksSinceArm = 0;
+
 // Opens the drive UART, TX only, and arms the controller's serial timeout:
 // command 14, 200 ms, on every boot, because a 2x25 V2 forgets it at power-off
-// (#563). Sent once, here, before the first motor packet. A controller powered
-// after this boot never sees it and stays unarmed until the next one; the
-// profile's Drifts is that case.
-//
-// The write cannot block the drive task: these 4 bytes and each tick's 8 go
-// into an empty 128-byte hardware FIFO, and each tick's 8 leave it in 8.33 ms,
-// well inside the 20 ms before the next.
+// (#563). Sent here before the first motor packet, then again once a second
+// from send(), so a controller powered after this boot is armed within a
+// second of its first packet (#577). Whether it acts on command 14 at all is
+// the profile's Drifts.
 static void sabertoothBegin(HardwareSerial& uart) {
+    s_domeReader = {};
+    s_ticksSinceArm = 0;
     uart.begin(kSabertoothDriveProfile.baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
     uint8_t frame[kDeFrameLen];
     const size_t len = deEncodeSerialTimeout(frame, sizeof(frame), kDeAddressFeet);
@@ -107,24 +153,54 @@ static void sabertoothBegin(HardwareSerial& uart) {
     uart.write(frame, len);
 }
 
-// Two packets, every tick, a zero frame included: (0, 0) mixes to (0, 0) in
-// every setting combination and leaves as a stop on motor 1 and motor 2. The
-// three Foot Mixer Settings and the live speedLimitMax are read here each
+// Two foot packets, every tick, a zero frame included: (0, 0) mixes to (0, 0)
+// in every setting combination and leaves as a stop on motor 1 and motor 2.
+// The three Foot Mixer Settings and the live speedLimitMax are read here each
 // tick, which is what makes them Immediate (#541), exactly as the Flipsky Mini
 // V6 MK5 backends read them.
+//
+// After the feet, in one write: command 14 to the Sabertooth on every
+// kSabertoothRearmTicks-th tick, then the dome's packet to the SyRen, or its
+// wake byte, from the Dome Packet Mailbox. The dome goes every tick once it
+// has been published, a held power included, because a controller fed only on
+// change starves its watchdog (#577). The extras are appended after the feet
+// and an encoder refusal drops only that extra, so nothing on the dome's side
+// can hold a foot packet back.
 static void sabertoothSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     FootMixSettings settings = {};
     int16_t speedLimitMax = 0;
     configCacheReadFootMix(&settings, &speedLimitMax);
-    uint8_t frames[kSabertoothFeetFrameLen];
-    const size_t len =
-        sabertoothFeetEncode(frames, sizeof(frames), speed, steer, speedLimitMax, settings);
+    uint8_t frames[kSabertoothWorstTickLen];
+    size_t len =
+        sabertoothFeetEncode(frames, kSabertoothFeetFrameLen, speed, steer, speedLimitMax, settings);
     // Unreachable by construction: the buffer holds both packets and the
     // address is the feet's. Kept as a hard guard rather than a partial write:
     // one foot's packet without the other's leaves that foot on last tick's
     // command while the next tick is 20 ms away.
     if (len == 0) {
         return;
+    }
+
+    // Every encoder below writes a whole frame or nothing (include/de_packet.h),
+    // so a refusal adds 0 bytes and never part of a packet.
+    if (++s_ticksSinceArm >= kSabertoothRearmTicks) {
+        s_ticksSinceArm = 0;
+        len += deEncodeSerialTimeout(frames + len, sizeof(frames) - len, kDeAddressFeet);
+    }
+
+    // Load first, clock second, so the stamp loaded is never newer than the
+    // clock it is aged against. The other order lets a put land between the
+    // two, and the take would see a stamp from after its own "now".
+    const uint32_t domeWord = domePacketMailboxLoad(g_domePacketMailbox);
+    const DomePacketTick dome =
+        domePacketMailboxTake(g_domePacketMailbox, domeWord, s_domeReader, millis());
+    if (dome.sendWake) {
+        // Last in the tick, so the next byte on the wire is the next tick's
+        // address 128, which opens a frame.
+        len += deEncodeWake(frames + len, sizeof(frames) - len);
+    } else if (dome.sendDome) {
+        len += deEncodeMotor(frames + len, sizeof(frames) - len, kDeAddressDome, DeMotor::One,
+                             dome.power);
     }
     uart.write(frames, len);
 }

@@ -331,19 +331,24 @@ static_assert(componentPartExists(kSabertoothRegistryId),
 // controller's stored rate.
 //
 // Starvation (spec sheet 7.1, #563): begin() arms the controller's serial
-// timeout at 200 ms with command 14 on every boot, and an armed 2x25 V2 cuts
-// its motors when starved. Drifts is still the honest class. The timeout does
-// not survive a controller power cycle or brownout, which the droid cannot see
-// on a one-way wire; a 2x25 V1 documents commands 0-13 only and may ignore
-// command 14; whether a 2x32 takes it is expected, unverified. A controller
-// left unarmed holds its last command for as long as it is starved, so a frame
-// to each motor every tick, zero frames included, is what lets a stop reach the
-// feet in one tick.
+// timeout at 200 ms with command 14 on every boot, and send() sends it again
+// once a second (#577), and an armed 2x25 V2 cuts its motors when starved.
+// Drifts is still the honest class. The timeout does not survive a controller
+// power cycle or brownout, which the droid cannot see on a one-way wire, so
+// one powered or browned out mid-run is unarmed for up to a second, until the
+// next re-arm; a 2x25 V1 documents commands 0-13 only and may ignore command 14;
+// whether a 2x32 takes it is expected, unverified. A controller left unarmed
+// holds its last command for as long as it is starved, so a frame to each
+// motor every tick, zero frames included, is what lets a stop reach the feet
+// in one tick.
 //
-// Bus time: two 4-byte frames at 8N1 are 80 bit-times, 8.33 ms at 9600 baud,
-// inside the 20 ms tick (spec sheet 8.2). The static_assert below holds the
-// two together, so a lower baud that cannot carry both feet in one tick is a
-// build error.
+// The SyRen dome shares the wire (#565): the same send() carries the dome's
+// packet from the Dome Packet Mailbox (include/dome_packet_mailbox.h).
+//
+// Bus time: the worst tick is two foot frames, one dome frame and the re-arm,
+// 16 bytes at 8N1, 160 bit-times, 16.7 ms at 9600 baud, inside the 20 ms tick
+// (spec sheet 8.2). A static_assert in the backend holds the two together, so
+// a lower baud that cannot carry the worst tick is a build error.
 //
 // Nothing is read back: packet serial is one-way, and the registry row's
 // capability word says so (#568).
