@@ -442,7 +442,14 @@
     },
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
-    footDriveBaud: { applies: "at-reboot", word: "Sabertooth baud", path: "components.footDrive.baud" },
+    // The rates the droid takes, kSabertoothBauds (include/sabertooth_baud.h),
+    // each said as its own digits; Configuration draws the choice from here.
+    footDriveBaud: {
+      applies: "at-reboot",
+      word: "Sabertooth baud",
+      path: "components.footDrive.baud",
+      values: { 9600: "9600", 19200: "19200", 38400: "38400", 115200: "115200" },
+    },
     domeRotationMember: {
       applies: "at-reboot",
       word: "dome rotation product",

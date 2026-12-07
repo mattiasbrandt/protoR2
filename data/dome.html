@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-scripts="/web_api.js,/status_stream.js,/live_reading.js,/health_signals.js,/shell.js,/dome_bearing.js,/dome.js">
+<html lang="en" data-scripts="/web_api.js,/status_stream.js,/live_reading.js,/health_signals.js,/shell.js,/dome_bearing.js,/component_picker.js,/dome.js">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -107,13 +107,19 @@
          number it holds (#399, operator review 2026-09-28). -->
     <div class="bay dome-settings">
       <section>
-        <div class="sect"><h2>Dome ESC</h2><span class="sub">saved as you change</span></div>
+        <!-- The rows and folds marked data-dome-esc are a Dome ESC's: its
+             pulse calibration and the ISD Go app. dome.js hides them while
+             the Dome Rotation product this boot runs takes no pulse (the
+             SyRen 10 on packet serial, #580), names that product in the
+             heading instead, and puts a hint's data-no-pulse words in place
+             of words that name an ESC or a pulse. -->
+        <div class="sect"><h2 id="dome-esc-heading">Dome ESC</h2><span class="sub">saved as you change</span></div>
         <!-- What the droid cannot see (#504). The ESC is write-only: its
              running mode, curve and faults live in the ISD Go app and its own
              LED, so the two traps that look like a broken dome are named here,
              the one maker text both asset sets carry. Folded, because a set-up
              droid never needs them; the wiring card holds the same facts. -->
-        <details class="dome-more">
+        <details class="dome-more" data-dome-esc>
           <summary><svg class="i chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg>Set up in the ISD Go app</summary>
           <ol class="dome-more-list">
             <li>Calibrate the throttle first. Nothing else can be set until it is done.</li>
@@ -124,7 +130,7 @@
             <li>Active brake: off.</li>
           </ol>
         </details>
-        <details class="dome-more">
+        <details class="dome-more" data-dome-esc>
           <summary><svg class="i chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg>Dome not turning?</summary>
           <dl class="dome-more-list">
             <dt>One way only</dt><dd>Running mode, before the mechanics.</dd>
@@ -137,26 +143,26 @@
           <p class="hint">Only the ESC's LED and ISD Go show its state. The droid knows what it sent.</p>
         </details>
         <form id="esc-form" class="setting-rows">
-          <label class="setting-row">
+          <label class="setting-row" data-dome-esc>
             <span class="setting-name">Neutral pulse<span class="hint">Wrong, and the dome creeps on its own.</span></span>
             <span class="setting-number"><input id="dome-neutral" class="number-cell" name="domeRotationNeutralUs" type="number" step="1"><span class="setting-unit">µs</span></span>
           </label>
-          <label class="setting-row">
+          <label class="setting-row" data-dome-esc>
             <span class="setting-name">Minimum pulse<span class="hint">Narrower than neutral.</span></span>
             <span class="setting-number"><input id="dome-min-pulse" class="number-cell" name="domeRotationMinPulseUs" type="number" step="1"><span class="setting-unit">µs</span></span>
           </label>
-          <label class="setting-row">
+          <label class="setting-row" data-dome-esc>
             <span class="setting-name">Maximum pulse<span class="hint">Wider than neutral.</span></span>
             <span class="setting-number"><input id="dome-max-pulse" class="number-cell" name="domeRotationMaxPulseUs" type="number" step="1"><span class="setting-unit">µs</span></span>
           </label>
-          <label class="setting-row">
+          <label class="setting-row" data-dome-esc>
             <span class="setting-name">Smallest turn<span class="hint">From neutral, where the dome starts to move. 0 is off.</span></span>
             <span class="setting-number"><input id="dome-smallest-turn" class="number-cell" name="domeRotationSmallestTurnUs" type="number" step="1"><span class="setting-unit">µs</span></span>
           </label>
           <!-- While Smallest turn is 0, dome.js puts the pulse full stick sends
                in this hint, so a limit too low to move the dome shows. -->
           <label class="setting-row">
-            <span class="setting-name">Speed limit<span class="hint" id="dome-speed-limit-hint">20 is a slow scan, 100 sends the ESC's full range.</span></span>
+            <span class="setting-name">Speed limit<span class="hint" id="dome-speed-limit-hint" data-no-pulse="20 is a slow scan, 100 is full speed.">20 is a slow scan, 100 sends the ESC's full range.</span></span>
             <span class="setting-number"><input id="dome-speed-limit" class="number-cell" name="domeRotationSpeedLimitPct" type="number" step="1"><span class="setting-unit">%</span></span>
           </label>
           <label class="setting-row">
@@ -181,7 +187,7 @@
             <input id="dome-rnd-enable" class="switch" name="domeRotationRndEnable" type="checkbox">
           </label>
           <label class="setting-row">
-            <span class="setting-name">Speed<span class="hint" id="dome-rnd-speed-hint">A share of the dome's own limit, not of the ESC's full rate.</span></span>
+            <span class="setting-name">Speed<span class="hint" id="dome-rnd-speed-hint" data-no-pulse="A share of the dome's own limit.">A share of the dome's own limit, not of the ESC's full rate.</span></span>
             <span class="setting-number"><input id="dome-rnd-speed" class="number-cell" name="domeRotationRndSpeedPct" type="number" step="1"><span class="setting-unit">%</span></span>
           </label>
           <label class="setting-row">
@@ -213,7 +219,7 @@
             <span class="setting-number"><input id="dome-turn-ms" class="number-cell" name="domeRotationFullTurnMs" type="number" step="10" placeholder="-"><span class="setting-unit">ms</span></span>
           </label>
           <label class="setting-row">
-            <span class="setting-name">Timed at<span class="hint">The % the readout shows while you time it. Re-time after an ISD Go, Speed limit or Smallest turn change.</span></span>
+            <span class="setting-name">Timed at<span class="hint" id="dome-turn-pct-hint" data-no-pulse="The % the readout shows while you time it. Re-time after a Speed limit change.">The % the readout shows while you time it. Re-time after an ISD Go, Speed limit or Smallest turn change.</span></span>
             <span class="setting-number"><input id="dome-turn-pct" class="number-cell" name="domeRotationFullTurnPct" type="number" step="1" placeholder="-"><span class="setting-unit">%</span></span>
           </label>
           <div class="setting-row">
