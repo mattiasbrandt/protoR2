@@ -14,6 +14,8 @@
 
 #include "dome_rotation_backend.h"
 
+#include <math.h>
+
 #include "dome_rotation_member.h"
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
@@ -36,6 +38,12 @@ void domeRotationBackendStart(const DomeConfig& cfg) {
 
 DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
                                             uint8_t speedLimitPct) {
+    // A speed that is not a number is a stop, for every backend: the SyRen's
+    // power is a cast of it, and a cast of NaN or infinity to int16_t is
+    // undefined.
+    if (!isfinite(speed)) {
+        speed = 0.0f;
+    }
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     if (boundSyren()) {
         return domeSyrenWrite(speed, speedLimitPct);
