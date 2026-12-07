@@ -1181,7 +1181,7 @@ products:
     sheet: sabertooth-syren-packet-serial.md
     wiring_card:
       supply: "its own battery, 6-24 V. None from the board"
-      draw: "UNKNOWN. Rated 10 A, 15 A peak"
+      draw: "UNKNOWN. Rated 10 A, 8 A at 24 V, 15 A peak"
       logic: "UNKNOWN"
       setup:
         - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire" }
@@ -1189,9 +1189,18 @@ products:
         - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
         - { item: "DIP 4", setting: "down", note: "packet serial: address 129, the dome" }
         - { item: "DIP 5, 6", setting: "up", note: "packet serial" }
-      wires: []
-      hazards: []
-      source: "4.2, 4.4, 5.1, 5.2"
+      wires:
+        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: both S1 terminals on one TX" }
+        - { from: "10k resistor", to: "S1 and 0V", note: "keeps S1 quiet while the board starts" }
+        - { from: "0V", to: "the board's ground" }
+        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only. Never to a Sabertooth 2x32's S2" }
+        - { from: "5V", to: "nothing", note: "it cannot power the board" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "Power it together with the board. A SyRen switched on by itself stays deaf until the droid restarts."
+        - "No serial timeout is known for it. If the board stops talking, the dome may keep turning."
+        - "Its 5V terminal gives 100 mA, and only 10 mA above 12.6 V. Never power the board from it."
+      source: "4.2, 4.4, 5.1, 5.2, 6.4, 7.1, 7.2, 7.3"
     notes: |
       Two ways onto the Dome Rotation lane (#309, #565):
       - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
@@ -1740,9 +1749,16 @@ products:
         - { item: "DIP 6", setting: "ON", note: "OFF only with the optional stop wire to A1 and A2" }
         - { item: "Serial Timeout", setting: "anything but Infinity", note: "in DEScribe. On Infinity a dropped wire leaves the feet turning" }
         - { item: "Baud", setting: "9600", note: "in DEScribe. Another rate works once the droid is set to match" }
-      wires: []
-      hazards: []
-      source: "4.5, 5.2"
+      wires:
+        - { from: "S1", to: "the board's Foot Drive TX", note: "one way: the board talks, the Sabertooth listens" }
+        - { from: "0V", to: "the board's ground" }
+        - { from: "S2", to: "nothing", note: "its own serial TX. Never the kill line or a SyRen's S2" }
+        - { from: "A1, A2", to: "the board's Foot Drive kill line", note: "optional, with DIP 6 OFF. Low stops the motors" }
+      hazards:
+        - "Built from the spec. Not yet run on a droid."
+        - "On a power supply, set at least one power output as a voltage clamp, as its manual asks."
+        - "DIP recipes from other droid projects are for the 2x25 and wrong on a 2x32. Use the Set up list."
+      source: "4.5, 5.2, 7.2"
     notes: |
       The lineup names the Sabertooth 2x32 (#561). Dimension Engineering marks the
       2x25 discontinued and points at the 2x32, and Printed Droid steers builders
