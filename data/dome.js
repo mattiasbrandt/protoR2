@@ -51,8 +51,9 @@
   );
 
   const domeEscHeading = document.getElementById("dome-esc-heading");
-  const domeEscOnly = Array.from(document.querySelectorAll(".dome-settings [data-dome-esc]"));
-  const domeNoPulseHints = Array.from(document.querySelectorAll(".dome-settings [data-no-pulse]"));
+  const domeSettings = document.querySelector(".dome-settings");
+  const domeEscOnly = Array.from(domeSettings?.querySelectorAll("[data-dome-esc]") || []);
+  const domeNoPulseHints = Array.from(domeSettings?.querySelectorAll("[data-no-pulse]") || []);
   const domeTurnState = document.getElementById("dome-turn-state");
   const domeTurnMs = document.getElementById("dome-turn-ms");
   const domeTurnPct = document.getElementById("dome-turn-pct");
