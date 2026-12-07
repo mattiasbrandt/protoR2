@@ -2600,6 +2600,12 @@ body[data-page="firmware"] .form-grid {
   justify-content: stretch;
 }
 
+/* A Dome ESC's rows and folds, hidden for a product that takes no pulse
+   (#580): the row's own display: grid would beat the hidden attribute. */
+.dome-settings [hidden] {
+  display: none;
+}
+
 /* The ESC's set-up and its symptoms (#504): folded under a quiet line each,
    no frame, so a set-up droid's page is the settings alone. */
 .dome-more > summary {

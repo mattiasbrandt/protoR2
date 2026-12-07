@@ -159,6 +159,9 @@
         <div class="note note-info" role="note">
           <span id="label-desc-enable_drive" class="component-label-desc">Wire it to <strong id="label-enable_drive"></strong>.</span>
         </div>
+        <!-- A pick the droid refused, said here beside the cards rather than
+             only at the form's foot, a screen below (data/configuration.js). -->
+        <div class="feedback" data-pick-feedback="drive" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_drive">
           <label class="toggle-switch">
             <input type="checkbox" id="enable-drive" name="enableDrive">
@@ -167,19 +170,28 @@
             <span class="toggle-status" id="status-drive">Off</span>
           </label>
         </div>
-        <!-- The Flipsky Mini V6 MK5's own Settings (#541, #544, #547), shown
-             while it is the Foot Drive picked and this image declares them
-             (GET /api/config components.footDrive.protocol). Each is saved on
-             its own, with its words, timing and refusal from its entry in
-             data/web_api.js; the connection's choices are that entry's
-             values, never a list typed here. -->
+        <!-- The picked Foot Drive's own Settings, shown while this image
+             declares them (GET /api/config components.footDrive): the Flipsky
+             Mini V6 MK5's connection and VESC UART rows (#541, #544, #547),
+             the Sabertooth's baud (#578), and the Swap and Reverse both of
+             them take (#580). data/configuration.js shows each row for the
+             product picked. Each is saved on its own, with its words, timing
+             and refusal from its entry in data/web_api.js; a choice's options
+             are that entry's values, never a list typed here. -->
         <div class="setting-rows foot-drive-settings" id="foot-drive-settings" hidden>
-          <div class="setting-row">
+          <div class="setting-row" data-foot-drive-connection>
             <span class="setting-name" id="foot-drive-protocol-name">Connection<span class="hint">VESC UART reads the ESCs back.</span></span>
             <div class="seg" id="foot-drive-protocol" role="radiogroup" aria-labelledby="foot-drive-protocol-name"></div>
           </div>
+          <div class="setting-row" data-foot-drive-serial>
+            <span class="setting-name" id="foot-drive-baud-name">Baud<span class="hint">As set on the Sabertooth.</span></span>
+            <div class="seg" id="foot-drive-baud" role="radiogroup" aria-labelledby="foot-drive-baud-name"></div>
+          </div>
+          <!-- Which output is the left foot is the product's: ESC 1 on the
+               Flipsky Mini V6 MK5, motor 1 on the Sabertooth
+               (include/sabertooth_feet.h). -->
           <label class="setting-row">
-            <span class="setting-name">Swap feet<span class="hint">ESC 1 becomes the right foot.</span></span>
+            <span class="setting-name">Swap feet<span class="hint" data-foot-drive-connection>ESC 1 becomes the right foot.</span><span class="hint" data-foot-drive-serial>Motor 1 becomes the right foot.</span></span>
             <input id="foot-swap" class="switch" name="footSwap" type="checkbox">
           </label>
           <label class="setting-row">
@@ -210,6 +222,12 @@
         <div class="note note-info" role="note">
           <span id="label-desc-enable_dome_esc" class="component-label-desc">Wire it to <strong id="label-enable_dome_esc"></strong>.</span>
         </div>
+        <!-- A Dome Rotation product on the Foot Drive's wire gets nothing
+             while the Foot Drive is not fitted: DriveTask, its one writer,
+             never opens the wire (#572, #580). data/configuration.js shows it
+             where the two answers meet. -->
+        <p class="note note-info hidden" id="dome-rotation-needs-feet" role="note"></p>
+        <div class="feedback" data-pick-feedback="domerot" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_dome_esc">
           <label class="toggle-switch">
             <input type="checkbox" id="enable-dome-esc" name="enableDomeRotation">

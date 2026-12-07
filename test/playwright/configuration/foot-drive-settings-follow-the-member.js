@@ -11,8 +11,10 @@
 // nothing: the guard lets no write through, and nothing is pressed.
 //
 // WHAT IT PROVES, against the droid's own GET /api/config:
-//   a  #foot-drive-settings is visible exactly when the saved Foot Drive
-//      member is flipsky_vesc.
+//   a  The MK5's connection row is visible exactly when the saved Foot Drive
+//      member is flipsky_vesc. The block around it also shows for the
+//      Sabertooth (#580), whose rows sabertooth-and-syren-controls-follow-
+//      the-pick.js proves.
 //   b  While it is visible, the [data-foot-drive-uart] rows (ESC 2's CAN id,
 //      pole pairs) are visible exactly when footDrive.protocol is vesc_uart.
 //   c  While those show, ESC 2's id box reads empty with "find" when the
@@ -62,7 +64,7 @@ lib.runCheck({
       });
     }
     const picked = footDrive.member === 'flipsky_vesc';
-    const settings = await shown(page, '#foot-drive-settings');
+    const settings = await shown(page, '#foot-drive-protocol');
     report.add('a', 'the MK5 Settings show exactly when flipsky_vesc is the saved member',
       lib.verdict(settings === picked), `member=${footDrive.member} shown=${settings}`);
 
