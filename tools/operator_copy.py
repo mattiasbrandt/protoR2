@@ -40,6 +40,10 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import generate_wiring_cards as wiring_cards  # noqa: E402  (the card schema and its element id)
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 REGISTRY = ROOT / "docs" / "action-registry.yaml"
@@ -66,6 +70,11 @@ class Copy:
     # Sabertooth's own `S1 S2 0V 5V` terminal block, which collides exactly with
     # the Artoo PCB's serial-lane legend and is not the same fact.
     in_symbol: bool = False
+    # True for a product wiring card's `wires[].from` (see CARD_TERMINAL_KEY):
+    # the terminal as it is printed on the PRODUCT, such as a Sabertooth's S1.
+    # Like a symbol's legend it is still copy, but not a statement about the
+    # running board, so the board-label check skips it and nothing else does.
+    product_terminal: bool = False
 
     def where(self) -> str:
         return f"{self.path}:{self.line}"
@@ -209,6 +218,28 @@ SCRIPT_BLOCK = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.S | re.I)
 STYLE_BLOCK = re.compile(r"<style\b[^>]*>(.*?)</style\s*>", re.S | re.I)
 SYMBOL_BLOCK = re.compile(r"<symbol\b[^>]*>.*?</symbol\s*>", re.S | re.I)
 
+# The product wiring cards (tools/generate_wiring_cards.py) are one JSON block
+# whose element id is the generator's. In a card, a wire's `from` is always the
+# product's side and its `to` the board's (compare "ESC 1 TX", "Signal, white
+# or orange", "GND"). So `from` names the product's own terminal, as printed on
+# it: on a Sabertooth or a SyRen that is S1 and S2, the same marks the Artoo PCB
+# prints on two of its serial lanes, and "a builder must see them as printed on
+# the Sabertooth" (coordinator, #575). Only that one field is marked: `to`,
+# `note`, `hazards`, `setup` and every other card string stay board copy.
+CARD_TERMINAL_KEY = "from"
+if CARD_TERMINAL_KEY not in wiring_cards.WIRE_FIELDS or CARD_TERMINAL_KEY in (
+    *wiring_cards.FIELDS, *wiring_cards.OPTIONAL_FIELDS, *wiring_cards.SETUP_FIELDS
+):
+    # The key is only narrow while the card schema uses it for wires alone.
+    raise RuntimeError(
+        f"tools/generate_wiring_cards.py no longer keeps {CARD_TERMINAL_KEY!r} to a "
+        "wire's product side; re-read the product_terminal exemption in operator_copy.py"
+    )
+CARDS_SCRIPT_ID = re.compile(
+    r"<script\b[^>]*\bid\s*=\s*\"" + re.escape(wiring_cards.CARDS_ELEMENT_ID) + r"\"", re.I
+)
+CARD_TERMINAL_BEFORE = re.compile(r"\"" + CARD_TERMINAL_KEY + r"\"\s*:\s*$")
+
 
 def line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
@@ -233,8 +264,11 @@ def html_copy(path: Path, text: str) -> list[Copy]:
     for match in SCRIPT_BLOCK.finditer(blanked):
         body = blank_js_comments(match.group(1))
         base = match.start(1)
+        cards = bool(CARDS_SCRIPT_ID.match(match.group(0)))
         for offset, value in js_strings(body):
-            found.append(Copy(name, line_of(blanked, base + offset), value, "string"))
+            terminal = cards and bool(CARD_TERMINAL_BEFORE.search(body, 0, offset))
+            found.append(Copy(name, line_of(blanked, base + offset), value, "string",
+                              product_terminal=terminal))
         blanked = _blank(blanked, match.start(1), match.end(1))
 
     for match in STYLE_BLOCK.finditer(blanked):

@@ -31,6 +31,17 @@ labels are project vocabulary that the Artoo PCB happens to print too - a
 receiver's channel 1 is channel 1 on every board - and flagging `RC CH1` would
 be the cry-wolf finding that gets a check muted.
 
+TWO KINDS OF COPY NAME ANOTHER PRODUCT'S LEGEND, AND ONLY THOSE ARE SKIPPED.
+A drawing of a product inside an SVG `<symbol>` carries the marks printed on
+that product (`Copy.in_symbol`). And a product wiring card's `wires[].from` is
+always the product's side of the wire, so it names the terminal as printed on
+the product: a Sabertooth's or a SyRen's S1 and S2 collide exactly with the
+Artoo PCB's serial-lane legend without being the same fact, and "a builder must
+see them as printed on the Sabertooth" (coordinator, #575;
+`Copy.product_terminal` in `tools/operator_copy.py`). The card's `to`, `note`,
+`hazards` and `setup` are the board's side or plain copy, and stay checked:
+an S1 there IS the defect, and the card points at "the board's Foot Drive TX".
+
 THE PIN HALF IS NOT IMPLEMENTED HERE. `tools/check_pin_drift.py` compares
 `include/config.h` against `docs/pin_map.md` board by board, reads the
 per-board inversion from the document's own Source of Truth Contract, and
@@ -159,6 +170,8 @@ def check(labels_path: Path = LABELS, outputs: Path = OUTPUTS, lanes: Path = LAN
     for piece in copy:
         if piece.in_symbol:
             continue  # another product's own legend, not this board's (see Copy.in_symbol)
+        if piece.product_terminal:
+            continue  # a wiring card's wires[].from: the product's own terminal (Copy.product_terminal)
         remaining = piece.text
         for label, component, why in guarded:
             for match in re.finditer(rf"(?<![\w-]){re.escape(label)}(?![\w-])", remaining):
