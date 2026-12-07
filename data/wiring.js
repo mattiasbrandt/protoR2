@@ -804,18 +804,18 @@
     const toggles = componentIndex(model.components);
     const route = { href: MOVES.configuration.href, label: "Configuration" };
     const laneRows = lanes.map((lane) => {
-        const product = lane.on ? carded.find((each) => each.lane === lane.key && each.home === lane.key) : null;
-        return {
-          key: lane.key,
-          name: lane.name,
-          output: lane.label || `UART ${lane.uart}`,
-          note: lane.on && lane.shared ? LANE_SHARED : "",
-          wire: lane.on ? `serial · ${laneDetail(lane)}` : NOT_FITTED,
-          fitted: lane.on,
-          product: product ? { id: product.id, name: product.name } : null,
-          route,
-        };
-      });
+      const product = lane.on ? carded.find((each) => each.lane === lane.key && each.home === lane.key) : null;
+      return {
+        key: lane.key,
+        name: lane.name,
+        output: lane.label || `UART ${lane.uart}`,
+        note: lane.on && lane.shared ? LANE_SHARED : "",
+        wire: lane.on ? `serial · ${laneDetail(lane)}` : NOT_FITTED,
+        fitted: lane.on,
+        product: product ? { id: product.id, name: product.name } : null,
+        route,
+      };
+    });
     return [
       ...laneRows,
       ...carded
