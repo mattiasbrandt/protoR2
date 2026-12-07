@@ -1176,11 +1176,11 @@ products:
       draw: "UNKNOWN. Rated 10 A, 15 A peak"
       logic: "UNKNOWN"
       setup:
-        - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire. The rest of this list is for packet serial" }
+        - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire" }
         - { item: "DIP 1, 2", setting: "1 down, 2 up", note: "R/C mode instead, on the dome pin, when there is no Sabertooth" }
         - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
-        - { item: "DIP 4", setting: "down", note: "address 129, the dome" }
-        - { item: "DIP 5, 6", setting: "up" }
+        - { item: "DIP 4", setting: "down", note: "packet serial: address 129, the dome" }
+        - { item: "DIP 5, 6", setting: "up", note: "packet serial" }
       wires: []
       hazards: []
       source: "4.2, 4.4, 5.1, 5.2"
@@ -1708,10 +1708,11 @@ products:
     wiring_card:
       supply: "its own drive battery, 6-33.6 V. None from the board"
       draw: "UNKNOWN. Rated 32 A per motor, 64 A peak"
-      logic: "3.3 V into S1. No level shifter"
+      logic: "3.3 V into its S1. No level shifter"
       setup:
         - { item: "DIP 1, 2", setting: "OFF", note: "serial" }
-        - { item: "DIP 3", setting: "OFF on a battery, ON on a power supply", note: "OFF stops the motors before the battery runs flat. Set your battery type in DEScribe; it starts as lithium polymer" }
+        - { item: "DIP 3", setting: "OFF on a battery, ON on a power supply", note: "OFF stops the motors before the battery runs flat" }
+        - { item: "Battery type", setting: "your battery", note: "in DEScribe. It starts as lithium polymer" }
         - { item: "DIP 4", setting: "ON", note: "packet serial" }
         - { item: "DIP 5", setting: "ON", note: "address 128, the feet" }
         - { item: "DIP 6", setting: "ON", note: "OFF only with the optional stop wire to A1 and A2" }
