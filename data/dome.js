@@ -87,8 +87,8 @@
   // data/component_picker.js), never its id, and never off the reported
   // pulse: that is 0 whenever the Dome Rotation task is not running, which an
   // ESC70 with Dome Rotation switched off would read as no pulse. An image
-  // with no member (artoo-esp32) runs the ISDT ESC70, and a lineup not read
-  // yet leaves the page as a Dome ESC's.
+  // with no member (one that builds the ESC70 alone) runs the ISDT ESC70, and
+  // a lineup not read yet leaves the page as a Dome ESC's.
   // ---------------------------------------------------------------------------
   const PULSE_PROTOCOL = "rc_pwm";
   const ESC_HEADING = domeEscHeading?.textContent || "";
