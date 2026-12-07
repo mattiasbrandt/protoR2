@@ -44,13 +44,12 @@
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 
 // The wire half -- begin(), send(), pollFeedback() and the UART they drive --
-// is the firmware's alone. Decided here, before config_cache.h: on the native
-// build that header reaches the Arduino.h stub (through Preferences.h), which
-// defines ARDUINO_ARCH_ESP32 too, so an #ifdef below it would build the wire
-// half against a DriveBackend row that drive_backend.h, parsed above without
-// the stub, declared without those members. PA_NATIVE_TEST_STUBS is what tells
-// the two builds apart.
-#if defined(ARDUINO_ARCH_ESP32) && !PA_NATIVE_TEST_STUBS
+// is the firmware's alone. Decided here, where only drive_backend.h has been
+// read, and so by what that header saw when it declared the DriveBackend row.
+// On the native build config_cache.h below reaches the Arduino.h stub (through
+// Preferences.h), which defines ARDUINO_ARCH_ESP32 too: an #ifdef further down
+// would build the wire half against a row declared without those members.
+#if defined(ARDUINO_ARCH_ESP32)
 #define PA_SABERTOOTH_WIRE 1
 #else
 #define PA_SABERTOOTH_WIRE 0
