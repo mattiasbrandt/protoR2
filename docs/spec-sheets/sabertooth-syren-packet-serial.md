@@ -194,7 +194,7 @@ currents to be read back from the Sabertooth."*
 marked ON and OFF, and its manual gives every setting that way:
 
 - **DIP 1 and 2** select the mode: *"DIP switches 1 and 2 select the control
-  mode."* Serial is **DIP 1 OFF, DIP 2 OFF**. The positions are only in the
+  mode"*. Serial is **DIP 1 OFF, DIP 2 OFF**. The positions are only in the
   manual's figures, not its prose: the figure *"Serial Mode DIP Switch Settings"*
   labels switch 1 *"OFF"* and switch 2 *"OFF"*. The other modes' figures, for
   comparison: Analog 1 ON, 2 ON; Radio Control 1 OFF, 2 ON; USB 1 ON, 2 OFF.
