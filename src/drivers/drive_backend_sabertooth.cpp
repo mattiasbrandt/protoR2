@@ -43,15 +43,6 @@
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 
-// The builder's choice of this member, and the Foot Mixer Settings this file
-// reads every tick, are declared in src/config_settings.cpp only where the
-// Flipsky Mini V6 MK5 is built. Without them the Sabertooth could not be
-// picked, and Reverse and Swap could not be set: an image that turns this gate
-// on alone must declare them for it first (artoo-esp32, #574).
-#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-  #error "the Foot Drive member and Foot Mixer Settings are declared only under PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: declare them for the Sabertooth too"
-#endif
-
 #include "component_registry.h"
 #include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick;
                            // configCacheSabertoothBaud() -- the baud, once in begin()
