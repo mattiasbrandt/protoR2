@@ -38,6 +38,7 @@
 #include "board_output_enabled.h"  // BOARD_OUTPUTS indices, which configCacheOutputIsWired() takes
 #include "web_param_source.h"
 #include "web_request_scratch.h"
+#include "dome_rotation_member.h"  // domeRotationActiveMember() - the Dome Rotation product bound at boot
 #include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "drive_speed_preset.h"
 #include "audio_task.h"
@@ -352,6 +353,18 @@ void addActiveMemberFields(JsonDocument& doc) {
     const ComponentPartEntry* footDrive = driveActiveFootDriveMember().part;
     if (footDrive != nullptr) {
         components["footDrive"]["activeMember"] = footDrive->id;
+    }
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The Dome Rotation product the Dome Rotation task runs since the boot
+    // (#572), beside the saved components.domeRotation.member. They differ
+    // after a reboot that is still to come, and where a SyRen 10 was stored
+    // beside a Foot Drive that cannot carry it, which boots the ISDT ESC70
+    // (domeRotationBindMember()). Only an image with the member setting has
+    // one to report.
+    const ComponentPartEntry* domeRotation = domeRotationActiveMember().part;
+    if (domeRotation != nullptr) {
+        components["domeRotation"]["activeMember"] = domeRotation->id;
     }
 #endif
 }

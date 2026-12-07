@@ -711,6 +711,13 @@ it is not optional.
 7. **Does a Sabertooth 2x32 honour commands 14-17 over legacy packets?** Settled
    by DE's legacy packet serial application note (unread), then the Section 7.1
    bench test.
+8. **Does a SyRen 10 on a shared wire autobaud on the first bytes it hears, or
+   wait for `0xAA`?** On protoR2's wire it hears the Sabertooth's command 14 and
+   about 2 s of foot packets (address 128) before the droid sends `0xAA` (#577,
+   #572). Section 6.4 says a V1 driver latches onto the first edge pattern it
+   sees; no DE document says whether an address byte meant for another driver
+   counts. Expected, unverified. Test: a SyRen 10 and a Sabertooth on one line,
+   powered with the controller; the dome answers a turn after boot, or does not.
 
 ## 13. Sources
 

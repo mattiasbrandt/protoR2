@@ -88,6 +88,14 @@
       saved: (config) => config?.components?.footDrive?.member,
       onlyWhereKeyed: true,
     },
+    // The ISDT ESC70 or the SyRen 10 on packet serial (#572), bound once at
+    // start. Only where the lineup's family names a member key: on artoo-esp32
+    // the ESC70 is the only Dome Rotation product and the toggle alone answers.
+    dome_rotation: {
+      param: "domeRotationMember",
+      saved: (config) => config?.components?.domeRotation?.member,
+      onlyWhereKeyed: true,
+    },
   };
   // The family's member field, or null where this image has none to write.
   const memberOf = (family) => {
@@ -159,9 +167,14 @@
   //              place of NOT_YET_RUN_SENTENCE: the Flipsky Mini V6 MK5 was
   //              built from the spec with no ESC to run it on (operator,
   //              2026-12-05 on #538)
+  //   says       one line the product's card always carries: a SyRen in R/C
+  //              mode is a Dome ESC, so it is the ISDT ESC70's card, and the
+  //              SyRen's own card is packet serial beside a Sabertooth (#572)
   const PRODUCT_SUB_SELECTIONS = {
     esp32_gpio_ledc: { borrowsArt: "body_controller" },
     flipsky_vesc: { notYetRun: "Built from the spec. Not yet run on a droid." },
+    isdt_esc70: { says: "A SyRen 10 in R/C mode goes here too." },
+    syren10: { says: "Beside a Sabertooth Foot Drive.", notYetRun: "Built from the spec. Not yet run on a droid." },
     hotrc_ds650: { receivers: ["sbus"] },
     rc_radio: { receivers: ["standard_pwm", "sbus", "crsf"] },
     xbox_controller: { planned: { label: "Connection", options: ["Wired USB", "Wireless adapter USB"] } },
@@ -599,8 +612,9 @@
       }
       // What the state owes, then what the project has not seen yet: two
       // notes, so a card this image leaves out still says both.
-      const notYetRun = PRODUCT_SUB_SELECTIONS[part.id]?.notYetRun || NOT_YET_RUN_SENTENCE;
-      const notes = [blurb, saysNotYetRun(part) ? notYetRun : ""].filter(Boolean);
+      const sub = PRODUCT_SUB_SELECTIONS[part.id];
+      const notYetRun = sub?.notYetRun || NOT_YET_RUN_SENTENCE;
+      const notes = [blurb, sub?.says || "", saysNotYetRun(part) ? notYetRun : ""].filter(Boolean);
       return {
         kind: part.status === KIND_ROADMAP ? KIND_ROADMAP : KIND_SUPPORTED,
         id: part.id,

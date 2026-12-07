@@ -241,6 +241,17 @@ const BOARD_LABELS = {
     }
   };
 
+  // "Wire it to <the dome pin>" is true of a product on the dome pin's R/C
+  // pulse, and false of the SyRen 10 on packet serial, which rides the Foot
+  // Drive's wire (#572). Read off the picked product's protocol, never its id.
+  const paintDomeWireNote = () => {
+    const note = document.getElementById("label-desc-enable_dome_esc")?.parentNode;
+    if (!note) return;
+    const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
+    if (picked && picked.protocol !== "rc_pwm") note.classList.add("hidden");
+    else note.classList.remove("hidden");
+  };
+
   // Drawn once: the connection's choices are its entry's values.
   const drawFootProtocol = () => {
     if (!footProtocol || footProtocol.childElementCount > 0) return;
@@ -657,6 +668,7 @@ const BOARD_LABELS = {
 
     updateEnabledSummary();
     paintFootSettings();
+    paintDomeWireNote();
     paintRowTimings();
     notifyTimingChange();
   };
@@ -719,7 +731,11 @@ const BOARD_LABELS = {
         && footDrive.protocol !== runningFootProtocol);
       return toggleWaiting("drive") || memberWaiting || protocolWaiting;
     },
-    domerot: () => toggleWaiting("domeRotation"),
+    domerot: () => {
+      const dome = lastSaved?.components?.domeRotation;
+      const memberWaiting = Boolean(dome?.member && dome?.activeMember && dome.member !== dome.activeMember);
+      return toggleWaiting("domeRotation") || memberWaiting;
+    },
     domectl: () => toggleWaiting("protoR2link"),
     sound: () => {
       const audio = lastSaved?.components?.audio;
@@ -742,7 +758,7 @@ const BOARD_LABELS = {
     // The Droid Build is a Record: its fields' entries say when they bite.
     build: ["domeDesign", "domeVariant", "bodyDesign", "bodyVariant", "fittedParts"],
     drive: ["enableDrive", "footDriveMember", "footDriveProtocol"],
-    domerot: ["enableDomeRotation"],
+    domerot: ["enableDomeRotation", "domeRotationMember"],
     domectl: ["enableProtoR2link"],
     sound: ["enableAudio", "soundMember"],
     _servos: ["bodyServoMember"],
@@ -957,7 +973,10 @@ const BOARD_LABELS = {
   drawFootProtocol();
   // A pick of the Foot Drive changes which rows show, and the lineup that
   // says what the picked product speaks can answer after the config.
-  window.ComponentPicker?.onChange?.(() => paintFootSettings());
+  window.ComponentPicker?.onChange?.(() => {
+    paintFootSettings();
+    paintDomeWireNote();
+  });
 
   // The Droid Build step, drawn into its host on this surface; guided Setup
   // shows that same host as a step of its run (data/setup.js).

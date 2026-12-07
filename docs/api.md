@@ -2065,6 +2065,13 @@ Returns current config snapshot.
   pole pairs that turn the ESCs' electrical RPM into wheel RPM; and, for the
   Sabertooth (#578), `baud`, the rate its UART opens at, as a word (`"9600"`).
   Absent on `artoo_esp32`, where the hoverboard is the only Foot Drive.
+- `components.domeRotation.member` and `components.domeRotation.activeMember`:
+  the Dome Rotation product (#572), on `firebeetle2` only - the saved choice
+  (`isdt_esc70`, the default, or `syren10`) and the one the Dome Rotation task
+  has run since the last boot. They differ while a change waits for a restart,
+  and where a `syren10` is stored beside a Foot Drive that is not the
+  Sabertooth, which boots `isdt_esc70`. Absent on `artoo_esp32`, where the
+  ISDT ESC70 is the only Dome Rotation product.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2153,9 +2160,28 @@ Updates supported config fields and persists to NVS.
   hoverboard is the only Foot Drive, and the field is refused as one this
   droid does not take. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
+  While the Dome Rotation product is `syren10` - the one this request sent,
+  else the saved one - anything but `sabertooth_2x32` is `400` with `field`
+  `footDriveMember` and `reason` `conflict` (#572):
+  `{"ok":false,"error":"The SyRen 10 on the dome rides the Sabertooth's wire. Pick another dome product first."}`.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.
+- components (Component Member): `domeRotationMember` — the Dome Rotation
+  product (#572), a Component Registry part id from the `dome_rotation`
+  category: `isdt_esc70` (the default; a Dome ESC, the R/C pulse on the dome
+  pin, which a SyRen in R/C mode also takes) or `syren10` (a SyRen 10 in packet
+  serial at address 129, on the Sabertooth's wire). Declared on `firebeetle2`
+  only: on `artoo_esp32` the ISDT ESC70 is the only Dome Rotation product, and
+  the field is refused as one this droid does not take. Any other value is
+  `400` `{"ok":false,"error":"domeRotationMember is not a dome rotation product this firmware can drive"}`.
+  `syren10` beside a Foot Drive that is not `sabertooth_2x32` - the one this
+  request sent, else the saved one - is `400` with `field` `domeRotationMember`
+  and `reason` `conflict`:
+  `{"ok":false,"error":"The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode."}`.
+  Saved immediately, **takes effect at the next reboot**: the Dome Rotation
+  task runs one product for the whole boot, and a stored value an image cannot
+  drive, or a `syren10` without the Sabertooth bound, boots the ISDT ESC70.
 - components: `footDriveProtocol(rc_pwm|vesc_uart)` — how a Flipsky Mini V6 MK5
   Foot Drive is driven (#544): `rc_pwm` (the default), one R/C pulse per foot
   on the drive lane's two pins, or `vesc_uart`, VESC UART at 115200 baud to the

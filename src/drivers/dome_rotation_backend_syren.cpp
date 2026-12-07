@@ -1,0 +1,102 @@
+// =============================================================================
+// src/drivers/dome_rotation_backend_syren.cpp
+//
+// The SyRen 10 on packet serial (#572): the seam in
+// include/dome_rotation_backend.h wired to the dome packet mailbox
+// (include/dome_packet_mailbox.h, #577). The seam's dispatch
+// (src/drivers/dome_rotation_backend.cpp) calls it when the bound row is the
+// SyRen 10's.
+//
+// It never touches a wire. DriveTask owns the UART the Sabertooth and the
+// SyRen share and is its one writer (#565); this backend leaves the dome's
+// latest power in the mailbox, and the Sabertooth's send() carries it to
+// address 129 as a third packet on every drive tick. The estop, Sleep Mode,
+// the silence stop and the 30 s cap are settled in the Dome Rotation task
+// before it calls in here, as for every backend.
+//
+// The mailbox's contract, which this file holds to:
+//   - the wake request goes up before the first put, so no packet reaches a
+//     SyRen that has not yet heard its 0xAA;
+//   - the power is signed, -127..127, and the empty sentinel 0x8000 is never
+//     put (a clamped power cannot be it);
+//   - a power older than 100 ms is dropped for a stop, so the Dome Rotation
+//     task restates the last one every tick (domeRotationBackendHold()).
+//
+// Linked only where the Sabertooth is (PA_CAP_DRIVE_BACKEND_SABERTOOTH): the
+// mailbox is defined beside its one reader, the Sabertooth's backend, and
+// without that reader nothing would carry the dome's packet. The whole file
+// is under the gate rather than left out by the build's source filter, so a
+// board that gains the gate gains this backend with it.
+// =============================================================================
+
+#include "dome_rotation_backend.h"
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+
+#include <Arduino.h>
+
+#include "dome_packet_mailbox.h"
+
+// The row this file runs must describe it, as the RC pulse backend's asserts
+// hold the ISDT ESC70's: its stop is a dome packet at power 0, it reports no
+// pulse, and it speaks the registry row's packet serial.
+static_assert(kSyren10DomeRotationBackend.stop == DomeRotationStop::PowerZeroPacket,
+              "the SyRen backend's stop is a dome packet at power 0");
+static_assert(!kSyren10DomeRotationBackend.reportsPulse,
+              "the SyRen backend puts no pulse on the wire, so it reports none");
+static_assert(component_registry_detail::idEquals(kSyren10DomeRotationBackend.protocol,
+                                                  "de_packet_serial"),
+              "the SyRen 10's Dome Rotation row does not speak de_packet_serial: it is not this"
+              " backend's");
+
+// The last power put, restated by domeSyrenHold() every tick. Written and read
+// by the Dome Rotation task alone (setup() before it starts).
+static int16_t s_power = 0;
+
+// The one path a power takes into the mailbox. The wake request goes up first,
+// every time: domeRotationTaskInit() puts its stop before it runs the start-up
+// rule, and a request is one atomic store that changes nothing after the
+// first, so no put can ever precede it, whoever calls first.
+static void putPower(int16_t power) {
+    domePacketMailboxRequestWake(g_domePacketMailbox);
+    s_power = power;
+    domePacketMailboxPut(g_domePacketMailbox, power, millis());
+}
+
+void domeSyrenStart() {
+    // The start-up rule is the wake request and nothing else. DriveTask holds
+    // the 2 s after boot DE requires before the bauding character (spec sheet
+    // 6.4) and every dome packet until the byte has gone; nothing here waits.
+    domePacketMailboxRequestWake(g_domePacketMailbox);
+}
+
+DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
+    if (speed < -1.0f) {
+        speed = -1.0f;
+    } else if (speed > 1.0f) {
+        speed = 1.0f;
+    }
+    if (speedLimitPct > 100) {
+        speedLimitPct = 100;
+    }
+    // The share of the SyRen's full output, after the speed limit, onto the
+    // wire's -127..127. Truncated toward zero, as deFootCommandToPower() does
+    // for the feet, so +n and -n land the same distance from stop.
+    const float share = speed * (float)speedLimitPct / 100.0f;
+    const int16_t power = (int16_t)(share * (float)kDomePacketPowerMax);
+    putPower(power);
+    // What went out, not what was asked: the Dome Bearing integrates the share
+    // the wire carries, truncation included.
+    return {(float)power / (float)kDomePacketPowerMax, 0};
+}
+
+DomeRotationOutput domeSyrenStop() {
+    putPower(0);
+    return {0.0f, 0};
+}
+
+void domeSyrenHold() {
+    putPower(s_power);
+}
+
+#endif  // PA_CAP_DRIVE_BACKEND_SABERTOOTH

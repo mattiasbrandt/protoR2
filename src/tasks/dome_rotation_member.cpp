@@ -10,6 +10,9 @@
 
 #include <string.h>
 
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#include "drive_foot_member.h"  // driveActiveFootDriveMember() - bound just before this
+#endif
 #include "logging.h"
 
 static const char* TAG = "DomeRotation";
@@ -17,9 +20,14 @@ static const char* TAG = "DomeRotation";
 // The one place in the firmware that maps a Dome Rotation product id to its
 // backend profile row. A product is found by its row's own id
 // (DomeRotationBackendProfile::id), so the table cannot name one product and
-// point at another's row.
+// point at another's row. A row exists only where this image links its
+// backend, behind the same Board Capability Gate its registry row consults,
+// so the table and the registry's selectable set are one condition.
 static constexpr const DomeRotationBackendProfile* kDomeRotationMemberRows[] = {
     &kDomeRotationBackend,
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    &kSyren10DomeRotationBackend,
+#endif
 };
 static constexpr size_t kDomeRotationMemberRowCount =
     sizeof(kDomeRotationMemberRows) / sizeof(kDomeRotationMemberRows[0]);
@@ -50,6 +58,26 @@ void domeRotationBindMember(uint8_t storedMemberValue) {
     // registry row with no profile, which the static_assert above makes
     // unbuildable.
     s_active.part = componentResolveMember(COMPONENT_CATEGORY_DOME_ROTATION, storedMemberValue);
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The SyRen 10 on packet serial is carried by the Sabertooth's send(), and
+    // nothing else drains the dome packet mailbox (#577). With any other Foot
+    // Drive bound its power would reach nobody, so the boot runs the family's
+    // default instead: the R/C pulse on the dome pin, which a SyRen set to R/C
+    // mode answers (#565). The config door refuses storing this pair
+    // (configApply()); this is a droid that reached it anyway, such as one
+    // whose stored Foot Drive this image cannot drive. Needs the Foot Drive
+    // bound first, which setup() does.
+    if (s_active.part != nullptr &&
+        strcmp(s_active.part->id, kSyren10DomeRotationBackend.id) == 0) {
+        const ComponentPartEntry* feet = driveActiveFootDriveMember().part;
+        if (feet == nullptr || strcmp(feet->id, kSabertoothRegistryId) != 0) {
+            s_active.part = componentPartById(kDomeRotationMemberRows[0]->id);
+            PA_LOG_WARN(TAG, "%s needs the %s as the Foot Drive - running %s, the R/C pulse",
+                        kSyren10DomeRotationBackend.id, kSabertoothRegistryId,
+                        kDomeRotationMemberRows[0]->id);
+        }
+    }
+#endif
     if (s_active.part != nullptr) {
         for (size_t i = 0; i < kDomeRotationMemberRowCount; ++i) {
             if (strcmp(kDomeRotationMemberRows[i]->id, s_active.part->id) == 0) {

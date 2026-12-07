@@ -151,7 +151,7 @@ test("a family with no member names its fitted product only once the lineup has 
   await env.settle();
 
   assert.equal(picker.fittedPart("foot_drive")?.id, "hoverboard");
-  assert.equal(picker.fittedPart("dome_rotation")?.id, "isdt_esc70", "the roadmap row beside it is not on the droid");
+  assert.equal(picker.fittedPart("dome_rotation")?.id, "isdt_esc70", "the SyRen 10 beside it is not built for this board");
   assert.equal(picker.fittedPart("sound"), null, "three sound modules are a choice, answered by chosenPart()");
 });
 

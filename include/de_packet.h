@@ -64,8 +64,8 @@ inline constexpr uint8_t kDeAddressDome = 129;  // SyRen
 // (spec sheet section 9, divergence 1); this encoder reaches 127 (#564).
 inline constexpr int16_t kDeFullScale = 127;
 
-// The serial timeout the droid arms on every boot (#563), and the command 14
-// data byte it becomes: 1 unit per 100 ms (spec sheet 7.1).
+// The serial timeout the droid arms at begin() and re-arms once a second (#563, #577),
+// and the command 14 data byte it becomes: 1 unit per 100 ms (spec sheet 7.1).
 inline constexpr uint16_t kDeSerialTimeoutMs = 200;
 inline constexpr uint8_t  kDeSerialTimeoutData = (uint8_t)(kDeSerialTimeoutMs / 100);
 static_assert(kDeSerialTimeoutMs % 100 == 0,

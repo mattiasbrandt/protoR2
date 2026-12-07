@@ -2,7 +2,9 @@
 // src/drivers/dome_rotation_backend_rc_pwm.cpp
 //
 // The Dome ESC backend: the seam in include/dome_rotation_backend.h wired to
-// one RC pulse on the dome's LEDC channel.
+// one RC pulse on the dome's LEDC channel. The seam's dispatch
+// (src/drivers/dome_rotation_backend.cpp) calls it when the bound row is the
+// ISDT ESC70's, which is also the row a SyRen in R/C mode runs on.
 //
 // This translation unit is the only place in the Dome Rotation path that knows
 // the dome is turned by a pulse. The Dome Rotation task above it decides what
@@ -29,13 +31,12 @@ static_assert(kDomeRotationBackend.reportsPulse,
 static_assert(component_registry_detail::idEquals(kDomeRotationBackend.protocol, "rc_pwm"),
               "the ISDT ESC70's Dome Rotation row does not speak rc_pwm: it is not this backend's");
 
-void domeRotationBackendStart(const DomeConfig& cfg) {
+void domeRcPwmStart(const DomeConfig& cfg) {
     ledcPwmSetPulseWidth(LEDC_CH_DOME, cfg.dome_neutral_us);
     delay(kDomeRotationBackend.startupNeutralMs);
 }
 
-DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
-                                            uint8_t speedLimitPct) {
+DomeRotationOutput domeRcPwmWrite(const DomeConfig& cfg, float speed, uint8_t speedLimitPct) {
     // Smallest turn is the Dome ESC's: where its dead band ends, in us. The
     // share reported back is measured from that edge, so the Dome Bearing
     // above the seam counts nothing a pulse inside it does not turn.
@@ -48,7 +49,7 @@ DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
             pulseUs};
 }
 
-DomeRotationOutput domeRotationBackendStop(const DomeConfig& cfg) {
+DomeRotationOutput domeRcPwmStop(const DomeConfig& cfg) {
     ledcPwmSetPulseWidth(LEDC_CH_DOME, cfg.dome_neutral_us);
     return {0.0f, cfg.dome_neutral_us};
 }

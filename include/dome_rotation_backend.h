@@ -25,13 +25,20 @@
 //
 // Below the line, per product: how a speed becomes a wire signal, the
 // start-up rule, and what "stop" is on the wire.
+//
+// WHICH BACKEND RUNS is the bound row (include/dome_rotation_member.h, #579):
+// the seam calls below dispatch on it (src/drivers/dome_rotation_backend.cpp),
+// so a log that names the bound row's start-up rule and the wire that waits it
+// out are always the same product's (#572).
 // =============================================================================
 #pragma once
 
 #include <stdint.h>
 
 #include "component_registry.h"  // componentPartExists(), componentPartProtocol()
+#include "config.h"              // PA_CAP_DRIVE_BACKEND_SABERTOOTH
 #include "config_store.h"        // DomeConfig - the settings a backend reads
+#include "drive_backend.h"       // DriveStarvation - the same words for the same fact
 
 // What "stop" is on the wire.
 enum class DomeRotationStop : uint8_t {
@@ -39,6 +46,11 @@ enum class DomeRotationStop : uint8_t {
     // carries no pulse at all, which an RC ESC reads as a lost receiver
     // rather than as a stop, so a Dome ESC's stop is a pulse like any other.
     NeutralPulseHeld = 0,
+    // Power 0 in the dome packet, which DriveTask carries on every drive tick
+    // (include/dome_packet_mailbox.h). A packet-serial driver holds its last
+    // command for as long as it is starved, so a stop is a packet like any
+    // other, never a silence.
+    PowerZeroPacket = 1,
 };
 
 // One catalogue row per Dome Rotation backend, carrying its own rules.
@@ -50,6 +62,10 @@ struct DomeRotationBackendProfile {
     uint16_t startupNeutralMs;  // stop held this long at start-up, before the first turn
     DomeRotationStop stop;      // what a stop puts on the wire
     bool reportsPulse;          // false -> DomeRotationOutput::pulseUs is always 0
+    // What the far end does once starved, in the Foot Drive's words
+    // (include/drive_backend.h DriveStarvation). Neither Dome Rotation product
+    // stops itself: the 0.5 s silence stop above the seam is the dome's.
+    DriveStarvation starvation;
 };
 
 // The ISDT ESC70's Component Registry id, named once so the profile's id and
@@ -67,17 +83,54 @@ static_assert(componentPartExists(kIsdtEsc70RegistryId),
 //
 // Which row a boot runs is the stored Component Member, bound once in setup()
 // (include/dome_rotation_member.h, #579); the Dome Rotation task reads the
-// bound row, never this one by name. Only this row exists, so the binding
-// always lands on it. A second Dome Rotation product - the SyRen 10 on packet
-// serial (#572) - adds its own row here and to that binding's table, with its
-// own start-up rule (an autobaud byte) and its own stop.
+// bound row, never this one by name. This row is the family's default, and
+// the one a droid runs wherever the SyRen 10 on packet serial cannot be.
+//
+// It has no command timeout and follows the last pulse (spec sheet section
+// 12), and the LEDC channel repeats that pulse on its own, so a Dome Rotation
+// task that stops writing leaves the dome turning: Drifts.
 inline constexpr DomeRotationBackendProfile kDomeRotationBackend = {
     .id = kIsdtEsc70RegistryId,
     .protocol = componentPartProtocol(kIsdtEsc70RegistryId),
     .startupNeutralMs = 2000,
     .stop = DomeRotationStop::NeutralPulseHeld,
     .reportsPulse = true,
+    .starvation = DriveStarvation::Drifts,
 };
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The SyRen 10's Component Registry id, named once for the same reason.
+inline constexpr char kSyren10RegistryId[] = "syren10";
+static_assert(componentPartExists(kSyren10RegistryId),
+              "the Dome Rotation backend cites a product id no Component Registry row declares");
+
+// The SyRen 10 on packet serial (#572), at address 129 on the Sabertooth's
+// wire (src/drivers/dome_rotation_backend_syren.cpp). It never touches the
+// wire: it leaves its power in the dome packet mailbox, and DriveTask, the one
+// writer on that UART, carries it as a third packet on every drive tick
+// (include/dome_packet_mailbox.h, #565, #577). So it links only where the
+// Sabertooth does, behind the same Board Capability Gate its registry row
+// names.
+//
+//   - Start-up rule: the one-shot wake request for the 0xAA autobaud byte,
+//     which DriveTask sends once, no earlier than 2 s after boot (#562). The
+//     backend holds nothing itself, so startupNeutralMs is 0: the 2 s is
+//     DriveTask's, and every dome packet waits for the byte.
+//   - Stop: power 0 in the dome packet.
+//   - No pulse: the Dome Bearing is fed the signed share alone.
+//   - Starved, it holds its last command: its manuals document commands 0-3
+//     only, so it gets no command 14 and has no serial timeout to arm (#563).
+//     The mailbox's 100 ms stale stop and the 0.5 s silence stop above the
+//     seam are the dome's.
+inline constexpr DomeRotationBackendProfile kSyren10DomeRotationBackend = {
+    .id = kSyren10RegistryId,
+    .protocol = componentPartProtocol(kSyren10RegistryId),
+    .startupNeutralMs = 0,
+    .stop = DomeRotationStop::PowerZeroPacket,
+    .reportsPulse = false,
+    .starvation = DriveStarvation::Drifts,
+};
+#endif
 
 // What a backend put on the wire.
 struct DomeRotationOutput {
@@ -86,11 +139,17 @@ struct DomeRotationOutput {
 };
 
 #ifdef ARDUINO_ARCH_ESP32
+// -----------------------------------------------------------------------------
+// The seam: what the Dome Rotation task calls. Each one runs the bound row's
+// backend (domeRotationActiveMember(), include/dome_rotation_member.h).
+// -----------------------------------------------------------------------------
+
 // domeRotationBackendStart()
 // The start-up rule: what the backend's far end needs before its first turn.
 // For a Dome ESC, the stop on the wire, held for the profile's
-// startupNeutralMs. Blocks for that long: call once from setup(), before the
-// Dome Rotation task's loop starts.
+// startupNeutralMs, which blocks for that long. For the SyRen 10, the wake
+// request, which does not block. Call once from setup(), before the Dome
+// Rotation task's loop starts.
 // thread-safe: no (setup() only, before the Dome Rotation task exists)
 void domeRotationBackendStart(const DomeConfig& cfg);
 
@@ -109,4 +168,33 @@ DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
 // a failed LEDC write, and the stop reported as written either way.
 // thread-safe: no (Dome Rotation task only, or setup() before it starts)
 DomeRotationOutput domeRotationBackendStop(const DomeConfig& cfg);
+
+// domeRotationBackendHold()
+// Keep what the last write or stop put out on the wire, once per Dome Rotation
+// task tick. The task writes only when the output changes, and a held turn
+// (a timed turn, Go home, a random move) is one write. A pulse holds on its
+// own, so for a Dome ESC this does nothing; a dome packet older than 100 ms is
+// dropped for a stop (include/dome_packet_mailbox.h), so the SyRen 10 restates
+// its last power with a fresh stamp. No wait, no heap.
+// thread-safe: no (Dome Rotation task only)
+void domeRotationBackendHold();
+
+// -----------------------------------------------------------------------------
+// The backends behind the seam, one set per row. Only the seam's dispatch
+// (src/drivers/dome_rotation_backend.cpp) calls these; everything else calls
+// the seam above, so no caller can run a row the boot did not bind.
+// -----------------------------------------------------------------------------
+
+// The Dome ESC: the ISDT ESC70's row (src/drivers/dome_rotation_backend_rc_pwm.cpp).
+void domeRcPwmStart(const DomeConfig& cfg);
+DomeRotationOutput domeRcPwmWrite(const DomeConfig& cfg, float speed, uint8_t speedLimitPct);
+DomeRotationOutput domeRcPwmStop(const DomeConfig& cfg);
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The SyRen 10 on packet serial (src/drivers/dome_rotation_backend_syren.cpp).
+void domeSyrenStart();
+DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct);
+DomeRotationOutput domeSyrenStop();
+void domeSyrenHold();
+#endif
 #endif

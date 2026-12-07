@@ -427,7 +427,13 @@
     enableAudio: { label: "Sound", applies: "at-reboot", word: "Sound", path: "components.audio.enabled" },
     soundMember: { applies: "at-reboot", word: "sound module", path: "components.audio.member", refused: NOT_LISTED },
     bodyServoMember: { applies: "at-reboot", word: "body servo controller", path: "components.bodyServo.member", refused: NOT_LISTED },
-    footDriveMember: { applies: "at-reboot", word: "foot drive", path: "components.footDrive.member", refused: NOT_LISTED },
+    footDriveMember: {
+      applies: "at-reboot",
+      word: "foot drive",
+      path: "components.footDrive.member",
+      refused: NOT_LISTED,
+      clash: "carries the SyRen 10 on the dome. Pick another dome product first",
+    },
     footDriveProtocol: {
       applies: "at-reboot",
       word: "foot drive connection",
@@ -437,6 +443,13 @@
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
     footDriveBaud: { applies: "at-reboot", word: "Sabertooth baud", path: "components.footDrive.baud" },
+    domeRotationMember: {
+      applies: "at-reboot",
+      word: "dome rotation product",
+      path: "components.domeRotation.member",
+      refused: NOT_LISTED,
+      clash: "needs a Sabertooth as the Foot Drive. Without one, wire the SyRen to the dome pin in R/C mode",
+    },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
     domeRotationNeutralUs: { applies: "immediate", word: "neutral pulse", unit: US, path: "domeRotation.neutralUs", clash: PULSE_CLASH },
