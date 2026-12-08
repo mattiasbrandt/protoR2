@@ -2408,16 +2408,37 @@ class HttpStepPacing(unittest.TestCase):
         self.assertIn("[HTTP-RETRY]", out)
         self.assertEqual(server.requests, [b"GET /api/config HTTP/1.1"] * 2)
 
-    def test_a_reset_while_sending_may_be_resent_for_any_method(self):
-        # urllib wraps a failure while it connects and sends in a URLError;
-        # that reset came before the droid had the request.
+    def test_only_a_get_is_ever_resent(self):
+        # urllib wraps a failure while it connects and sends in a URLError.
+        # Even that reset does not prove the droid never ran the route: its
+        # HTTP library calls the handler on a body cut short (#604).
         while_sending = urllib.error.URLError(ConnectionResetError(104, "reset"))
         after_sending = ConnectionResetError(104, "reset")
         retryable = console_client.HttpSideChannel._retryable_reset
-        self.assertIsNotNone(retryable(while_sending, "POST"))
+        self.assertIsNone(retryable(while_sending, "POST"))
         self.assertIsNone(retryable(after_sending, "POST"))
+        self.assertIsNotNone(retryable(while_sending, "GET"))
         self.assertIsNotNone(retryable(after_sending, "GET"))
         self.assertIsNone(retryable(urllib.error.URLError(ConnectionRefusedError()), "GET"))
+
+    def test_a_post_reset_while_it_was_sent_is_sent_once(self):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request.get_method())
+            raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        side = console_client.HttpSideChannel(
+            "http://127.0.0.1:9", None, min_gap=0.0, reset_backoff=0.0)
+        out = io.StringIO()
+        with mock.patch.object(console_client.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(
+                "POST /api/seq/test name=DM:SE30", "t"), 2.0)
+        self.assertFalse(ok)
+        self.assertEqual(sent, ["POST"])
+        self.assertNotIn("[HTTP-RETRY]", out.getvalue())
+        self.assertIn("[HTTP-FAILED] POST", out.getvalue())
+        self.assertIn("Connection reset by peer", out.getvalue())
 
     def test_the_step_timeout_starts_after_the_pacing_gap(self):
         # A step timeout under the gap used to be spent on the gap itself.

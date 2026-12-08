@@ -1375,24 +1375,25 @@ _HTTP_READ_CHUNK = 4096
 # ones it will not take. Back-to-back steps drained it: ten resets in a row on
 # a real bench run. The client therefore leaves at least the refill interval
 # (1/8 s, plus margin) between the start of one connection and the next, and
-# retries a reset once after a backoff. Pacing is the client's job, so a sheet
-# carries no `listen` lines for it and --check-sheet says nothing about it.
-# A reset that came with no status line does not prove no handler ran: the
-# response-deadline override (src/web/web_response_deadline_psychic.cpp) RSTs
-# a connection whose handler has already acted. So a GET is retried on any
-# reset before an answer, and any other method only on a reset raised while
-# the request was still being sent (see _RetryableReset).
+# retries a GET's reset once after a backoff. Pacing is the client's job, so
+# a sheet carries no `listen` lines for it and --check-sheet says nothing
+# about it.
+# A reset does not prove no handler ran, even one raised while the request
+# was still being sent: the response-deadline override
+# (src/web/web_response_deadline_psychic.cpp) RSTs a connection whose handler
+# has already acted, and PsychicHttp 3.1.2's PsychicRequest::loadBody()
+# replaces a failed body read with ESP_OK, so the route runs on a body cut
+# short (#604). So only a GET is retried, on any reset before an answer; a
+# POST is never sent again (see _RetryableReset).
 HTTP_MIN_GAP_SECONDS = 0.15
 HTTP_RESET_BACKOFF_SECONDS = 0.5
 
 
 class _RetryableReset(Exception):
-    """A reset out of urlopen itself, before any status line arrived, that
-    the one retry may resend: a GET's, or any request's while it was still
-    being sent (so no route callback ran: PsychicHttp loads the whole body
-    before calling it). Its text is the original exception's, which is
-    chained as __cause__; `why` says which case it was, for the [HTTP-RETRY]
-    line."""
+    """A GET's reset out of urlopen itself, before any status line arrived,
+    which the one retry may resend. Its text is the original exception's,
+    which is chained as __cause__; `why` says which case it was, for the
+    [HTTP-RETRY] line."""
 
     def __init__(self, text: str, why: str):
         super().__init__(text)
@@ -1517,22 +1518,21 @@ class HttpSideChannel:
     @staticmethod
     def _retryable_reset(e: BaseException, method: str) -> str | None:
         """Why an exception out of urlopen may be retried, or None when it
-        may not. urllib wraps a failure while it connects and sends the
-        request in a URLError, and lets one while it waits for the status
-        line through bare (AbstractHTTPHandler.do_open). An ECONNRESET in the
-        URLError came before the droid had the whole request, so no route
-        callback ran (PsychicHttp loads the whole body before calling it):
-        any method may be resent. A bare reset or RemoteDisconnected (a
-        ConnectionResetError subclass: the droid closed without answering)
-        came after the request was written, and a handler may already have
-        acted on it -- the response-deadline override resets after the
-        handler ran. Only a GET is resent then; a POST may run a sequence."""
+        may not. Only a GET is ever resent: a POST may run a sequence, and no
+        reset proves its route never ran (see the comment above
+        HTTP_MIN_GAP_SECONDS).
+        urllib wraps a failure while it connects and sends the request in a
+        URLError, and lets one while it waits for the status line through
+        bare (AbstractHTTPHandler.do_open); a bare RemoteDisconnected is a
+        ConnectionResetError subclass: the droid closed without answering."""
+        if method != "GET":
+            return None
         if isinstance(e, urllib.error.URLError):
             if isinstance(e.reason, ConnectionResetError):
                 return "reset while the request was sent"
             return None
-        if isinstance(e, ConnectionResetError) and method == "GET":
-            return "closed before any answer; a GET is safe to send again"
+        if isinstance(e, ConnectionResetError):
+            return "closed before any answer"
         return None
 
     def _fetch(self, request: urllib.request.Request, timeout: float):
@@ -1625,12 +1625,13 @@ class HttpSideChannel:
                 print(f"[HTTP-FAILED] {what}: {e}", flush=True)
                 return False
             except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-                # URLError: refused, DNS, unreachable. HTTPException: a malformed
-                # or truncated answer (IncompleteRead, RemoteDisconnected on a
-                # POST). OSError: a socket timeout (TimeoutError is one), a POST's
-                # reset after it was sent, or a reset during the body read, after
-                # the droid answered: never retried, because the droid may
-                # already have acted on the request.
+                # URLError: refused, DNS, unreachable, or a POST's reset while
+                # it was sent. HTTPException: a malformed or truncated answer
+                # (IncompleteRead, RemoteDisconnected on a POST). OSError: a
+                # socket timeout (TimeoutError is one), a POST's reset after it
+                # was sent, or a reset during the body read, after the droid
+                # answered: never retried, because the droid may already have
+                # acted on the request.
                 print(f"[HTTP-FAILED] {what}: {e}", flush=True)
                 return False
             break
