@@ -945,14 +945,15 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     }
 
     // A SyRen 10 autobauds only at 2400, 9600, 19200 or 38400 (spec sheet
-    // 6.4); 115200 exists only on a 2x32. On its wire at a faster rate the
-    // SyRen never bauds and the dome never answers, so that pair is refused
-    // too, whichever half a request moves (#585, operator 2026-12-08). Judged
-    // on what will be stored, as the pair above is, so a request that moves
-    // both to a working pair is taken. The rate is read through
-    // sabertoothBaudRate(), not an index, so a faster rate added to the list
-    // later is refused as well. The pair above runs first: a SyRen without a
-    // Sabertooth is refused for that before its rate is weighed.
+    // 6.4); of the droid's products, only a 2x32 runs 115200. On its wire at
+    // a faster rate the SyRen never bauds and the dome never answers, so that
+    // pair is refused too, whichever half a request moves (#585, operator
+    // 2026-12-08). Judged on what will be stored, as the pair above is, so a
+    // request that moves both to a working pair is taken. The rate is read
+    // through sabertoothBaudRate(), not an index, so a faster rate added to
+    // the list later is refused as well. When a request moves a member, the
+    // pair above is judged first: a SyRen without a Sabertooth is refused for
+    // that before its rate is weighed.
     const bool baudSent = configParamHas(params, "footDriveBaud");
     if (domeMemberSent || baudSent) {
         static constexpr uint32_t kSyren10FastestBaud = 38400;
