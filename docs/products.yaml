@@ -1251,7 +1251,8 @@ products:
       (see sabertooth_2x32).
 
       Open, expected, unverified (#577): on the shared wire the SyRen hears the
-      Sabertooth's command 14 and about 2 s of foot packets before the 0xAA. Whether
+      Sabertooth's command 14 and about 2 s of foot packets before the 0xAA, and
+      power-0 dome packets at address 129 in that window too (#598). Whether
       a SyRen 10 autobauds on those address bytes or waits for the 0xAA is not
       documented (the sheet's open items).
 
