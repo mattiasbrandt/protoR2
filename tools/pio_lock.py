@@ -297,9 +297,10 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
     callers (tools/slice_verify.py, tools/check_build_budgets.py) hand the core
     dir to the child that way, not through ours, so a different core exported
     in the caller's shell must not decide which penv is checked. With no `env`
-    it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of every pio
-    command, and the CLI form sets it from here when the caller did not
-    (pin_core_dir). Neither set: the platforms registry in build_budgets.json,
+    it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of its $(PIO)
+    targets only, and the CLI form sets it from here when the caller did not
+    (pin_core_dir) - which is where `make test` and `make check`, bare
+    `$(FLOCK) pio` commands, get theirs. Neither set: the platforms registry in build_budgets.json,
     where the Makefile gets it from.
     """
     exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
@@ -662,7 +663,8 @@ def build_lock(
 def pin_core_dir(argv: list[str]) -> None:
     """Give the command the core dir its env builds in, when the caller did not.
 
-    The Makefile sets PLATFORMIO_CORE_DIR in front of every pio command; a
+    The Makefile sets PLATFORMIO_CORE_DIR in front of its $(PIO) targets only;
+    `make test` and `make check` run `$(FLOCK) pio` bare and get it here. A
     hand-typed `pio_lock.py pio run -e firebeetle2` used to set nothing, so the
     penv check read the P4 core while pio built in ~/.platformio and installed
     the P4 framework into the artoo-esp32 pool (#592). Setting it here, before
