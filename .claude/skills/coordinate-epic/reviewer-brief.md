@@ -20,9 +20,13 @@ the per-slice part, two headings and the text under each:
 Start the reviewer with `tools/herdr_capped_agent.py --brief` in the slice's
 worktree, and wait with `tools/wait_worker.py --review {REVIEW_FILE}`.
 
+The pre-closure epic review (SKILL.md "Epic review") renders from this same
+template: `--issue <epic>`, `--worktree <epic checkout>`, `--base <epic-base>`,
+and a focus file whose `## Check specifically` names the combinations.
+
 ---
 
-You are reviewing sub-issue #{ISSUE}, implemented in the worktree {WORKTREE}.
+You are reviewing #{ISSUE}, implemented in the worktree {WORKTREE}.
 You are a reviewer, not an implementer. READ-ONLY.
 
 RULES
@@ -49,7 +53,9 @@ Issue #{ISSUE}: its body and acceptance criteria, the coordinator pin (the
 comment whose first line is {PIN_MARKER}), the comments routed onto it from
 other tickets, and the worker's status comment (first line {STATUS_MARKER}).
 The worker's status comment is claims, not facts: check each against the
-code. `gh issue view {ISSUE} --comments` shows them all.
+code. `gh issue view {ISSUE} --comments` shows them all. When #{ISSUE} is an
+epic, its sub-issues are the spec too, and what you look for is what breaks
+between them.
 
 WHAT THE SLICE DOES
 {SLICE_DOES}
