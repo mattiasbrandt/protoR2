@@ -15,7 +15,10 @@ Two entry points, one mechanism:
            then *execs* the command, so the exec'd process holds the lock for
            its whole life and no wrapper lingers between make and pio. The
            command gets PLATFORMIO_CORE_DIR set to its env's core dir when
-           the caller left it unset and every -e env builds in one core.
+           the caller left it unset and every -e env builds in one core. That
+           core dir is the build_budgets.json registry's: unlike `make build`,
+           this form does not read a user.mk override of PIO_CORE_DIR_ARTOO
+           or PIO_CORE_DIR_P4.
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -185,15 +188,27 @@ def _git(args: list[str]) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def is_pio_command(command: list[str] | None) -> bool:
+    """Whether the wrapped command is pio itself, by its program name."""
+    return bool(command) and Path(command[0]).name in ("pio", "platformio")
+
+
 def explicit_envs(command: list[str] | None) -> list[str]:
-    """Every env the command names with -e/--environment, in order.
+    """Every env a pio command names with -e/--environment, in order.
 
     Only what pio itself reads. BUILD_ENV is a Makefile variable that pio never
     sees, and platformio.ini has no default_envs, so a `pio run` with no -e
     builds every env whatever BUILD_ENV says. Every reader of "which env, which
     core" in this module starts here, so none of them can name a core the
     build is not using (#592).
+
+    A command that is not pio names no env, whatever its arguments: `-e` is
+    another program's flag there, and `sh -ec '...'` would otherwise read env
+    `c`. A wrapped tool that builds (`tools/check_build_budgets.py`) runs each
+    of its pio calls through build_lock, which reads that call's own -e.
     """
+    if not is_pio_command(command):
+        return []
     envs = []
     for index, arg in enumerate(command or []):
         if arg in ("-e", "--environment") and index + 1 < len(command):
@@ -303,8 +318,13 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
     it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of its $(PIO)
     targets only, and the CLI form sets it from here when the caller did not
     (pin_core_dir) - which is where `make test` and `make check`, bare
-    `$(FLOCK) pio` commands, get theirs. Neither set: the platforms registry in build_budgets.json,
-    where the Makefile gets it from.
+    `$(FLOCK) pio` commands, get theirs. Neither set: the platforms registry
+    in build_budgets.json, where the Makefile gets P4_ENVS from.
+
+    The registry's core dirs only: a `user.mk` override of PIO_CORE_DIR_ARTOO
+    or PIO_CORE_DIR_P4 reaches the $(PIO) targets and never this function, so
+    with one set the CLI form builds in the registry's core, not the
+    override's. Export PLATFORMIO_CORE_DIR to use another core.
     """
     exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
     if exported:
@@ -421,8 +441,11 @@ def refuse_bad_penv(core: Path, problem: str) -> None:
 def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> None:
     core = build_core(command, env)
     if core is None:
-        note("penv not checked: no PLATFORMIO_CORE_DIR is exported and the command"
-             " names no single core with -e")
+        # Only a pio command builds here. Another wrapped command that builds
+        # checks the penv on each pio call it makes, so a note would be noise.
+        if is_pio_command(command):
+            note("penv not checked: no PLATFORMIO_CORE_DIR is exported and the"
+                 " command names no single core with -e")
         return
     problem = penv_problem(core)
     if problem:
@@ -686,12 +709,13 @@ def pin_core_dir(argv: list[str]) -> None:
         return
     envs = explicit_envs(argv)
     if not envs:
-        # Any command can be wrapped (`$(FLOCK) python3 tools/...`); only a pio
-        # one builds every env without -e, so only it gets that clause.
-        is_pio = Path(argv[0]).name in ("pio", "platformio")
-        every = " (a pio command without one builds every env)" if is_pio else ""
-        note(f"the command names no env with -e{every}: PLATFORMIO_CORE_DIR left"
-             " unset; BUILD_ENV is not read, pio never sees it")
+        # Any command can be wrapped (`$(FLOCK) python3 tools/...`), and only a
+        # pio one builds every env without -e: another command gets no core
+        # and no note.
+        if is_pio_command(argv):
+            note("the command names no env with -e (a pio command without one"
+                 " builds every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV"
+                 " is not read, pio never sees it")
         return
     core = build_core(argv)
     if core is None:

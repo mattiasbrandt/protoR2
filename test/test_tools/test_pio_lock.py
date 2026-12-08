@@ -59,6 +59,19 @@ def fake_penv(core: Path, version: str, scons: str) -> None:
     )
 
 
+def pio_stub(directory: Path, body: str = "") -> str:
+    """An executable named `pio` that runs `body` as Python, and its path.
+
+    pio_lock reads -e only from a command whose program is pio, so a test that
+    needs an env read runs this instead of the real one.
+    """
+    stub = directory / "bin" / "pio"
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(f"#!{sys.executable}\n{body}\n")
+    stub.chmod(0o755)
+    return str(stub)
+
+
 class LockPathHelpers(unittest.TestCase):
     def test_target_comes_from_the_pio_environment_flag(self):
         self.assertEqual(pio_lock.build_target(["pio", "run", "-e", "protoR2"]), "protoR2")
@@ -94,11 +107,12 @@ class BuildLockBehavior(unittest.TestCase):
         )
 
     def test_plain_run_takes_the_lock_and_records_the_holder(self):
-        proc = self.run_locked(["true", "-e", "protoR2"])
+        pio = pio_stub(self.tmp)
+        proc = self.run_locked([pio, "-e", "protoR2"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         record = self.lock.read_text()
         self.assertIn("target: protoR2", record)
-        self.assertIn("command: true -e protoR2", record)
+        self.assertIn(f"command: {pio} -e protoR2", record)
         self.assertRegex(record, r"pid: \d+")
         self.assertRegex(record, r"worktree: /\S")
         self.assertRegex(record, r"branch: \S")
@@ -131,7 +145,8 @@ class BuildLockBehavior(unittest.TestCase):
     @unittest.skipUnless(HAS_FLOCK, "flock(1) required to build the nested case")
     def test_the_escape_hatch_suppresses_the_inner_lock(self):
         proc = subprocess.run(
-            ["flock", str(self.lock), sys.executable, PIO_LOCK, "true", "-e", "native"],
+            ["flock", str(self.lock), sys.executable, PIO_LOCK, pio_stub(self.tmp),
+             "-e", "native"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -257,16 +272,17 @@ class CliCoreDir(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.lock = self.tmp / "pio.lock"
 
-    def core_seen_by(self, target, attached=False, **overrides):
+    def core_seen_by(self, target, attached=False, command=None, **overrides):
         # child_env() exports a core dir; this case is about the one left unset.
         env = child_env(self.lock, HOME=str(self.tmp))
         env.pop("PLATFORMIO_CORE_DIR")
         env.pop("BUILD_ENV", None)
         env.update(overrides)
-        probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
-        command = [sys.executable, "-c", probe]
-        for env_name in ([target] if isinstance(target, str) else target or []):
-            command += [f"-e{env_name}"] if attached else ["-e", env_name]
+        if command is None:
+            probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
+            command = [pio_stub(self.tmp, probe)]
+            for env_name in ([target] if isinstance(target, str) else target or []):
+                command += [f"-e{env_name}"] if attached else ["-e", env_name]
         proc = subprocess.run(
             [sys.executable, PIO_LOCK, *command],
             capture_output=True, text=True, timeout=30, env=env,
@@ -314,6 +330,18 @@ class CliCoreDir(unittest.TestCase):
         self.assertNotIn(".platformio-p4", record)
         self.assertNotIn("pool:", record)
         self.assertIn("target: - (BUILD_ENV=firebeetle2 exported, not passed to pio)", record)
+
+    def test_a_command_that_is_not_pio_names_no_env(self):
+        # `-e` is the shell's flag here, not pio's: no env `c` or `-c`, no
+        # core, and none of the notes about a pio command without -e.
+        shell = 'echo "${PLATFORMIO_CORE_DIR:-unset}"'
+        for command in (["sh", "-ec", shell], ["sh", "-e", "-c", shell]):
+            with self.subTest(command=command[:-1]):
+                core, stderr = self.core_seen_by(None, command=command)
+                self.assertEqual(core, "unset")
+                self.assertNotIn("names no env", stderr)
+                self.assertNotIn("penv not checked", stderr)
+                self.assertIn("target: -\n", self.lock.read_text())
 
     def test_envs_on_two_cores_get_no_core_and_no_pool(self):
         # Any one core would put the other chip's framework into its pool.
