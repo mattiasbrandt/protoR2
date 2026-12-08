@@ -391,8 +391,10 @@ runnable by an agent with nobody at the bench. It applies on top of `--rows`. An
 that has one needs `--http-base` (and `--run-dir` if it keeps an answer), or
 `--no-http` on a board with no network; `make bench-rows` passes them as
 `HTTP_BASE=`, `RUN_DIR=` and `NO_HTTP=1`. `RUN_DIR=` is optional: it defaults to
-`output/bench-rows/<sheet>-<timestamp>` (relative to the current directory) and
-the make target prints it:
+`output/bench-rows/<sheet>-<timestamp>` (relative to the current directory). The
+client creates the run directory, and names it on the `RUN-DIR:` header line,
+only when the selected rows keep an answer, so a replay that keeps none leaves
+no empty folder:
 
 ```bash
 make bench-rows BENCH_ROWS=tools/bench_rows/artoo_esp32.txt SKIP_MANUAL=1 \
@@ -450,7 +452,7 @@ IMAGE: firmwareVersion=v1.0.0 fsVersion=fs-v1.0.0
 | `REPO:` | The short HEAD sha of this checkout, plus `(dirty)` if the tree has uncommitted changes. `REPO: UNKNOWN` if there is no git metadata to read. |
 | `BOARD:` | Whatever you passed to `--board`, marked `(asserted)`, or `BOARD: (not asserted)`. The tool never decides this itself - a CP2102 bridge fronts any board and there is nothing to check an assertion against. |
 | `HTTP-BASE:` | Where `http` steps go, when the run has a base (`--http-base`, or `--http`'s). `HTTP-BASE: none (--no-http asserted: http steps are skipped)` under `--no-http`. Absent otherwise. |
-| `RUN-DIR:` | The absolute `--run-dir`, when one was given: where kept answers are. |
+| `RUN-DIR:` | The absolute `--run-dir`, when one was given and the selected rows keep an answer: where kept answers are. |
 | `IMAGE:` | `firmwareVersion` and `fsVersion` fetched from `/api/status`: automatically when the transport is `--http`, or from `--status <base-url>` while staying on serial, or else from `--http-base` when the run has one. Failing that, the label you passed to `--image`. Failing that, `IMAGE: UNKNOWN (not evidence)`. |
 
 **`IMAGE: UNKNOWN (not evidence)` means what it says.** `REPO:` is the sha of the

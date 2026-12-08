@@ -2027,8 +2027,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--run-dir", default=None, metavar="DIR",
-        help="Scripted mode: directory `http ... > FILE` keeps answers in (created if missing). "
-             "A file already there is never overwritten."
+        help="Scripted mode: directory `http ... > FILE` keeps answers in (created, and named on "
+             "the header, only when the selected rows keep an answer). A file already there is "
+             "never overwritten."
     )
     parser.add_argument(
         "--no-http", action="store_true",
@@ -2136,6 +2137,13 @@ def main() -> int:
         if refusal:
             print(f"ERROR: {refusal}", file=sys.stderr)
             return EXIT_TOOL_FAILURE
+        # A run directory holds answers kept with `> FILE`, nothing else.
+        # `make bench-rows` always names one, so a run whose selected rows keep
+        # no answer (or that skips every `http` step with --no-http) neither
+        # creates it nor names it on the header: no empty folder per replay.
+        _using, saving = http_step_rows(script_directives)
+        if not saving or args.no_http:
+            args.run_dir = None
         if args.run_dir:
             try:
                 os.makedirs(args.run_dir, exist_ok=True)

@@ -109,14 +109,17 @@ class BenchRowReplayTarget(unittest.TestCase):
         self.assertIn('--run-dir "$$run_dir"', self.recipe)
         self.assertIn("$(if $(NO_HTTP),--no-http)", self.recipe)
 
-    def test_it_defaults_the_run_directory_and_prints_it(self):
+    def test_it_defaults_the_run_directory_and_leaves_creating_it_to_the_client(self):
         """A row that keeps `> FILE` is refused without a run directory, so a
-        bare `make bench-rows` must supply one rather than fail at row 1."""
+        bare `make bench-rows` must supply one rather than fail at row 1. The
+        client creates and names it only when the selected rows keep an
+        answer, so the recipe neither creates nor prints it itself."""
         self.assertIn('run_dir="$(RUN_DIR)"', self.recipe)
         self.assertIn('if [ -z "$$run_dir" ]', self.recipe)
         self.assertIn("output/bench-rows/", self.recipe)
         self.assertIn("date +%Y%m%d-%H%M%S", self.recipe)
-        self.assertIn('echo "RUN_DIR: $$run_dir"', self.recipe)
+        self.assertNotIn("RUN_DIR: ", self.recipe)
+        self.assertNotIn("mkdir", self.recipe)
 
     def test_it_never_hardcodes_a_droid_address(self):
         """The droid's address is configurable by design (docs/console-client.md

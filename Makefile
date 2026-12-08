@@ -331,7 +331,8 @@ ROWS        ?=
 SKIP_MANUAL ?=
 # A sheet's `http` steps go to the droid's own routes: HTTP_BASE is where
 # (http://<droid>), RUN_DIR is where answers kept with `> FILE` are written
-# (default output/bench-rows/<sheet>-<timestamp>, printed at the start),
+# (default output/bench-rows/<sheet>-<timestamp>; the client creates it and
+# prints it as RUN-DIR only when the selected rows keep an answer),
 # NO_HTTP=1 asserts the board has no network and skips them. The client
 # refuses a run whose selected rows send `http` steps with neither HTTP_BASE
 # nor NO_HTTP.
@@ -354,7 +355,6 @@ bench-rows: ## Replay a Console bench sheet  (BENCH_ROWS=tools/bench_rows/<board
 	if [ -z "$$run_dir" ]; then \
 	  run_dir="output/bench-rows/$$(basename $(BENCH_ROWS) .txt)-$$(date +%Y%m%d-%H%M%S)"; \
 	fi; \
-	echo "RUN_DIR: $$run_dir"; \
 	port=$$($(RESOLVE_PORT)) && python3 tools/console_client.py --port $$port \
 	  --script $(BENCH_ROWS) $(if $(ROWS),--rows $(ROWS)) $(if $(SKIP_MANUAL),--skip-manual) \
 	  $(if $(HTTP_BASE),--http-base $(HTTP_BASE)) --run-dir "$$run_dir" \

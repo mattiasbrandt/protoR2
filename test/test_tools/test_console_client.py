@@ -2461,6 +2461,23 @@ class HttpStepsEndToEnd(unittest.TestCase):
         with open(os.path.join(self.run_dir, "before-flash-config.json"), "rb") as f:
             self.assertEqual(f.read(), b'{"rc":{"member":"rc_radio"}}')
 
+    def test_a_run_dir_is_neither_created_nor_named_when_no_selected_row_keeps_an_answer(self):
+        # make bench-rows always passes one; a replay that keeps nothing must
+        # not leave an empty folder behind (factory review of #595, finding 5).
+        r = self.client("--http", self.console.base_url, "--http-base", self.droid.base_url,
+                        "--run-dir", self.run_dir, "--rows", "discovery,the-image")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("RUN-DIR:", r.stdout)
+        self.assertFalse(os.path.exists(self.run_dir))
+
+    def test_no_http_keeps_no_answer_so_it_creates_no_run_dir(self):
+        # --no-http goes with the serial transport only; the run directory is
+        # decided before the port opens, so a missing port still shows it.
+        r = self.client("--port", "/dev/ttyNONEXISTENT", "--no-http", "--run-dir", self.run_dir)
+        self.assertEqual(r.returncode, console_client.EXIT_TOOL_FAILURE)
+        self.assertIn("could not open", r.stderr)
+        self.assertFalse(os.path.exists(self.run_dir))
+
     def test_the_http_base_defaults_to_the_http_transport(self):
         # One stub serving both: --http's base is the droid, so an `http`
         # step with no --http-base goes there.
