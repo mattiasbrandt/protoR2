@@ -320,4 +320,9 @@ later line that is not the token means the worker is not done. `{GATE_JSON}`
 alone is not the signal: it is written the moment the gate ends, report or
 not. The coordinator waits with
 `python3 tools/wait_worker.py --issue {ISSUE} --marker '{STATUS_MARKER}'`,
-adding `--file {GATE_JSON}`; ok needs both. An idle pane is not the signal.
+adding `--file {GATE_JSON}`: the comment's token alone says blocked; ok needs
+the gate file to say ok too. An idle pane is not the signal.
+
+When you end `WORKER_DONE: blocked`, the comment carries a `### Blocked
+because` section. Any decision for the operator goes under `### For the
+operator` in that comment, never only in your pane: nobody reads the pane.

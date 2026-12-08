@@ -612,7 +612,9 @@ or `WORKER_DONE: blocked` (a trailing `//` signature does not count). The gate
 JSON alone is not that signal: a gate run made mid-slice writes
 `{"ok": true}` while the worker is still writing its report, and a `--file`
 watcher fired on exactly that on 2026-10-05. Wait on the comment, adding the
-file when the brief names one - with both, ok needs both:
+file when the brief names one: the comment's token alone says blocked, and ok
+needs the gate file to say ok too. A blocked comment carries `### Blocked
+because`, and an operator decision `### For the operator`:
 `python3 tools/wait_worker.py --issue <n> --marker '<!-- worker-status-<n>-<s> -->' [--file /tmp/slice-<s>.json]`.
 Pass `--file` only when a gate runs, or the wait never fires; under
 `--new-head` a commit made after the gate run also keeps it from firing, since
