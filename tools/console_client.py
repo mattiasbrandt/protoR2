@@ -1389,9 +1389,10 @@ HTTP_RESET_BACKOFF_SECONDS = 0.5
 class _RetryableReset(Exception):
     """A reset out of urlopen itself, before any status line arrived, that
     the one retry may resend: a GET's, or any request's while it was still
-    being sent (so no handler can have read it). Its text is the original
-    exception's, which is chained as __cause__; `why` says which case it was,
-    for the [HTTP-RETRY] line."""
+    being sent (so no route callback ran: PsychicHttp loads the whole body
+    before calling it). Its text is the original exception's, which is
+    chained as __cause__; `why` says which case it was, for the [HTTP-RETRY]
+    line."""
 
     def __init__(self, text: str, why: str):
         super().__init__(text)
@@ -1519,8 +1520,9 @@ class HttpSideChannel:
         may not. urllib wraps a failure while it connects and sends the
         request in a URLError, and lets one while it waits for the status
         line through bare (AbstractHTTPHandler.do_open). An ECONNRESET in the
-        URLError came before the droid had the whole request, so no handler
-        ran: any method may be resent. A bare reset or RemoteDisconnected (a
+        URLError came before the droid had the whole request, so no route
+        callback ran (PsychicHttp loads the whole body before calling it):
+        any method may be resent. A bare reset or RemoteDisconnected (a
         ConnectionResetError subclass: the droid closed without answering)
         came after the request was written, and a handler may already have
         acted on it -- the response-deadline override resets after the
