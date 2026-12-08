@@ -37,8 +37,9 @@
 // alias back.
 //
 // NOTHING PUBLISHED, NO DOME PACKET. The slot starts empty, a sentinel no put
-// can produce, and while it is empty DriveTask sends the feet only. That is
-// the droid with no SyRen bound.
+// can produce, and while it is empty and no wake is pending DriveTask sends
+// the feet only. That is the droid with no SyRen bound. A pending wake sends
+// stops even from an empty slot (THE WAKE BYTE, below).
 //
 // THE WAKE BYTE (#562, amended #598). A SyRen 10 is a V1 driver: it autobauds
 // on a lone 0xAA (spec sheet 6.4). The SyRen backend raises a one-shot
