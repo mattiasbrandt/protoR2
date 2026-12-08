@@ -81,7 +81,8 @@ static const char* TAG = "DomeRotation";
 // fixed period, so the elapsed time is always measured, never assumed.
 //
 // Only an estop, a radio hold (domeHeldByKillLine(), include/foot_kill_line.h,
-// #602), Sleep Mode and a boot forget it. A commanded stop does not:
+// #602), Sleep Mode, a boot and a cleared calibration (bearingAdvance()) forget
+// it. A commanded stop does not:
 // the coast after it is part of what "believed" admits (the 2026-09-30
 // amendment). A boot forgets because nothing here survives one, and the
 // RobotState mirror starts zeroed, which reads as unknown.

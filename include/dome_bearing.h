@@ -26,8 +26,8 @@
 // without looking: a reading that is not believed carries NaN, so a lost belief
 // cannot render as "pointing front". Only an estop, a lost radio holding the
 // dome with the SyRen bound (domeHeldByKillLine(), include/foot_kill_line.h,
-// #602), Sleep Mode and a boot make it unknown, and only the builder's "front
-// is here" makes it believed again.
+// #602), Sleep Mode, a boot and a cleared turn calibration make it unknown,
+// and only the builder's "front is here" makes it believed again.
 //
 // Pure: no Arduino, no FreeRTOS, no RobotState. DomeRotationTask owns the belief and
 // the side effects (src/tasks/dome_rotation_task.cpp); robot_state.h reads it.
