@@ -368,7 +368,12 @@ class BootHeapFigure(unittest.TestCase):
         passed, detail, notes = slice_verify.boot_heap_verdict(10512, self.BUDGET, None)
         self.assertTrue(passed)
         self.assertEqual(notes, [])
-        self.assertIn("Boot heap 10512 (+512 vs 10000)", detail)
+        self.assertIn("Boot heap 10512 (+512 vs stamped baseline 10000, not the merge base)", detail)
+
+    def test_the_detail_names_the_stamp_it_compares_against(self):
+        budget = dict(self.BUDGET, boot_heap_baseline_measured_at="ca70fb48")
+        _passed, detail, _notes = slice_verify.boot_heap_verdict(9000, budget, None)
+        self.assertIn("(-1000 vs stamped baseline 10000 (ca70fb48), not the merge base)", detail)
 
     def test_growth_past_the_threshold_fails_and_names_the_bytes(self):
         passed, _detail, notes = slice_verify.boot_heap_verdict(10513, self.BUDGET, None)

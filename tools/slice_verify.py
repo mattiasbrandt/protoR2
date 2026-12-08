@@ -57,7 +57,8 @@ files are never reported. Checks:
     under their budgets, and the BOOT HEAP FIGURE - static .data + .bss plus
     the stack and TCB of every task each boot creates (the recipe arms whose
     "created" is "always", tools/task_stack_recipes.json) - no more than
-    boot_heap_threshold_bytes past boot_heap_baseline_bytes, unless the run
+    boot_heap_threshold_bytes past boot_heap_baseline_bytes (the stamped
+    figure, not the merge base's; the row says so), unless the run
     carries a coordinator-sanctioned --expect-heap-growth <bytes> naming at
     least the growth (the ACK is visible, with both numbers). The figure is
     not runtime heap: WiFi and lwIP buffers, the HTTP server, conditionally
@@ -80,6 +81,11 @@ every data/ JS and CSS file through esbuild and resolves the HTML includes -
 the only syntax check a data/ file that no web test opens gets.
 Web-only is derived from the diff and printed in the block; there is no flag
 for it.
+
+The summary under the rows lists every FAIL note, every ACK (a waiver a
+passing row consumed) and every NOTE: what a passing row said that is no
+waiver, such as tools/check_task_stack_chains.py's "re-derive the figure"
+drift note. A NOTE never fails the gate.
 
 The block opens with provenance lines — blob hashes of the three verifier
 scripts, HEAD sha, a
@@ -247,6 +253,10 @@ class CheckResult:
     # table is evidence on a passing run too.
     table: list[str] = field(default_factory=list)
     skipped: bool = False
+    # What a passing check said that is worth reading but is no waiver: the
+    # stack walk's "re-derive the figure" drift note. Listed in the summary as
+    # NOTE, never ACK, and never a reason to fail.
+    advisories: list[str] = field(default_factory=list)
 
 
 def info(message: str) -> None:
@@ -944,14 +954,28 @@ def check_command_exit(
     timeout: int = DEFAULT_TIMEOUT,
     env: dict | None = None,
     lock: bool = False,
+    advisory_re: re.Pattern | None = None,
 ) -> CheckResult:
+    """The command's exit status as a row.
+
+    `advisory_re` picks lines out of the command's stdout that the summary
+    lists whatever the status; its first group is the text kept.
+    """
     info(f"running {' '.join(cmd)}...")
     proc = run(cmd, timeout=timeout, env=env, lock=lock)
     notes: list[str] = []
     if proc.returncode != 0:
         notes.append(f"{' '.join(cmd)} failed; tail:")
         notes.extend((proc.stdout + proc.stderr).splitlines()[-10:])
-    return CheckResult(label, f"exit {proc.returncode}", proc.returncode == 0, notes)
+    advisories = advisory_re.findall(proc.stdout) if advisory_re else []
+    return CheckResult(label, f"exit {proc.returncode}", proc.returncode == 0, notes,
+                       advisories=advisories)
+
+
+# tools/check_task_stack_chains.py prints a chain that walked off its recorded
+# figure but still fits the stack as "  note: ...": it passes, and the gate
+# used to drop it with the rest of a passing command's output (#592).
+STACK_NOTE_RE = re.compile(r"^\s*note: (.+)$", re.M)
 
 
 # `make test-tools` runs unittest discovery over these, in this order, then
@@ -1119,7 +1143,12 @@ def boot_heap_verdict(
             "No boot_heap_baseline_bytes / boot_heap_threshold_bytes in build_budgets.json"
         ]
     growth = figure - baseline
-    detail = f"Boot heap {figure} ({growth:+d} vs {baseline})"
+    # The baseline is the stamped figure in build_budgets.json, not this run's
+    # merge base: a delta read as "vs base" was chased as the slice's own by
+    # eight sessions on #558 (#592). Say which number it is.
+    stamp = env_budget.get("boot_heap_baseline_measured_at")
+    stamped = f"{baseline} ({stamp})" if stamp else f"{baseline}"
+    detail = f"Boot heap {figure} ({growth:+d} vs stamped baseline {stamped}, not the merge base)"
     if growth <= threshold:
         return True, detail, []
     grew = f"boot heap grew {growth} B over the {baseline} B baseline (threshold {threshold} B)"
@@ -1740,6 +1769,7 @@ def main() -> int:
                 ["python3", "tools/check_task_stack_chains.py", "--env", "artoo_esp32"],
                 timeout=900,
                 lock=True,
+                advisory_re=STACK_NOTE_RE,
             )),
         ])
     results.extend([
@@ -1779,7 +1809,8 @@ def main() -> int:
     # puts every consumed waiver in the pasted block, where the coordinator's
     # read of the block sees it.
     acknowledged = [r for r in results if r.passed and r.notes]
-    if failures or acknowledged:
+    advised = [r for r in results if r.advisories]
+    if failures or acknowledged or advised:
         print()
         for result in failures:
             for note in result.notes:
@@ -1787,6 +1818,9 @@ def main() -> int:
         for result in acknowledged:
             for note in result.notes:
                 print(f"ACK  {result.label}: {note}")
+        for result in advised:
+            for advisory in result.advisories:
+                print(f"NOTE {result.label}: {advisory}")
 
     if args.json:
         payload = {
@@ -1819,6 +1853,7 @@ def main() -> int:
                     "skipped": result.skipped,
                     "notes": result.notes,
                     "table": result.table,
+                    "advisories": result.advisories,
                 }
                 for result in results
             ],
