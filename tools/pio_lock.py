@@ -206,10 +206,9 @@ def explicit_envs(command: list[str] | None) -> list[str]:
 def build_target(command: list[str] | None) -> str:
     """The first PlatformIO env the command names with -e, or "-".
 
-    The most useful field in the record: it names which shared framework pool
-    the holder is touching, which is the context the pristine-libs fault needs.
-    `pio run -t clean` names no env, and "-" is honest about it. An exported
-    BUILD_ENV is not read: pio never sees it (explicit_envs).
+    The env whose framework pool pool_fields resolves for the record. `pio run
+    -t clean` names no env, and "-" is honest about it. An exported BUILD_ENV
+    is not read: pio never sees it (explicit_envs).
     """
     envs = explicit_envs(command)
     return envs[0] if envs else "-"
@@ -217,7 +216,11 @@ def build_target(command: list[str] | None) -> str:
 
 def record_target(command: list[str] | None) -> str:
     """The record's `target` field: every -e env, and an exported BUILD_ENV
-    only labelled as the caller's export, never as what the build builds."""
+    only labelled as the caller's export, never as what the build builds.
+
+    The most useful field in the record: it names which shared framework pool
+    the holder is touching, which is the context the pristine-libs fault needs.
+    """
     envs = explicit_envs(command)
     if envs:
         return ",".join(envs)
@@ -414,8 +417,8 @@ def refuse_bad_penv(core: Path, problem: str) -> None:
 def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> None:
     core = build_core(command, env)
     if core is None:
-        note("penv not checked: the command names no single core (no -e, or -e envs"
-             " on two cores) and none is exported")
+        note("penv not checked: no PLATFORMIO_CORE_DIR is exported and the command"
+             " names no single core with -e")
         return
     problem = penv_problem(core)
     if problem:
@@ -678,9 +681,12 @@ def pin_core_dir(argv: list[str]) -> None:
         return
     envs = explicit_envs(argv)
     if not envs:
-        note("the command names no env with -e (a `pio run` without one builds"
-             " every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV is not read,"
-             " pio never sees it")
+        # Any command can be wrapped (`$(FLOCK) python3 tools/...`); only a pio
+        # one builds every env without -e, so only it gets that clause.
+        is_pio = Path(argv[0]).name in ("pio", "platformio")
+        every = " (a pio command without one builds every env)" if is_pio else ""
+        note(f"the command names no env with -e{every}: PLATFORMIO_CORE_DIR left"
+             " unset; BUILD_ENV is not read, pio never sees it")
         return
     core = build_core(argv)
     if core is None:

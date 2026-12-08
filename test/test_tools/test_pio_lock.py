@@ -265,8 +265,8 @@ class CliCoreDir(unittest.TestCase):
         env.update(overrides)
         probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
         command = [sys.executable, "-c", probe]
-        if target:
-            command += ["-e", target]
+        for env_name in ([target] if isinstance(target, str) else target or []):
+            command += ["-e", env_name]
         proc = subprocess.run(
             [sys.executable, PIO_LOCK, *command],
             capture_output=True, text=True, timeout=30, env=env,
@@ -309,6 +309,13 @@ class CliCoreDir(unittest.TestCase):
         self.assertNotIn(".platformio-p4", record)
         self.assertNotIn("pool:", record)
         self.assertIn("target: - (BUILD_ENV=firebeetle2 exported, not passed to pio)", record)
+
+    def test_envs_on_two_cores_get_no_core_and_no_pool(self):
+        # Any one core would put the other chip's framework into its pool.
+        core, stderr = self.core_seen_by(["firebeetle2", "artoo_esp32"])
+        self.assertEqual(core, "unset")
+        self.assertIn("build in different core dirs", stderr)
+        self.assertNotIn("pool:", self.lock.read_text())
 
     def test_the_pool_record_names_the_pool_the_build_uses(self):
         # The registry and an exported core disagree: the record (and the
