@@ -83,10 +83,9 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 - On either board, if the drive task freezes, a packet-serial SyRen keeps the
   dome turning at its last speed until the watchdog restarts the Body Controller, a
   few seconds. The feet stop on the Sabertooth's own timeout. On FireBeetle 2 the
-  stop wire holds its level too: only a Latching Estop or a lost radio drops it
-  before the restart.
-- For a hard dome stop on either board, wire the SyRen in R/C mode to the DOME
-  pin instead (below).
+  stop wire holds too (see The optional stop wire).
+- For a hard dome stop on either board, wire the SyRen in R/C mode to the dome
+  pin instead (DOME on the Artoo PCB, GPIO 48 on FireBeetle 2; below).
 
 ### The optional stop wire
 
