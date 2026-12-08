@@ -192,8 +192,8 @@ static bool dispatchBodyMove(const SeqAction& act, BodyMoveOutcome* outcome = nu
 // dome's belief and calibration as they are now. A step that cannot turn the
 // dome - lost radio contact holding it, the bearing unknown, the dome not
 // calibrated, the Dome ESC off - is REPORTED and the sequence carries on, the
-// shape a Body Step's
-// part-not-assigned takes (domeBearingStepPlan(), include/dome_bearing_act.h).
+// shape a Body Step's part-not-assigned takes (domeBearingStepPlan(),
+// include/dome_bearing_act.h).
 // Returning true is therefore correct; only a full queue is a retry.
 //
 // What goes out is the target, not a timed turn: DomeRotationTask plans the turn from
