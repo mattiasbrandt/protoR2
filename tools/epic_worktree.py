@@ -241,7 +241,11 @@ def copy_local_files(root: Path, wt: Path) -> str:
     checkout it read from. A file is copied only when the
     primary has it, never over one the worktree already has, and never when git
     would not ignore it at the destination (a copy that shows up in `git status`
-    is one `git add` away from a commit).
+    is one `git add` away from a commit). A file git would not ignore is a
+    "NOT copied" note and the other file is still copied: the worktree exists by
+    now, and raising here would skip the push and the `worktree ready` line too.
+    Only a `git check-ignore` that fails outright (exit other than 0 or 1)
+    raises StepFailed.
     """
     notes: list[str] = []
     for rel in LOCAL_ONLY_FILES:
@@ -256,7 +260,9 @@ def copy_local_files(root: Path, wt: Path) -> str:
             ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True, text=True
         )
         if ignored.returncode == 1:
-            raise StepFailed(f"{rel} is not gitignored in {wt}; refusing to copy it into the tree")
+            notes.append(f"{rel} NOT copied (not gitignored in {wt}; a copy would show "
+                         f"in git status)")
+            continue
         if ignored.returncode != 0:
             raise StepFailed(
                 f"git check-ignore {rel} failed in {wt} (exit {ignored.returncode}): "

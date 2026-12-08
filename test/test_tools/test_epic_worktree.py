@@ -12,6 +12,7 @@ Run via `make test-tools` or `python3 -m unittest discover -s test/test_tools`.
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -252,11 +253,23 @@ class CopyLocalFiles(unittest.TestCase):
         epic_worktree.copy_local_files(self.root, self.wt)
         self.assertEqual((self.wt / "user.mk").read_text(), "mine\n")
 
-    def test_a_file_git_would_not_ignore_is_refused(self):
-        (self.wt / ".gitignore").write_text("")
+    def test_a_file_git_would_not_ignore_is_noted_and_the_other_still_copied(self):
+        (self.wt / ".gitignore").write_text("src/secrets.h\n")
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
         (self.root / "user.mk").write_text("x\n")
-        with self.assertRaises(epic_worktree.StepFailed):
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("user.mk NOT copied (not gitignored", line)
+        self.assertFalse((self.wt / "user.mk").exists())
+        self.assertIn("src/secrets.h copied", line)
+        self.assertTrue((self.wt / "src" / "secrets.h").exists())
+
+    def test_a_check_ignore_that_fails_outright_stops_the_step(self):
+        # Not a repository: check-ignore exits 128, which is not "not ignored".
+        shutil.rmtree(self.wt / ".git")
+        (self.root / "user.mk").write_text("x\n")
+        with self.assertRaises(epic_worktree.StepFailed) as raised:
             epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("exit 128", str(raised.exception))
         self.assertFalse((self.wt / "user.mk").exists())
 
 
