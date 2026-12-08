@@ -2269,11 +2269,35 @@ class _AnswerThenDropServer:
                 continue
             except OSError:
                 return
-            self.requests.append(conn.recv(65536).split(b"\r\n")[0])
+            self.requests.append(self._read_request(conn).split(b"\r\n")[0])
             if self.after_status:
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             conn.close()
+
+    @staticmethod
+    def _read_request(conn) -> bytes:
+        """The whole request, head and body. http.client sends the body in a
+        second send(); closing with it unread would RST instead of FIN, and a
+        bare reset is the one case the client may retry."""
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = conn.recv(65536)
+            if not chunk:
+                return data
+            data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = 0
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"content-length":
+                length = int(value.strip())
+        while len(body) < length:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            body += chunk
+        return data
 
     def close(self):
         self._stop.set()
