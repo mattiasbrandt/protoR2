@@ -37,9 +37,9 @@
 //      row does not, and the Swap hint shown is the ESC one.
 //   f  The Dome Rotation picker offers the ISDT ESC70 and the SyRen 10.
 //   g  The SyRen picked beside a Foot Drive that is not the Sabertooth is
-//      refused: the Dome Rotation step's own line is an error in the page's
-//      words (not the droid's stubbed `error` string), on screen beside the
-//      cards pressed, and the ESC70 stays the chosen card.
+//      refused: the Dome Rotation step's own line is an error showing exactly
+//      what the droid said (#587), on screen beside the cards pressed, and the
+//      ESC70 stays the chosen card.
 //   h  Both steps say their change waits for the next start, once a pick
 //      differs from what the droid started with.
 //   i  The SyRen stored and the Foot Drive Not fitted: the one line shows;
@@ -63,9 +63,13 @@ const BAUDS = (() => {
   if (!match) throw new Error('include/sabertooth_baud.h: kSabertoothBauds not found');
   return match[1].split(',').map((rate) => rate.trim()).filter(Boolean);
 })();
-// The droid's own sentence for the SyRen refusal: the page shows it as the
-// droid said it (#587), so row g checks this is what is shown.
-const DOME_REFUSAL = 'The SyRen 10 rides the Sabertooth\'s wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode.';
+// What the mocked droid says when it refuses the SyRen, as sentinels: the
+// page shows the droid's sentence as the droid said it (#587), so row g checks
+// the sentinel is what is shown. The firmware's own sentences are its copy
+// (src/web/api_config_apply.cpp) and are never written into a web test (#587,
+// #601): a sentinel proves the relay without pinning their words.
+const DOME_REFUSAL = 'droid sentence: dome refused';
+const FOOT_REFUSAL = 'droid sentence: feet refused';
 const FIREBEETLE_GATES = ['PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC', 'PA_CAP_DRIVE_BACKEND_SABERTOOTH'];
 const KEYED = { foot_drive: 'ftd_member', dome_rotation: 'drot_member' };
 
@@ -117,8 +121,7 @@ const installDroid = async (page) => {
       return refuse(route, 'footDriveBaud', 'out-of-range', `footDriveBaud ${form.footDriveBaud} is not one this droid takes.`, BAUDS.join(','));
     }
     if (form.footDriveMember !== undefined && nextDome === 'syren10' && nextFoot !== 'sabertooth_2x32') {
-      return refuse(route, 'footDriveMember', 'conflict',
-        'The SyRen 10 on the dome rides the Sabertooth\'s wire. Pick another dome product first.');
+      return refuse(route, 'footDriveMember', 'conflict', FOOT_REFUSAL);
     }
     if (form.domeRotationMember !== undefined && nextDome === 'syren10' && nextFoot !== 'sabertooth_2x32') {
       return refuse(route, 'domeRotationMember', 'conflict', DOME_REFUSAL);
