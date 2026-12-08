@@ -74,6 +74,8 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   (#563). It matters on a slope.
 - The SyRen 10 documents no serial timeout, and the droid arms none. The dome
   relies on the droid sending it a stop.
+- With the dome or the Foot Drive switched off, the droid keeps sending the
+  SyRen stops, so a restart in the middle of a dome turn still stops the dome.
 - On the Artoo PCB, if the drive task freezes, a packet-serial SyRen keeps the
   dome turning at its last speed until the watchdog restarts the Body Controller, a
   few seconds. The feet stop on the Sabertooth's own timeout.
