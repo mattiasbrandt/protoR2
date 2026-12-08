@@ -22,7 +22,7 @@
 
 #include "config.h"
 #include "config_cache.h"
-#include "dome_rotation_member.h"  // domeRotationActiveMember() - the SyRen's stops with the Foot Drive off
+#include "dome_rotation_member.h"  // domeRotationBoundIsSyren() - the SyRen on the drive wire
 #include "drive_arbiter.h"
 #include "drive.h"
 #include "drive_backend.h"
@@ -74,8 +74,7 @@ void driveTask(void* pvParameters) {
         bool enabled = cfg.system.enable_drive;
         if (!enabled) {
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-            const bool syrenStops =
-                domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
+            const bool syrenStops = domeRotationBoundIsSyren();
             if (syrenStops) {
                 const uint32_t baud = sabertoothSyrenStopsBegin(driveSerial);
                 PA_LOG_INFO(TAG, "Foot Drive off \u2014 %s stops only on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
@@ -134,12 +133,8 @@ void driveTask(void* pvParameters) {
     // bound in setup() and never move, so this is read once. The Dome Rotation
     // member alone settles it: the SyRen binds only beside the Sabertooth as
     // the Foot Drive (include/dome_rotation_member.h).
-#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    const bool killLineSyrenOnWire =
-        domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
-#else
-    const bool killLineSyrenOnWire = false;
-#endif
+    // False on an image without the Sabertooth's gate (domeRotationBoundIsSyren()).
+    const bool killLineSyrenOnWire = domeRotationBoundIsSyren();
 #endif
     while (true) {
         // Feed TWDT  --  if this line is not reached within WATCHDOG_TIMEOUT_S, chip resets

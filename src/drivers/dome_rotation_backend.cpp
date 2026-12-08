@@ -18,17 +18,13 @@
 
 #include "dome_rotation_member.h"
 
-#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-// True when the boot bound the SyRen 10. An image without its gate links no
-// SyRen code, and every call below goes to the Dome ESC.
-static inline bool boundSyren() {
-    return domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
-}
-#endif
+// Each SyRen branch below sits under the Sabertooth's gate because the
+// SyRen's backend functions are declared only there: an image without the gate
+// links no SyRen code, and every call goes to the Dome ESC.
 
 void domeRotationBackendStart(const DomeConfig& cfg) {
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    if (boundSyren()) {
+    if (domeRotationBoundIsSyren()) {
         domeSyrenStart();
         return;
     }
@@ -45,7 +41,7 @@ DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
         speed = 0.0f;
     }
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    if (boundSyren()) {
+    if (domeRotationBoundIsSyren()) {
         return domeSyrenWrite(speed, speedLimitPct);
     }
 #endif
@@ -54,7 +50,7 @@ DomeRotationOutput domeRotationBackendWrite(const DomeConfig& cfg, float speed,
 
 DomeRotationOutput domeRotationBackendStop(const DomeConfig& cfg) {
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    if (boundSyren()) {
+    if (domeRotationBoundIsSyren()) {
         return domeSyrenStop();
     }
 #endif
@@ -63,7 +59,7 @@ DomeRotationOutput domeRotationBackendStop(const DomeConfig& cfg) {
 
 void domeRotationBackendHold() {
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    if (boundSyren()) {
+    if (domeRotationBoundIsSyren()) {
         domeSyrenHold();
     }
 #endif

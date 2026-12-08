@@ -59,3 +59,17 @@ void domeRotationBindMember(uint8_t storedMemberValue);
 // What setup() bound. Safe to read without a lock from any task: the binding
 // is written once, before any task exists, and never moves again.
 const ActiveDomeRotationMember& domeRotationActiveMember();
+
+// Whether this boot bound the SyRen 10 on packet serial: the one spelling of
+// that question for the seam's dispatch and for DriveTask, which carries the
+// SyRen's packets on its wire. Always false on an image without the
+// Sabertooth's Board Capability Gate, which links no SyRen at all. Read after
+// setup() has bound; before binding it is false, as the default row is the
+// ISDT ESC70's.
+inline bool domeRotationBoundIsSyren() {
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    return domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
+#else
+    return false;
+#endif
+}
