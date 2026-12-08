@@ -36,7 +36,8 @@ duplicates them:
 Before new work, list your workspace's stopped agents:
 
 ```
-herdr agent list | jq -r --arg ws "${HERDR_PANE_ID%%:*}" '.result.agents[] | select(.workspace_id == $ws and .agent_status != "working") | "\(.name // "-") \(.pane_id) \(.cwd)"'
+ws=$(herdr pane get "$HERDR_PANE_ID" | jq -r .result.pane.workspace_id)
+herdr agent list | jq -r --arg ws "$ws" '.result.agents[] | select(.workspace_id == $ws and .agent_status != "working") | "\(.name // "-") \(.pane_id) \(.cwd)"'
 ```
 
 (App: `hc ls --all`.) Read each finished worker or review pane
