@@ -131,7 +131,8 @@ the Dome page). The Part's bearing is read when the step runs, so a corrected
 It is a different promise from `domeRotate`: a duration always completes (cut
 to 30 s if longer), and a turn to a target may not, though it is never cut to
 30 s. While where the dome points is unknown (after a boot,
-an estop or Sleep Mode, until the builder confirms front on the Dome page), the
+an estop, Sleep Mode or, with a SyRen on the Sabertooth's wire, a lost radio, until
+the builder confirms front on the Dome page), the
 dome not calibrated or the Dome ESC off, the step does not move the dome; the run reports `bearing-unknown`,
 `dome-not-calibrated` or `component-disabled` and carries on. It saves either
 way. A sequence's end stops the dome, so leave the end at least half the

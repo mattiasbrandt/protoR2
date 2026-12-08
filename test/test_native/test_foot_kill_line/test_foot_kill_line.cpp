@@ -7,6 +7,8 @@
 // not a stand-in. The latch hook tests (an estop latch, or a radio loss) stand
 // a fake pin in for the GPIO (the native build links no pin code) and never
 // call the DriveTask rule, which is what "DriveTask not ticking" means here.
+// The dome's half of a radio loss (domeHeldByKillLine(), #602) is fed from the
+// same gate mirrors DomeRotationTask reads.
 // =============================================================================
 #include <cstring>
 #include <unity.h>
@@ -197,6 +199,47 @@ void test_the_failsafe_rule_leaves_out_the_web_timeout_only_with_a_syren() {
     }
 }
 
+// The dome's half of a radio loss (#602): with the SyRen bound on a board that
+// has the line, lost radio contact holds Dome Rotation as the estop does. Fed
+// from the gate's radio mirrors, as DomeRotationTask reads them.
+static bool domeHeld(bool killLineBuilt, bool syrenBound) {
+    return domeHeldByKillLine(killLineBuilt, syrenBound,
+                              robotState.sbusSignalLost || robotState.sbusHwFailsafe);
+}
+
+void test_a_radio_loss_holds_the_dome_only_with_a_syren_on_the_line() {
+    // Contact: nothing holds the dome.
+    TEST_ASSERT_FALSE(domeHeld(true, true));
+    TEST_ASSERT_FALSE(domeHeld(true, false));
+
+    // The watchdog layer is also the boot hold before the first radio frame.
+    const FailsafeLayer losses[] = {FailsafeLayer::SBUS_WATCHDOG, FailsafeLayer::SBUS_HW};
+    for (FailsafeLayer layer : losses) {
+        failsafeTrigger(layer);
+        TEST_ASSERT_TRUE(domeHeld(true, true));
+        TEST_ASSERT_FALSE(domeHeld(true, false));   // no SyRen: as before
+        TEST_ASSERT_FALSE(domeHeld(false, true));   // no line (artoo-esp32): as before
+        TEST_ASSERT_FALSE(domeHeld(false, false));
+        failsafeClear(layer);
+        TEST_ASSERT_FALSE(domeHeld(true, true));    // contact back: released
+    }
+}
+
+void test_the_dome_rule_is_independent_of_the_estop() {
+    // The estop holds the dome through the task's own estop input, not this
+    // rule: a latch alone is not a radio hold, and clearing it does not end one.
+    failsafeTrigger(FailsafeLayer::ESTOP);
+    TEST_ASSERT_TRUE(robotState.estop);
+    TEST_ASSERT_FALSE(domeHeld(true, true));
+    failsafeTrigger(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_TRUE(domeHeld(true, true));
+    failsafeClearEstop();
+    TEST_ASSERT_FALSE(robotState.estop);
+    TEST_ASSERT_TRUE(domeHeld(true, true));
+    failsafeClear(FailsafeLayer::SBUS_WATCHDOG);
+    TEST_ASSERT_FALSE(domeHeld(true, true));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_low_at_boot_until_the_drive_path_is_up);
@@ -215,5 +258,7 @@ int main() {
     RUN_TEST(test_a_web_timeout_drops_the_line_without_a_syren);
     RUN_TEST(test_with_a_syren_every_other_reason_still_drops_the_line);
     RUN_TEST(test_the_failsafe_rule_leaves_out_the_web_timeout_only_with_a_syren);
+    RUN_TEST(test_a_radio_loss_holds_the_dome_only_with_a_syren_on_the_line);
+    RUN_TEST(test_the_dome_rule_is_independent_of_the_estop);
     return UNITY_END();
 }

@@ -5,8 +5,9 @@
 // and when it must stop.
 //
 // Everything above the Dome Rotation backend seam lives here and no backend can
-// reach it: the 500 ms silence stop, a stop under the estop and in Sleep Mode
-// and the queue discarded while either holds, the 30 s cap on a timed turn
+// reach it: the 500 ms silence stop, a stop under the estop, under a lost
+// radio holding the Foot Kill Line with the SyRen bound (#602) and in Sleep
+// Mode, and the queue discarded while any holds, the 30 s cap on a timed turn
 // from a sender, the speed limit, Pause before reversing, random moves, and
 // the Dome Bearing. Every turn and every stop goes out through
 // include/dome_rotation_backend.h, which alone knows how a speed becomes a
@@ -51,6 +52,7 @@
 #include "dome_rotation_member.h"   // domeRotationActiveMember() - the product row bound at boot
 #include "dome_turn_calibration.h"
 #include "drive_motion.h"  // driveMotionIsDriving() - Resting Behaviour waits while driving
+#include "foot_kill_line.h"  // domeHeldByKillLine() - a lost radio holds the dome as the estop does
 #include "logging.h"
 #include "robot_state.h"
 
@@ -78,7 +80,9 @@ static const char* TAG = "DomeRotation";
 // once a tick as well: a tick is vTaskDelay(20) after the loop's work, not a
 // fixed period, so the elapsed time is always measured, never assumed.
 //
-// Only an estop, Sleep Mode and a boot forget it. A commanded stop does not:
+// Only an estop, a radio hold (domeHeldByKillLine(), include/foot_kill_line.h,
+// #602), Sleep Mode, a boot and a cleared calibration (bearingAdvance()) forget
+// it. A commanded stop does not:
 // the coast after it is part of what "believed" admits (the 2026-09-30
 // amendment). A boot forgets because nothing here survives one, and the
 // RobotState mirror starts zeroed, which reads as unknown.
@@ -94,9 +98,9 @@ static struct {
     uint32_t atMs;     // when the belief was last moved
     bool     believed;
     float    deg;      // meaningful only while believed
-    // The last tick an estop or Sleep Mode held, 0 for none since boot. A
-    // Front is here pressed at or before it is stale: the dome may have
-    // coasted since (bearingDeclareFront()).
+    // The last tick an estop, a radio hold or Sleep Mode held, 0 for none
+    // since boot. A Front is here pressed at or before it is stale: the dome
+    // may have coasted since (bearingDeclareFront()).
     uint32_t forgotAtMs;
 } s_bearing = {0.0f, 0, false, 0.0f, 0};
 
@@ -129,10 +133,10 @@ static void __attribute__((noinline)) bearingAdvance(const DomeConfig& cfg, uint
     bearingPublish();
 }
 
-// Once a tick: the turn so far, and then the estop or Sleep Mode forgetting it.
-// Every tick either holds, not only the one that wrote neutral - the estop
-// branch below writes neutral only when the dome was turning, and Sleep Mode's
-// skips the rest of the loop.
+// Once a tick: the turn so far, and then the estop, a radio hold or Sleep Mode
+// forgetting it. Every tick any of them holds, not only the one that wrote
+// neutral - the hold branch below writes neutral only when the dome was
+// turning, and Sleep Mode's skips the rest of the loop.
 static void __attribute__((noinline)) bearingTick(bool forget) {
     DomeConfig cfg = {};
     configCacheReadDome(&cfg);
@@ -150,13 +154,13 @@ static void __attribute__((noinline)) bearingTick(bool forget) {
 
 // "Front is here": the builder turned the dome to front and says so. Returns why
 // it is refused, or CONSOLE_REASON_NONE. Refused without a calibration, which no
-// belief could be integrated from, and - blocked-by-state, the reason an estop
-// or Sleep Mode carries - when it was pressed at or before the last tick either
-// held.
-// Taken after an estop or Sleep Mode cleared, a press made before either held
-// would call a coasted dome front: the bearing would silently become a number
-// again. Both discard the queue every tick they hold, and once more on the tick
-// they clear (domeRotationTask()), so such a press is normally gone before it
+// belief could be integrated from, and - blocked-by-state, the reason an estop,
+// a radio hold or Sleep Mode carries - when it was pressed at or before the
+// last tick any of them held.
+// Taken after one cleared, a press made before it held would call a coasted
+// (or S2-held) dome front: the bearing would silently become a number again.
+// Each discards the queue every tick it holds, and once more on the tick it
+// clears (domeRotationTask()), so such a press is normally gone before it
 // reaches here; this stamp check is the second guard, so the bearing does not rest on
 // the discard alone.
 // Every sender stamps timestampMs when it sends; the comparison is wrap-safe.
@@ -208,10 +212,11 @@ static ConsoleReason __attribute__((noinline)) bearingPlanTurn(DomeRotationComma
 // What the wire last carried, and a turn waiting out the pause. Every write
 // goes through setDomeSpeed() or setDomeNeutral(), which keep the first part
 // and drop the second: a written output replaces a waiting turn, and every
-// stop - the estop, Sleep Mode, the 0.5 s silence stop, a timed turn's end, a
-// random move's end - drops it at once. The wait does not hold off the silence
-// stop: only a timed turn and a random move keep themselves alive through it,
-// so an untimed waiting turn whose sender goes quiet is dropped after 0.5 s.
+// stop - the estop, a radio hold, Sleep Mode, the 0.5 s silence stop, a timed
+// turn's end, a random move's end - drops it at once. The wait does not hold
+// off the silence stop: only a timed turn and a random move keep themselves
+// alive through it, so an untimed waiting turn whose sender goes quiet is
+// dropped after 0.5 s.
 // The wire's sign is the share the backend reports, so a turn the speed limit
 // leaves inside Smallest turn counts as the stop it is. File-static, like s_bearing; the helpers
 // that keep it are leaves that never log, and the one log, a pause starting,
@@ -286,7 +291,7 @@ static void setDomeSpeed(float speed) {
 // -----------------------------------------------------------------------------
 // setDomeNeutral()
 // The backend's stop on the wire  --  safe idle output, never a released line.
-// Used on disable, estop, timeout, and startup.
+// Used on disable, estop, a radio hold, timeout, and startup.
 // -----------------------------------------------------------------------------
 static void setDomeNeutral() {
     DomeConfig cfg = {};
@@ -407,9 +412,14 @@ void domeRotationTask(void* pvParameters) {
 
     bool hwmLogged = false;
     bool sleepHolding = false;
-    bool estopHolding = false;        // the estop held on the previous tick
-    bool estopDiscardLogged = false;  // the discard below logs once per estop
+    bool heldLastTick = false;       // the estop or a radio hold held on the previous tick
+    bool holdDiscardLogged = false;  // the discard below logs once per hold
     uint32_t seqMoveUntilMs = 0;
+
+    // With the SyRen bound on the Sabertooth's wire, a lost radio holds the
+    // dome as the estop does (domeHeldByKillLine(), #602). The binding is
+    // written once by setup(), before this task exists, and read lock-free.
+    const bool syrenBound = domeRotationBoundIsSyren();
 
     while (true) {
         if (!hwmLogged) {
@@ -418,13 +428,21 @@ void domeRotationTask(void* pvParameters) {
             hwmLogged = true;
         }
 
-        // Read safety state under mutex
+        // Read safety state under mutex. The radio-loss input is the one the
+        // Foot Kill Line reads (src/tasks/drive.cpp, footKillLineFailsafe()).
         taskENTER_CRITICAL(&robotStateMux);
         bool estop = robotState.estop;
         bool sleepMode = robotState.sleepMode;
+        const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
         taskEXIT_CRITICAL(&robotStateMux);
 
-        bearingTick(estop || sleepMode);
+        // The estop, or a lost radio holding the line with the SyRen's S2 maybe
+        // on it: every rule below treats the two alike. Only the log lines say
+        // which.
+        const bool held =
+            estop || domeHeldByKillLine(PA_CAP_FOOT_KILL_LINE != 0, syrenBound, radioLost);
+
+        bearingTick(held || sleepMode);
 
         if (sleepMode) {
             seqMoveUntilMs = 0;
@@ -459,46 +477,50 @@ void domeRotationTask(void* pvParameters) {
             PA_LOG_INFO(TAG, "Sleep mode cleared - dome command processing resumed");
         }
 
-        // Safety: estop  --  force neutral while emergency stopped
-        if (estop && currentSpeed != 0.0f) {
+        // Safety: estop or radio hold  --  force neutral while held. The
+        // neutral write drops a turn waiting out a reversing pause too
+        // (reverseFollowWire()).
+        if (held && currentSpeed != 0.0f) {
             currentSpeed = 0.0f;
             setDomeNeutral();
             seqMoveUntilMs = 0;
-            PA_LOG_WARN(TAG, "Estop active - dome neutral");
+            PA_LOG_WARN(TAG, "%s - dome neutral", estop ? "Estop active" : "Radio lost");
         }
 
-        // While the estop is latched every queued command is discarded, every
-        // tick, as Sleep Mode does above (#504): a turn sent during the estop
-        // must not run once it clears. Clearing the estop never starts the dome
-        // by itself. A turn to a bearing and "Front is here" go too: the turn
-        // would be refused anyway, the bearing being forgotten, and the press
-        // by its press time (bearingDeclareFront()).
-        // The tick the estop clears drains once more, the edge drain: a command
-        // sent during the last estop tick's vTaskDelay() is still queued, and
+        // While the estop or a radio hold holds every queued command is
+        // discarded, every tick, as Sleep Mode does above (#504): a turn sent
+        // during the hold must not run once it clears. Clearing the estop, or
+        // the radio coming back, never starts the dome by itself. A turn to a
+        // bearing and "Front is here" go too: the turn would be refused
+        // anyway, the bearing being forgotten, and the press by its press time
+        // (bearingDeclareFront()).
+        // The tick the hold clears drains once more, the edge drain: a command
+        // sent during the last held tick's vTaskDelay() is still queued, and
         // taken now it would run on the clear. A command sent just after the
         // clear goes too; a continuous sender resends.
-        if (estop || estopHolding) {
+        if (held || heldLastTick) {
             bool discarded = false;
             while (xQueueReceive(domeRotationCmdQueue, &cmd, 0) == pdTRUE) {
                 discarded = true;
             }
             hasCommand = false;
-            if (discarded && !estopDiscardLogged) {
-                PA_LOG_WARN(TAG, "Estop - queued dome commands discarded");
-                estopDiscardLogged = true;
+            if (discarded && !holdDiscardLogged) {
+                PA_LOG_WARN(TAG, "%s - queued dome commands discarded",
+                            estop ? "Estop" : "Radio lost");
+                holdDiscardLogged = true;
             }
         }
-        if (!estop) {
-            estopDiscardLogged = false;
+        if (!held) {
+            holdDiscardLogged = false;
         }
-        estopHolding = estop;
+        heldLastTick = held;
 
         bool manualCommandThisTick = false;
 
-        // Process any pending commands (non-blocking). Under an estop, and on
+        // Process any pending commands (non-blocking). Under a hold, and on
         // the tick it clears, the queue was just emptied; the guard keeps a
         // command sent since out too while it holds.
-        while (!estop && xQueueReceive(domeRotationCmdQueue, &cmd, 0) == pdTRUE) {
+        while (!held && xQueueReceive(domeRotationCmdQueue, &cmd, 0) == pdTRUE) {
             // The timed-turn cap, on the command as received: a TURN_TO is
             // still a TURN_TO here, so a planned bearing turn is never cut.
             if (cmd.kind == DOME_ROTATION_CMD_SPEED && cmd.durationMs > DOME_TIMED_TURN_MAX_MS) {
@@ -590,9 +612,9 @@ void domeRotationTask(void* pvParameters) {
         //
         // How often it turns follows the Mood (#452): domeRndPauseMsForMood()
         // scales the stored pause window, and Quiet starts no move at all.
-        // Quiet goes through the same not-active branch as Sleep and Estop, so
-        // a move in progress ends at neutral; leaving Quiet draws a fresh
-        // pause, as any return to active does.
+        // Quiet goes through the same not-active branch as Sleep, the estop
+        // and a radio hold, so a move in progress ends at neutral; leaving
+        // Quiet draws a fresh pause, as any return to active does.
         {
             enum DomeRndState : uint8_t { DOME_RND_PAUSING = 0, DOME_RND_MOVING };
             static DomeRndState rndState    = DOME_RND_PAUSING;
@@ -637,7 +659,7 @@ void domeRotationTask(void* pvParameters) {
             // from the API or the Console sets no domeSeqActive, and half a turn
             // can outlast a redrawn pause, so a random move would start mid-turn
             // and the turn would land short (#445).
-            if (rndEnabled && domeRndMoodStartsMoves(mood) && !sleepMode && !estop &&
+            if (rndEnabled && domeRndMoodStartsMoves(mood) && !sleepMode && !held &&
                 !domeSeqActive && !driving && seqMoveUntilMs == 0) {
                 // Every pause below is drawn at the Mood the droid is in now, and
                 // records it in rndPauseMood so a later change can be noticed.
@@ -701,9 +723,9 @@ void domeRotationTask(void* pvParameters) {
             }
         }
 
-        // Every tick, the sleeping one above and estopped ones included, what
+        // Every tick, the sleeping one above and held ones included, what
         // is on the wire is restated: a packet backend's output goes stale
-        // without it (domeRotationBackendHold()). Last, after the estop, the
+        // without it (domeRotationBackendHold()). Last, after the hold, the
         // silence stop and the random moves have written, so a tick that
         // stops the dome restates the stop and never the power it replaced
         // (#572 review N1).

@@ -21,6 +21,11 @@
 //     (footKillLineFailsafe(), #599): it stops the feet through their packets
 //     only, so the Dome page can still turn the dome once the browser stops
 //     driving.
+//     A radio loss holds the dome in firmware too, as the Latching Estop
+//     does: with the SyRen bound on this wire, DomeRotationTask puts the stop
+//     on the wire, drops the turn, discards commands while the loss lasts and
+//     forgets the Dome Bearing (domeHeldByKillLine(), #602), since S2 may
+//     have held the dome while the task's own turn kept counting.
 //   - Sabertooth 2x32: A1 and A2, enabled with DIP 6 OFF: *"This emergency
 //     stop is active low and internally pulled down. To enable the M1 output,
 //     connect the A1 terminal to 5V."* (spec sheet 4.5). A 2x32's S2 is its
@@ -141,6 +146,33 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 constexpr bool footKillLineFailsafe(bool failsafeActive, bool failsafeExceptWebTimeout,
                                     bool radioLost, bool syrenOnDriveWire) {
     return radioLost || (syrenOnDriveWire ? failsafeExceptWebTimeout : failsafeActive);
+}
+
+// -----------------------------------------------------------------------------
+// domeHeldByKillLine()
+// Whether lost radio contact holds Dome Rotation this tick as the Latching
+// Estop does (#602, operator 2026-12-08: "Treat it like the estop"):
+// DomeRotationTask writes the stop, drops the turn and any turn waiting out a
+// reversing pause, discards commands while it holds, and forgets the Dome
+// Bearing.
+//   - `killLineBuilt`: PA_CAP_FOOT_KILL_LINE, the board has the line. Passed
+//     in rather than read here so the native build (artoo-esp32 capabilities)
+//     can prove both boards.
+//   - `syrenBound`: domeRotationBoundIsSyren(), the SyRen 10 on the
+//     Sabertooth's packet-serial wire, whose S2 the line may run to.
+//   - `radioLost`: robotState.sbusSignalLost || sbusHwFailsafe, the radio-loss
+//     input footKillLineFailsafe() reads. It includes boot before the first
+//     radio frame, when setup() raises the SBUS_WATCHDOG layer for a drive
+//     receiver.
+// The line drops on a radio loss and, with S2 on it, holds the dome while the
+// task's timed turn keeps counting and its Dome Bearing keeps integrating; so
+// the task holds too. The firmware cannot see whether S2 is wired, so the
+// member pair is the condition, as for footKillLineFailsafe(). The estop is
+// not an input: the task holds on it by its own read, with or without this.
+// thread-safe: yes (pure function)
+// -----------------------------------------------------------------------------
+constexpr bool domeHeldByKillLine(bool killLineBuilt, bool syrenBound, bool radioLost) {
+    return killLineBuilt && syrenBound && radioLost;
 }
 
 // -----------------------------------------------------------------------------
