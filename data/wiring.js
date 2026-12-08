@@ -878,10 +878,15 @@
       wired.map(({ id, output }) =>
         sheetRow([TICK_BOX, esc(partNames(parts, [id])[0]), `<b>${esc(output.name)}</b>`, esc(onTheWire(output))])).join("") +
       sheetRow(["", `<i>${esc(FREE)}</i>`, `<b>${esc(free.join(", ") || "none")}</b>`, ""]) +
+      // Paper has no detail line under the Output as the screen row does
+      // (data/parts_mapping.js), so a link's note rides in its wire cell, in
+      // the card Pins' own form: `stops only · Foot Drive not fitted` (#601),
+      // or a shared lane's wire then LANE_SHARED.
       (links.length
         ? group(words.links) +
           links.map((link) =>
-            sheetRow([link.fitted ? TICK_BOX : "", esc(link.name), `<b>${esc(link.output)}</b>`, esc(link.wire)])).join("")
+            sheetRow([link.fitted ? TICK_BOX : "", esc(link.name), `<b>${esc(link.output)}</b>`,
+              esc([link.wire, link.note].filter(Boolean).join(" · "))])).join("")
         : "") +
       `</tbody></table>`
     );
