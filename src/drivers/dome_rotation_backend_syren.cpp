@@ -22,10 +22,15 @@
 // returned is 0 (#584). DriveTask sends the SyRen its wake byte and a dome
 // stop every tick instead, and nothing else (#586). The power still goes into
 // the mailbox, the SyRen stays bound, and nothing falls back to another wire:
-// the dome simply does not turn, and its readouts say so. The share is 0 in
-// the first kDomeWakeEarliestMs after boot too: until the wake byte has gone,
-// DriveTask turns every dome packet into a stop (include/dome_packet_mailbox.h,
-// #598), so nothing put then reaches the wire either.
+// the dome simply does not turn, and its readouts say so.
+//
+// With the Foot Drive on, the first kDomeWakeEarliestMs after boot are stops
+// only (#598): until the wake byte has gone DriveTask turns every dome packet
+// into a stop (include/dome_packet_mailbox.h). So a turn written then puts
+// power 0 here as well as returning a share of 0, and domeSyrenHold() restates
+// that 0: a one-shot turn asked in the first 2 s after boot does not run, and
+// a stick resumes on its first resend after them. The put and the share follow
+// one clock read, so they never disagree.
 //
 // The mailbox's contract, which this file holds to:
 //   - the wake request goes up before the first put, so nothing but a stop
@@ -108,15 +113,21 @@ DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
     // for the feet, so +n and -n land the same distance from stop.
     const float share = speed * (float)speedLimitPct / 100.0f;
     const int16_t power = (int16_t)(share * (float)kDomePacketPowerMax);
-    putPower(power);
+    // Before kDomeWakeEarliestMs DriveTask sends only stops (#598), so the turn
+    // is not put: power 0 goes in instead, and the hold restates 0 rather than
+    // carrying this power past the wake byte with a share of 0 reported for it.
+    // The same time rule domeWakeStep() applies in DriveTask, read once here on
+    // the same chip's clock, so the two agree to within a tick (the wake tick
+    // itself carries no dome packet). DriveTask's wakeSent is its own and is
+    // not read here. With the Foot Drive off the real power is still put
+    // (#584): nothing carries it either way.
+    const bool beforeWake = s_driveOn && millis() < kDomeWakeEarliestMs;
+    putPower(beforeWake ? (int16_t)0 : power);
     // What went out, not what was asked: the Dome Bearing integrates the share
     // the wire carries, truncation included. With the Foot Drive off nothing
-    // carries the packet, so nothing went out (file header). Before
-    // kDomeWakeEarliestMs DriveTask sends only stops (#598): the same time rule
-    // domeWakeStep() applies there, read here on the same chip's clock, so the
-    // two agree to within a tick. DriveTask's wakeSent is its own and is not
-    // read here.
-    if (!s_driveOn || millis() < kDomeWakeEarliestMs) {
+    // carries the packet, so nothing went out (file header); before the wake
+    // byte only a stop did.
+    if (!s_driveOn || beforeWake) {
         return {0.0f, 0};
     }
     return {(float)power / (float)kDomePacketPowerMax, 0};
