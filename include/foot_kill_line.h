@@ -78,10 +78,11 @@
 //     on the Sabertooth's packet-serial wire, the web drive timeout is left
 //     out, and only it (footKillLineFailsafe(), #599): the line there may run
 //     to the SyRen's S2 as well, and a web timeout on it held the dome stopped
-//     until the browser drove again. The feet lose nothing: the arbiter zeroes
-//     them on a web timeout and DriveTask sends those zero frames at 50 Hz;
-//     and a stalled DriveTask, the one case the line is there for, never
-//     raises a web timeout anyway (it is DriveTask's own, and not hooked),
+//     until the browser drove again. The feet still stop: the arbiter zeroes
+//     them on a web timeout and DriveTask sends those zero frames at 50 Hz,
+//     so on this wire that stop rests on the packets alone. If DriveTask
+//     stalls, the line holds its last level either way: a web timeout is
+//     raised by DriveTask itself and is not hooked,
 //   - HIGH only while all three allow driving.
 //
 // Optional by wiring, with no setting: the line is driven whenever the Flipsky
