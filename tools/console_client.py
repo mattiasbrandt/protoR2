@@ -2028,8 +2028,8 @@ def main() -> int:
     parser.add_argument(
         "--run-dir", default=None, metavar="DIR",
         help="Scripted mode: directory `http ... > FILE` keeps answers in (created, and named on "
-             "the header, only when the selected rows keep an answer). A file already there is "
-             "never overwritten."
+             "the header, only when the selected rows keep an answer, and never under --no-http, "
+             "which keeps nothing). A file already there is never overwritten."
     )
     parser.add_argument(
         "--no-http", action="store_true",

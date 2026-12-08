@@ -332,7 +332,8 @@ SKIP_MANUAL ?=
 # A sheet's `http` steps go to the droid's own routes: HTTP_BASE is where
 # (http://<droid>), RUN_DIR is where answers kept with `> FILE` are written
 # (default output/bench-rows/<sheet>-<timestamp>; the client creates it and
-# prints it as RUN-DIR only when the selected rows keep an answer),
+# prints it as RUN-DIR only when the selected rows keep an answer, and never
+# under NO_HTTP=1, which keeps nothing),
 # NO_HTTP=1 asserts the board has no network and skips them. The client
 # refuses a run whose selected rows send `http` steps with neither HTTP_BASE
 # nor NO_HTTP.
