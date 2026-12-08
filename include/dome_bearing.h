@@ -195,10 +195,18 @@ inline float domeBearingShortWay(float fromDeg, float toDeg) {
 // that is the scale the full-turn speed was recorded on. For a Dome ESC that
 // is the pulse's distance from neutral over the full half-range on its side
 // (domePulseToShare()); for the SyRen 10, its power over 127
-// (domeSpeedToPacket()). Half of full output, timed at 50, turns at exactly the
-// calibrated rate; at 25 it turns at half of it. Linear, as the reference
-// simulator integrates its throttle (`domeYaw += (effDome()/127) *
-// CFG.domeRate * dt`); an ESC's dead band is part of what "believed" admits.
+// (domeSpeedToPacket()).
+//
+// The reference is the full-turn Setting as a share, fullTurnPct / 100, for
+// both mappings: the builder types the sent share the readout showed while
+// they timed the turn (domeRotationSentPct), in whole percent. A share equal
+// to that reference turns at exactly the calibrated rate, and half of it at
+// half the rate. The wire's own steps are finer or coarser than a whole
+// percent - a pulse is 0.1 % or more of a half-range, a SyRen power step is
+// 1/127 - so a sent share can sit up to half a percent from the figure typed,
+// and the rate inherits that rounding. Linear, as the reference simulator
+// integrates its throttle (`domeYaw += (effDome()/127) * CFG.domeRate * dt`);
+// an ESC's dead band is part of what "believed" admits.
 // -----------------------------------------------------------------------------
 inline float domeBearingRateDegPerMs(float share, const DomeTurnCalibration& cal) {
     if (!domeTurnCalibrated(cal)) {
