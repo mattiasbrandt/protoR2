@@ -136,7 +136,7 @@ static void __attribute__((noinline)) bearingAdvance(const DomeConfig& cfg, uint
 
 // Once a tick: the turn so far, and then the estop, a radio hold or Sleep Mode
 // forgetting it. Every tick any of them holds, not only the one that wrote
-// neutral - the estop branch below writes neutral only when the dome was
+// neutral - the hold branch below writes neutral only when the dome was
 // turning, and Sleep Mode's skips the rest of the loop.
 static void __attribute__((noinline)) bearingTick(bool forget) {
     DomeConfig cfg = {};
@@ -214,9 +214,10 @@ static ConsoleReason __attribute__((noinline)) bearingPlanTurn(DomeRotationComma
 // goes through setDomeSpeed() or setDomeNeutral(), which keep the first part
 // and drop the second: a written output replaces a waiting turn, and every
 // stop - the estop, a radio hold, Sleep Mode, the 0.5 s silence stop, a timed
-// turn's end, a random move's end - drops it at once. The wait does not hold off the silence
-// stop: only a timed turn and a random move keep themselves alive through it,
-// so an untimed waiting turn whose sender goes quiet is dropped after 0.5 s.
+// turn's end, a random move's end - drops it at once. The wait does not hold
+// off the silence stop: only a timed turn and a random move keep themselves
+// alive through it, so an untimed waiting turn whose sender goes quiet is
+// dropped after 0.5 s.
 // The wire's sign is the share the backend reports, so a turn the speed limit
 // leaves inside Smallest turn counts as the stop it is. File-static, like s_bearing; the helpers
 // that keep it are leaves that never log, and the one log, a pause starting,
@@ -613,9 +614,8 @@ void domeRotationTask(void* pvParameters) {
         // How often it turns follows the Mood (#452): domeRndPauseMsForMood()
         // scales the stored pause window, and Quiet starts no move at all.
         // Quiet goes through the same not-active branch as Sleep, the estop
-        // and a radio hold, so
-        // a move in progress ends at neutral; leaving Quiet draws a fresh
-        // pause, as any return to active does.
+        // and a radio hold, so a move in progress ends at neutral; leaving
+        // Quiet draws a fresh pause, as any return to active does.
         {
             enum DomeRndState : uint8_t { DOME_RND_PAUSING = 0, DOME_RND_MOVING };
             static DomeRndState rndState    = DOME_RND_PAUSING;
