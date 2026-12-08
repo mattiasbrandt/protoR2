@@ -2419,6 +2419,18 @@ class HttpStepPacing(unittest.TestCase):
         self.assertIsNotNone(retryable(after_sending, "GET"))
         self.assertIsNone(retryable(urllib.error.URLError(ConnectionRefusedError()), "GET"))
 
+    def test_the_step_timeout_starts_after_the_pacing_gap(self):
+        # A step timeout under the gap used to be spent on the gap itself.
+        server = _ResettingServer(resets=0)
+        side = self.side(server, min_gap=0.3)
+        step = console_client.parse_http_step("GET /api/status", "t")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            first = side.request(step, 2.0)
+            second = side.request(step, 0.2)
+        self.assertTrue(first)
+        self.assertTrue(second, out.getvalue())
+        self.assertNotIn("[HTTP-FAILED]", out.getvalue())
 
 
 class HttpStepsEndToEnd(unittest.TestCase):

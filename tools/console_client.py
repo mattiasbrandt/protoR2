@@ -1593,16 +1593,23 @@ class HttpSideChannel:
                                "application/x-www-form-urlencoded;charset=UTF-8")
 
         answer = None
-        # One bound for the step: the retry gets what is left, not a new timeout.
-        step_deadline = time.monotonic() + timeout
+        # One bound for the step: the retry gets what is left, not a new
+        # timeout. It starts once the first pacing gap is behind the step,
+        # because that wait is the client's, not the droid's: taken before it,
+        # a step timeout at or under the gap was spent before anything went out.
+        step_deadline = None
         for attempt in (1, 2):
             self._pace()
+            if step_deadline is None:
+                step_deadline = time.monotonic() + timeout
             left = step_deadline - time.monotonic()
             if left <= 0:
-                # Only reachable on the retry: the pacing gap used up what the
-                # backoff check below left. urlopen takes 0 as non-blocking.
-                print(f"[HTTP-FAILED] {what}: no time left for the retry "
-                      f"within {timeout}s", flush=True)
+                # On the retry, the pacing gap used up what the backoff check
+                # below left; on the first attempt, only a sheet `timeout` of
+                # 0 or less. urlopen takes 0 as non-blocking, so send nothing.
+                why = ("no time left for the retry" if attempt == 2
+                       else "no time to send")
+                print(f"[HTTP-FAILED] {what}: {why} within {timeout}s", flush=True)
                 return False
             try:
                 answer = self._fetch(request, left)
