@@ -80,6 +80,10 @@ layer.
   radio command ends it, so the radio drives again within one 50 Hz drive tick
   of sending a frame (the tick the frame arrives still reads the gate layer the
   previous tick set). On a tie the radio counts as newer.
+- Foot Kill Line: this layer does not drop it while a SyRen 10 shares the
+  Sabertooth's drive wire as the dome. The zero frames already stop the feet,
+  and on that line the timeout would only hold the dome stopped until the
+  browser drove again.
 
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the

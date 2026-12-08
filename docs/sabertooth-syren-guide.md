@@ -90,8 +90,13 @@ FireBeetle 2 only: the Artoo PCB has no stop line.
   S2 or a 2x32's A1 and A2 (DIP 6 OFF), and the SyRen's S2. Low means stop, so
   a controller stops even when no packet reaches it.
 - One stop for both: with the SyRen's S2 on the line, any drive stop also stops
-  the dome. That covers boot until driving is allowed, the Latching Estop, and
-  any drive failsafe, a web drive timeout or a lost radio included.
+  the dome. That covers boot until driving is allowed, the Latching Estop, a
+  lost radio, and any other drive failsafe.
+- A web drive timeout is the exception. With the SyRen chosen as the dome on
+  the Sabertooth's wire, it stops the feet through their packets and leaves the
+  line, and so the dome, alone: otherwise the dome could not turn once the
+  browser stopped driving. The droid cannot tell whether the SyRen's S2 is
+  really on the line, so choosing the SyRen is what decides it.
 - If the drive task freezes, the line stays where it was until the watchdog
   restarts the board; an estop or a lost radio still drops it.
 - Fit a pull-down from the kill wire to 0V at the far end, so a Body Controller

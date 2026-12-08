@@ -121,8 +121,8 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 //     as webTimedOut and through the gate's WEB_TIMEOUT layer, so only the
 //     gate itself can give the state without it.
 //   - `radioLost`: robotState.sbusSignalLost || sbusHwFailsafe, which DriveTask
-//     reads under the hook's lock, so a radio loss landing after the two reads
-//     above is still seen.
+//     reads under the hook's lock, so a radio loss landing after DriveTask
+//     read the two inputs above is still seen.
 //   - `syrenOnDriveWire`: the SyRen 10 is the bound Dome Rotation member, on
 //     the Sabertooth's packet-serial wire. Read once, when DriveTask starts:
 //     the firmware cannot know whether S2 is wired to the line, so the member
@@ -132,7 +132,9 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 // dome product. With it, the web timeout alone is left out; an estop, a
 // radio loss, no radio frame yet at boot and every other gate layer still
 // count, and footKillLineHigh() still holds the line low until the drive
-// path is up.
+// path is up. The one other thing the SyRen branch does not read is the
+// arbiter's own hold when it was never initialised: unreachable, as setup()
+// calls driveArbiterInit() before DriveTask exists.
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
 constexpr bool footKillLineFailsafe(bool failsafeActive, bool failsafeExceptWebTimeout,
@@ -180,8 +182,9 @@ void footKillLineBegin();
 // -----------------------------------------------------------------------------
 // footKillLineDrive()
 // Writes footKillLineHigh(drivePathUp, estopLatched, failsafeActive) to the
-// line, `failsafeActive` being footKillLineFailsafe()'s answer. Called by DriveTask every tick from inside the robotStateMux section
-// that read `estopLatched`, so it cannot write high over a latch or a radio
+// line, `failsafeActive` being footKillLineFailsafe()'s answer. Called by
+// DriveTask every tick from inside the robotStateMux section that read
+// `estopLatched`, so it cannot write high over a latch or a radio
 // loss that landed after the arbiter's read. No-op unless footKillLineBegin()
 // claimed the pin. A register write: no heap, no lock, no log.
 // -----------------------------------------------------------------------------
