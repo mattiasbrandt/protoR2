@@ -813,10 +813,13 @@ http POST /api/config footDriveBaud=9600
 
 # #584 - Foot Drive off, SyRen still bound: nothing carries the dome's packet,
 # so the dome reports a sent share of 0 and its Points readout stays still.
+# #586 - the boot log says DriveTask sends the SyRen stops only (no feet).
 @row 584 the-syren-reports-no-turn-with-the-foot-drive-off-on-the-p4
 http POST /api/config enableDrive=false
 send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
 http GET /api/status > syren-drive-off-before-status.json
 http POST /api/dome speed=0.5 durationMs=3000
 http GET /api/status > syren-drive-off-turning-status.json
