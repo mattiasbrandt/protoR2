@@ -2940,8 +2940,9 @@ Returns controller status snapshot.
 - `domeBearing` - `believed` or `unknown`, and `domeBearingDeg` - where the dome
   believes it points, degrees from the droid's front clockwise seen from above,
   `0.0..359.9`, or `null` while `unknown`. Integrated from the turns the droid
-  commands, never measured; unknown after a boot, an estop or Sleep Mode until
-  `POST /api/dome/front` (#445).
+  commands, never measured; unknown after a boot, an estop, Sleep Mode, a
+  cleared turn calibration or (with a SyRen on the Sabertooth's wire) lost
+  radio contact until `POST /api/dome/front` (#445, #602).
 - `speedLimitMax`, `speedPreset`, `stationary`
 - `uptimeMs`, `firmwareVersion`, `fsVersion`, `resetReason`
 - `heapFree`, `heapMin`, `heapLargestBlock` — the **Internal Data Heap**
