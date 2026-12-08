@@ -2180,6 +2180,9 @@ Updates supported config fields and persists to NVS.
   request sent, else the saved one - is `400` with `field` `domeRotationMember`
   and `reason` `conflict`:
   `{"ok":false,"error":"The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode."}`.
+  `syren10` beside a `footDriveBaud` above `38400` - sent, else saved - is
+  `400` with `field` `domeRotationMember` and `reason` `conflict` (#585):
+  `{"ok":false,"error":"A SyRen 10 cannot hear 115200 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   Saved immediately, **takes effect at the next reboot**: the Dome Rotation
   task runs one product for the whole boot, and a stored value an image cannot
   drive, or a `syren10` without the Sabertooth bound, boots the ISDT ESC70.
@@ -2217,8 +2220,12 @@ Updates supported config fields and persists to NVS.
   controller's own baud (#562), which is set in DEScribe or with the
   controller's DIP switches or tool. `2400` is not offered, because it cannot
   carry a 50 Hz drive tick; it is refused like any value off the list, `400`
-  with `field` `footDriveBaud` and `reason` `out-of-range`. The other Foot
-  Drives ignore it. Declared on both boards, like `footDriveMember`.
+  with `field` `footDriveBaud` and `reason` `out-of-range`. Above `38400`
+  while the Dome Rotation product is `syren10` - sent, else saved - is `400`
+  with `field` `footDriveBaud` and `reason` `conflict` (#585):
+  `{"ok":false,"error":"A SyRen 10 on the dome cannot hear 115200 baud. Pick 38400 or slower, or another dome product first."}`.
+  The other Foot Drives ignore it. Declared on both boards, like
+  `footDriveMember`.
   Saved immediately, **takes effect at the next reboot**.
 - `pcaAddress(64..127)` — the PCA9685's I2C address (`0x40`..`0x7F`, base
   `0x40` plus its address jumpers); default 64 (`0x40`). Takes effect at the

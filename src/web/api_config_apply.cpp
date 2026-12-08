@@ -22,6 +22,7 @@
 #include "drive_speed_preset.h"
 #include "ledc_pwm.h"  // SERVO_PULSE_MIN_US/MAX_US - what any servo takes
 #include "pca9685.h"   // pca9685AddressReserved() - the addresses no one expander may take
+#include "sabertooth_baud.h"  // sabertoothBaudRate() - the rate a stored footDriveBaud names
 #include "servo_component_helpers.h"
 
 namespace {
@@ -938,6 +939,41 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
                          "The SyRen 10 on the dome rides the Sabertooth's wire. Pick another "
                          "dome product first.",
                          ApplyRefusalReason::Conflict, "footDriveMember");
+            }
+            return;
+        }
+    }
+
+    // A SyRen 10 autobauds only at 2400, 9600, 19200 or 38400 (spec sheet
+    // 6.4); of the droid's products, only a 2x32 runs 115200. On its wire at
+    // a faster rate the SyRen never bauds and the dome never answers, so that
+    // pair is refused too, whichever half a request moves (#585, operator
+    // 2026-12-08). Judged on what will be stored, as the pair above is, so a
+    // request that moves both to a working pair is taken. The rate is read
+    // through sabertoothBaudRate(), not an index, so a faster rate added to
+    // the list later is refused as well. When a request moves a member, the
+    // pair above is judged first: a SyRen without a Sabertooth is refused for
+    // that before its rate is weighed.
+    const bool baudSent = configParamHas(params, "footDriveBaud");
+    if (domeMemberSent || baudSent) {
+        static constexpr uint32_t kSyren10FastestBaud = 38400;
+        const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+        const SystemConfig& system = working->system;
+        if (syren != nullptr && system.dome_rotation_member == syren->value &&
+            sabertoothBaudRate(system.sabertooth_baud) > kSyren10FastestBaud) {
+            // The sentence follows the half the request moved, as above: the
+            // dome product points to the baud, the baud to a slower rate or
+            // another dome product.
+            if (domeMemberSent) {
+                setError(result,
+                         "A SyRen 10 cannot hear 115200 baud. Set the Sabertooth's baud to 38400 "
+                         "or slower first.",
+                         ApplyRefusalReason::Conflict, "domeRotationMember");
+            } else {
+                setError(result,
+                         "A SyRen 10 on the dome cannot hear 115200 baud. Pick 38400 or slower, "
+                         "or another dome product first.",
+                         ApplyRefusalReason::Conflict, "footDriveBaud");
             }
             return;
         }
