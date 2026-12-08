@@ -703,10 +703,10 @@
   // DriveTask, the wire's one writer, opens it TX only then and sends the
   // SyRen dome stops, the wake byte alone on its tick, then a stop every tick,
   // and nothing else, so a restart mid-turn still stops the dome; no firmware
-  // fallback turns it (src/tasks/drive.cpp, #572, #586, #598, operator
-  // 2026-12-07 and 2026-12-08 on #601). The reason beside it is in Configuration's words for the same case
-  // (data/configuration.js paintDomeNeedsFeet()), so the two pages agree
-  // (#582).
+  // fallback turns it (src/tasks/drive.cpp, #586, #598; operator 2026-12-07
+  // on #572, and 2026-12-08 on #601). The reason beside it is in
+  // Configuration's words for the same case (data/configuration.js
+  // paintDomeNeedsFeet()), so the two pages agree (#582).
   const STOPS_ONLY = "stops only";
   const laneOffReason = (lane) => `${lane.name} not fitted`;
 
