@@ -325,7 +325,8 @@ def _file_verdict(args, since, start_head) -> str | None:
     try:
         verdict, _why_not = _file_state(args, since, start_head)
     except subprocess.CalledProcessError as exc:
-        # Not "retrying": a blocked comment can end the wait this same round.
+        # Only this round: an ok waits for the file, and the next round
+        # reads HEAD again.
         print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); "
               f"the gate file does not count this round", file=sys.stderr)
         return None
@@ -356,9 +357,8 @@ def _worker_event(args, since, start_head) -> str | None:
     With --issue, the comment decides (see _combined). Without it the gate
     file is the only signal and decides both ways.
     """
-    file_verdict = _file_verdict(args, since, start_head)
     if args.issue is None:
-        return file_verdict
+        return _file_verdict(args, since, start_head)
     # One failed read is not a verdict: GitHub answers 5xx for minutes
     # at a time (2026-10-07), and a crash here looked like a finished
     # worker to whoever only read the exit of a pipeline. The deadline
@@ -369,9 +369,12 @@ def _worker_event(args, since, start_head) -> str | None:
         print(f"wait_worker: reading #{args.issue} failed ({exc.stderr.strip()[:200]}); retrying",
               file=sys.stderr)
         return None
-    if args.file is None:
+    if args.file is None or comment_verdict != "ok":
         return comment_verdict
-    return _combined(comment_verdict, file_verdict)
+    # The file is read after the comment, never before: a worker reruns the
+    # gate and then writes ok, so a sample taken first can be the red run
+    # its green one replaced, and would veto the ok that followed it.
+    return _combined(comment_verdict, _file_verdict(args, since, start_head))
 
 
 # A real Markdown heading: 1 to 6 '#' then whitespace ("#581 ..." is not one).
