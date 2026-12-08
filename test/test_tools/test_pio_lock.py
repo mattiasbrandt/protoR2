@@ -261,6 +261,7 @@ class CliCoreDir(unittest.TestCase):
         # child_env() exports a core dir; this case is about the one left unset.
         env = child_env(self.lock, HOME=str(self.tmp))
         env.pop("PLATFORMIO_CORE_DIR")
+        env.pop("BUILD_ENV", None)
         env.update(overrides)
         probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
         command = [sys.executable, "-c", probe]
@@ -290,13 +291,16 @@ class CliCoreDir(unittest.TestCase):
         core, _ = self.core_seen_by(None)
         self.assertEqual(core, "unset")
 
-    def test_the_pool_warning_names_the_pool_the_build_uses(self):
-        # The registry and an exported core disagree: the warning follows the
-        # core the build runs in, not the registry's guess.
+    def test_the_pool_record_names_the_pool_the_build_uses(self):
+        # The registry and an exported core disagree: the record (and the
+        # rebuild warning, which prints the same path) follows the core the
+        # build runs in, not the registry's guess. The record line is asserted
+        # because the warning depends on this worktree's sdkconfig.defaults.
         mine = self.tmp / "mine"
-        _, stderr = self.core_seen_by("firebeetle2", PLATFORMIO_CORE_DIR=str(mine))
-        self.assertIn(f"rebuild the shared framework pool {mine}/packages/", stderr)
-        self.assertNotIn(".platformio-p4", stderr)
+        self.core_seen_by("firebeetle2", PLATFORMIO_CORE_DIR=str(mine))
+        record = self.lock.read_text()
+        self.assertIn(f"pool: {mine}/packages/framework-arduinoespressif32-libs/", record)
+        self.assertNotIn(".platformio-p4", record)
 
 
 class PoolRecord(unittest.TestCase):
