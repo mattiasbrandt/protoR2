@@ -513,7 +513,7 @@ nothing.
 - Success: `200` `{"ok":true}`
 - Errors, each with its one clause in `error`:
 - `409` `Estop latched. Clear it first.`
-- `409` `Radio contact lost. Wait for it to come back.` - on FireBeetle 2 with
+- `409` `No radio contact, so the dome holds.` - on FireBeetle 2 with
   the SyRen 10 bound, while lost radio contact holds the dome as the estop
   does (#602, #603)
 - `423` `The droid is asleep. Wake it first.`, `"hint":"POST /api/wake"`

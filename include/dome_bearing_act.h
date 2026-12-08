@@ -73,7 +73,7 @@ inline const char* domeBearingRefusalWords(DomeBearingRefusal refusal) {
         case DOME_BEARING_ESTOP:
             return "Estop latched. Clear it first.";
         case DOME_BEARING_RADIO_HOLD:
-            return "Radio contact lost. Wait for it to come back.";
+            return "No radio contact, so the dome holds.";
         case DOME_BEARING_ASLEEP:
             return "The droid is asleep. Wake it first.";
         case DOME_BEARING_DOME_OFF:
