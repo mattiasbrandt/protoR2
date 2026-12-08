@@ -15,7 +15,7 @@ Two entry points, one mechanism:
            then *execs* the command, so the exec'd process holds the lock for
            its whole life and no wrapper lingers between make and pio. The
            command gets PLATFORMIO_CORE_DIR set to its env's core dir when
-           the caller left it unset.
+           the caller left it unset and every -e env builds in one core.
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -604,6 +604,22 @@ def build_lock(
         os.close(fd)  # closing the last descriptor releases the flock(2) lock
 
 
+def explicit_envs(command: list[str]) -> list[str]:
+    """Every env the command names with -e/--environment, in order.
+
+    Only what pio itself reads. BUILD_ENV is a Makefile variable that pio never
+    sees, and platformio.ini has no default_envs, so a `pio run` with no -e
+    builds every env whatever BUILD_ENV says.
+    """
+    envs = []
+    for index, arg in enumerate(command):
+        if arg in ("-e", "--environment") and index + 1 < len(command):
+            envs.append(command[index + 1])
+        elif arg.startswith("--environment="):
+            envs.append(arg.split("=", 1)[1])
+    return envs
+
+
 def pin_core_dir(argv: list[str]) -> None:
     """Give the command the core dir its env builds in, when the caller did not.
 
@@ -613,15 +629,29 @@ def pin_core_dir(argv: list[str]) -> None:
     the P4 framework into the artoo-esp32 pool (#592). Setting it here, before
     the lock, makes the penv check, the pool record and the exec'd command
     agree on one core. An exported value wins: it is the caller's statement of
-    where the build runs. A command that names no env and has no BUILD_ENV is left
-    alone, since there is no platform to look up.
+    where the build runs.
+
+    The core comes only from the envs the command names with -e, and only when
+    they all build in one core. A command with no -e builds every env, and
+    envs on two cores cannot share one: either way any single core puts some
+    env's framework into another chip's pool, so the core is left unset and a
+    note says why. An exported BUILD_ENV does not count - pio never reads it.
     """
     if os.environ.get("PLATFORMIO_CORE_DIR"):
         return
-    target = build_target(argv)
-    if target == "-":
+    envs = explicit_envs(argv)
+    if not envs:
+        note("the command names no env with -e (a `pio run` without one builds"
+             " every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV is not read,"
+             " pio never sees it")
         return
-    os.environ["PLATFORMIO_CORE_DIR"] = str(core_dir_for(target))
+    cores = {core_dir_for(target) for target in envs}
+    if len(cores) > 1:
+        names = ", ".join(sorted(str(core) for core in cores))
+        note(f"envs {', '.join(envs)} build in different core dirs ({names}):"
+             " PLATFORMIO_CORE_DIR left unset; run one chip per command")
+        return
+    os.environ["PLATFORMIO_CORE_DIR"] = str(cores.pop())
 
 
 def main(argv: list[str]) -> int:
