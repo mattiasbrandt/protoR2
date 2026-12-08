@@ -373,6 +373,9 @@
   //   clash  - what a conflict with the Settings beside it says
   //   valueOnly - worded only when its value is refused; any other refusal
   //            naming it keeps the droid's own sentence
+  //   ownClash - a conflict naming it keeps the droid's own sentence: the
+  //            droid has more than one reason to refuse it and words each for
+  //            the half the request moved, so one clash here would be wrong
   //   refused - what a refusal with nothing to accept says, where "was not
   //            saved" says too little: a part the droid does not list, an
   //            address that is not one
@@ -432,7 +435,7 @@
       word: "foot drive",
       path: "components.footDrive.member",
       refused: NOT_LISTED,
-      clash: "carries the SyRen 10 on the dome. Pick another dome product first",
+      ownClash: true,
     },
     footDriveProtocol: {
       applies: "at-reboot",
@@ -449,13 +452,14 @@
       word: "Sabertooth baud",
       path: "components.footDrive.baud",
       values: { 9600: "9600", 19200: "19200", 38400: "38400", 115200: "115200" },
+      ownClash: true,
     },
     domeRotationMember: {
       applies: "at-reboot",
       word: "dome rotation product",
       path: "components.domeRotation.member",
       refused: NOT_LISTED,
-      clash: "needs a Sabertooth as the Foot Drive. Without one, wire the SyRen to the dome pin in R/C mode",
+      ownClash: true,
     },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
@@ -797,6 +801,9 @@
     // A part named only for its value: "bank and page must be provided
     // together" is not a refusal of the bank the builder chose.
     if (words.valueOnly && error.reason !== "out-of-range") return null;
+    // A SyRen 10 refused beside the Foot Drive (#572) or its baud (#585): the
+    // droid's sentence names which, and messageFor() shows it verbatim.
+    if (words.ownClash && error.reason === "conflict") return null;
     const about = address || (words.on ? sentValue(sent, words.on) : null);
     const owner = about ? outputName(about) || "This output" : null;
     const subject = words.subject ? outputName(sentValue(sent, key)) : null;
