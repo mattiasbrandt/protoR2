@@ -36,7 +36,8 @@ enum DomeBearingRefusal : uint8_t {
     DOME_BEARING_ASLEEP,          // Sleep Mode
     DOME_BEARING_DOME_OFF,        // the Dome ESC is switched off: no DomeRotationTask to tell
     DOME_BEARING_NOT_CALIBRATED,  // a full turn not timed, or its direction not set
-    DOME_BEARING_UNKNOWN,         // nothing to turn from: estop, Sleep Mode or a boot forgot it
+    DOME_BEARING_UNKNOWN,         // nothing to turn from: estop, Sleep Mode, a boot or a radio hold
+                                  // (domeHeldByKillLine(), #602) forgot it
 };
 
 // Which act is being asked for. Front is here needs no belief - it is how one

@@ -259,7 +259,7 @@ never type an ID.
   | `blocked-by-state` | estop, sleep, stationary or another state rule holds it |
   | `temporarily-unavailable` | busy right now; try again |
   | `part-not-assigned` | the droid knows this Part, but no Output on it drives the Part, so nothing moves (#301) |
-  | `bearing-unknown` | the dome does not know where it points - a boot, an estop or Sleep Mode forgot it - so go home and a bearing step do not move it until the builder says front is here (#445) |
+  | `bearing-unknown` | the dome does not know where it points - a boot, an estop, Sleep Mode or (with a SyRen on the Sabertooth's wire) a lost radio forgot it - so go home and a bearing step do not move it until the builder says front is here (#445) |
   | `dome-not-calibrated` | the dome's full turn is not timed, or which way positive turns it is not set, so no turn can be planned and no bearing believed (#445) |
   | `module-cannot-mix` | the fitted sound module plays one sound at a time, so a sequence's Background Track does not play; the rest of the sequence runs (ADR 0054, #447) |
   | `not-on-console` | the operation is never on the Console - a file transfer, a Sequences editor step, a browser-only act, or the browser Console Adapter itself; `help` names the page that does it as `console_page`. Declared on the registry row, so `operations` lists it too (ADR 0037 Amendment 2026-10-06, #474) |

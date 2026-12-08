@@ -11,8 +11,8 @@
 // a lock.
 //
 // The Dome Rotation task (src/tasks/dome_rotation_task.cpp) stays the shell:
-// the silence stop, the estop and Sleep Mode stops, the speed limit and the
-// Dome Bearing are its own, and what is particular to a product is read from
+// the silence stop, the estop, radio-hold and Sleep Mode stops, the speed
+// limit and the Dome Bearing are its own, and what is particular to a product is read from
 // the bound row (include/dome_rotation_backend.h).
 //
 // Defined in src/tasks/dome_rotation_member.cpp, which the native build

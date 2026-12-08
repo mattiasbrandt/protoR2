@@ -8,7 +8,8 @@
 // it gets here is generic, and no backend can reach it:
 //
 //   - the 0.5 s silence stop, and a stop that never floats
-//   - a stop on the latching estop and in Sleep Mode, and the queue they
+//   - a stop on the latching estop, in a radio hold with the SyRen bound
+//     (domeHeldByKillLine(), #602) and in Sleep Mode, and the queue they
 //     discard while they hold
 //   - the 30 s cap on a timed turn from a sender
 //   - the speed limit, random moves, and the queue and its senders
