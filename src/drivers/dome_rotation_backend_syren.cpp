@@ -14,6 +14,15 @@
 // the silence stop and the 30 s cap are settled in the Dome Rotation task
 // before it calls in here, as for every backend.
 //
+// What domeSyrenWrite() returns is what reached the wire, never what was put:
+// the Dome Bearing integrates it, and the reverse-follow wire and the dome's
+// sent-share readout report it. With the Foot Drive switched off
+// (enable_drive, AtReboot), DriveTask idles for the whole boot and the
+// Sabertooth's send() never runs, so no dome packet goes and the share
+// returned is 0 (#584). The power still goes into the mailbox, the SyRen
+// stays bound, and nothing falls back to another wire: the dome simply does
+// not turn, and its readouts say so.
+//
 // The mailbox's contract, which this file holds to:
 //   - the wake request goes up before the first put, so no packet reaches a
 //     SyRen that has not yet heard its 0xAA;
@@ -35,6 +44,7 @@
 
 #include <Arduino.h>
 
+#include "config_cache.h"
 #include "dome_packet_mailbox.h"
 
 // The row this file runs must describe it, as the RC pulse backend's asserts
@@ -53,6 +63,12 @@ static_assert(component_registry_detail::idEquals(kSyren10DomeRotationBackend.pr
 // by the Dome Rotation task alone (setup() before it starts).
 static int16_t s_power = 0;
 
+// Whether a dome packet can reach the wire this boot: the Foot Drive's
+// enable_drive, read once in domeSyrenStart() as DriveTask reads it once at its
+// start. Both reads see the same value: the Setting is AtReboot, and setup()
+// runs domeRotationTaskInit() before the web server can store anything.
+static bool s_driveOn = false;
+
 // The one path a power takes into the mailbox. The wake request goes up first,
 // every time: domeRotationTaskInit() puts its stop before it runs the start-up
 // rule, and a request is one atomic store that changes nothing after the
@@ -67,7 +83,10 @@ void domeSyrenStart() {
     // The start-up rule is the wake request and nothing else. DriveTask holds
     // the 2 s after boot DE requires before the bauding character (spec sheet
     // 6.4) and every dome packet until the byte has gone; nothing here waits.
+    // Beside it, the boot's one read of whether anything will carry a packet
+    // (s_driveOn above); it puts nothing on the wire.
     domePacketMailboxRequestWake(g_domePacketMailbox);
+    s_driveOn = configCacheDriveEnabled();
 }
 
 DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
@@ -86,7 +105,11 @@ DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
     const int16_t power = (int16_t)(share * (float)kDomePacketPowerMax);
     putPower(power);
     // What went out, not what was asked: the Dome Bearing integrates the share
-    // the wire carries, truncation included.
+    // the wire carries, truncation included. With the Foot Drive off nothing
+    // carries the packet, so nothing went out (file header).
+    if (!s_driveOn) {
+        return {0.0f, 0};
+    }
     return {(float)power / (float)kDomePacketPowerMax, 0};
 }
 
