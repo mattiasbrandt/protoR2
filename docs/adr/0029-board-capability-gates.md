@@ -188,9 +188,9 @@ Recorded from the operator's decision on #567 (map #558, epic
   stop is the SyRen in R/C mode on the DOME pin. 2026-12-08 (#598): a restart
   now sends the dome stops from DriveTask's first tick, so the hold ends at boot;
   the frozen-DriveTask hold itself is unchanged. 2026-12-08 (operator, #601):
-  the same accepted risk holds on FireBeetle 2, where a frozen DriveTask drops
-  neither the dome packets nor the Foot Drive kill line, which only a latch or
-  a radio loss drops before the watchdog restart.
+  the same accepted risk holds on FireBeetle 2: a frozen DriveTask sends the
+  SyRen no stop, and the Foot Drive kill line holds its last level, which only
+  a latch or a radio loss drops before the watchdog restart.
 - **Flash is the open risk.** If the measured artoo-esp32 image with the
   Sabertooth driver does not fit its flash budget, the build stops and returns to
   the operator; the budget is not raised to make room.
