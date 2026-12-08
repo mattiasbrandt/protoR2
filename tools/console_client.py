@@ -1557,10 +1557,13 @@ class HttpSideChannel:
                                "application/x-www-form-urlencoded;charset=UTF-8")
 
         answer = None
+        # One bound for the step: the retry gets what is left, not a new timeout.
+        step_deadline = time.monotonic() + timeout
         for attempt in (1, 2):
             self._pace()
             try:
-                answer = self._fetch(request, timeout)
+                answer = self._fetch(
+                    request, max(step_deadline - time.monotonic(), 0.1))
             except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
                 # URLError: refused, DNS, unreachable. HTTPException: a malformed
                 # or truncated answer (IncompleteRead, RemoteDisconnected).
