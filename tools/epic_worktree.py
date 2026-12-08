@@ -235,7 +235,10 @@ LOCAL_ONLY_FILES = ("src/secrets.h", "user.mk")
 def copy_local_files(root: Path, wt: Path) -> str:
     """Copy the primary checkout's gitignored build inputs into a new worktree.
 
-    Returns the one line that says what happened. A file is copied only when the
+    `root` is the primary checkout (primary_root()), never the worktree the
+    coordinator happens to stand in: linked worktrees are exactly the ones that
+    lack these files. Returns the one line that says what happened, naming the
+    checkout it read from. A file is copied only when the
     primary has it, never over one the worktree already has, and never when git
     would not ignore it at the destination (a copy that shows up in `git status`
     is one `git add` away from a commit).
@@ -247,7 +250,7 @@ def copy_local_files(root: Path, wt: Path) -> str:
             notes.append(f"{rel} already present")
             continue
         if not src.is_file():
-            notes.append(f"{rel} MISSING (the primary checkout has none)")
+            notes.append(f"{rel} MISSING (the primary checkout {root} has none)")
             continue
         ignored = subprocess.run(
             ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True, text=True
@@ -261,21 +264,28 @@ def copy_local_files(root: Path, wt: Path) -> str:
             )
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-        notes.append(f"{rel} copied from the primary checkout (gitignored, stays out of commits)")
+        notes.append(f"{rel} copied from the primary checkout {root} "
+                     f"(gitignored, stays out of commits)")
     line = "; ".join(notes)
     if not (wt / "src/secrets.h").exists():
-        line += ("\n[epic-worktree] WARNING: src/secrets.h is missing everywhere; a build here "
-                 "uses placeholder Wi-Fi credentials")
+        line += ("\n[epic-worktree] WARNING: src/secrets.h is in neither the primary checkout "
+                 "nor the new worktree; a build here uses placeholder Wi-Fi credentials")
     return line
 
 
-def primary_root(root: Path) -> Path:
-    """The main working tree, whichever linked worktree `root` is."""
-    try:
-        common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root)
-    except StepFailed:
-        return root
-    return Path(common).parent if Path(common).name == ".git" else root
+def primary_root(cwd: Path | None = None) -> Path:
+    """The primary checkout, from whichever worktree `cwd` is in.
+
+    `--show-toplevel` names the current worktree; the common git dir is the
+    primary's `.git`, so its parent is the primary. No fallback to the current
+    worktree: that is the guess that made "the primary checkout has none" a
+    false line on #593.
+    """
+    common = Path(run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd))
+    if common.name != ".git":
+        raise StepFailed(f"git common dir {common} is not a checkout's .git; "
+                         f"no primary checkout to copy src/secrets.h and user.mk from")
+    return common.parent
 
 
 def default_path(issue: int) -> str:
@@ -284,6 +294,9 @@ def default_path(issue: int) -> str:
 
 def create(args: argparse.Namespace) -> int:
     root = Path(run(["git", "rev-parse", "--show-toplevel"]))
+    # Resolved before anything is created, so a repository with no primary
+    # checkout stops here rather than after the branch and worktree exist.
+    primary = primary_root()
     synced, sync_line = sync_base(args.base, dry_run=args.dry_run)
     print(f"[epic-worktree] {sync_line}")
     if not synced:
@@ -320,7 +333,7 @@ def create(args: argparse.Namespace) -> int:
         return 1
 
     # Before the push: a failed push must not leave the tree without its inputs.
-    print(f"[epic-worktree] {copy_local_files(primary_root(root), wt)}")
+    print(f"[epic-worktree] {copy_local_files(primary, wt)}")
 
     if args.push:
         # Fast-forward, never a force: origin/<name> is at the stale base, which

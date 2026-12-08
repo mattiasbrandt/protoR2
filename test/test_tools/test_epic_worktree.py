@@ -260,5 +260,43 @@ class CopyLocalFiles(unittest.TestCase):
         self.assertFalse((self.wt / "user.mk").exists())
 
 
+
+class PrimaryRootFromALinkedWorktree(unittest.TestCase):
+    """create() runs from whichever worktree the coordinator stands in. From a
+    linked worktree, the files come from the primary checkout, not from it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.primary = base / "primary"
+        (self.primary / "src").mkdir(parents=True)
+        git = lambda *a, cwd=self.primary: subprocess.run(
+            ["git", *a], cwd=cwd, check=True, capture_output=True)
+        git("init", "-q")
+        (self.primary / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+        git("add", ".gitignore")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+        (self.primary / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        (self.primary / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        # The worktree the coordinator stands in, which lacks both files,
+        # and the new one being created.
+        self.here, self.new = base / "wt-here", base / "wt-new"
+        git("worktree", "add", "-q", "--detach", str(self.here))
+        git("worktree", "add", "-q", "--detach", str(self.new))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_primary_is_resolved_not_the_current_worktree(self):
+        self.assertEqual(epic_worktree.primary_root(self.here).resolve(),
+                         self.primary.resolve())
+
+    def test_files_reach_the_new_worktree_from_the_primary(self):
+        line = epic_worktree.copy_local_files(epic_worktree.primary_root(self.here), self.new)
+        self.assertNotIn("MISSING", line)
+        self.assertEqual((self.new / "user.mk").read_text(), "OTA_IP=10.0.0.9\n")
+        self.assertTrue((self.new / "src" / "secrets.h").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
