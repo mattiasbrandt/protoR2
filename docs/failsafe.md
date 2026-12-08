@@ -158,6 +158,10 @@ the rules that keep the dome from turning on its own:
   dome by itself. The Dome Bearing is forgotten.
 - **Sleep Mode.** The same as the estop: neutral, every queued turn thrown
   away, the Dome Bearing forgotten.
+- **Lost radio, with the SyRen.** On FireBeetle 2, with the SyRen 10 as the
+  dome on the Sabertooth's wire, lost radio contact is treated as the estop
+  (boot before the first frame too, when drive comes from a receiver), and
+  returning contact starts nothing.
 - **30 s cap on timed turns.** A timed turn from a sender (a Dome Controller
   line, a sequence step) is cut to 30 s and the cut is logged. A turn to a
   Dome Bearing is exempt: the droid plans it from its own calibration, and half

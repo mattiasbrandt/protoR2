@@ -97,6 +97,9 @@ FireBeetle 2 only: the Artoo PCB has no stop line.
 - One stop for both: with the SyRen's S2 on the line, any drive stop also stops
   the dome. That covers boot until driving is allowed, the Latching Estop, a
   lost radio, and any other drive failsafe.
+- With the SyRen as the dome on the Sabertooth's wire, a lost radio also stops
+  the dome in the droid, as the estop does, wire or no wire, and forgets which
+  way it points: turn it to front and say so again before sending it home.
 - A web drive timeout is the exception. With the SyRen chosen as the dome on
   the Sabertooth's wire, it stops the feet through their packets and leaves the
   line, and so the dome, alone: otherwise the dome could not turn once the
