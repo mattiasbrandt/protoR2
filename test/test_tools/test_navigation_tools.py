@@ -193,8 +193,8 @@ class WaitWorker(unittest.TestCase):
                         mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
                               "--since", "2026-12-07T11:00:00Z"])
                     self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
-                    self.assertIn("(gate file is not fresh for this wait: "
-                                  "does not read as a gate run)", err)
+                    self.assertIn(f"(gate file at {gate} does not read as a gate run)", err)
+                    self.assertNotIn("not fresh", err)
                     self.assertNotIn("no gate file", err)
 
     def test_failed_rows_of_a_file_that_is_not_utf8_are_empty_not_a_traceback(self):

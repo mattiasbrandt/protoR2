@@ -217,6 +217,11 @@ def _verdict_from_file(path: Path, since: datetime | None = None,
     return _gate_file_state(path, since, head)[0]
 
 
+# _gate_file_state's why_not for a file that is there but is no gate run: not
+# a freshness matter, so _gate_note reports it on its own line.
+_UNREADABLE = "does not read as a gate run"
+
+
 def _gate_file_state(path: Path, since: datetime | None,
                      head: str | None) -> tuple[str | None, str | None]:
     """(verdict, why_not): the verdict of a fresh gate file, else None and why
@@ -230,7 +235,7 @@ def _gate_file_state(path: Path, since: datetime | None,
             return None, "missing"
         # Half-written, not JSON, or no boolean "ok": a file is there, so
         # saying there is none would send the reader looking for the wrong fault.
-        return None, "does not read as a gate run"
+        return None, _UNREADABLE
     if not _modified_after(path, since):
         return None, "modified at or before --since"
     if not _gate_head_is(data, head):
@@ -340,6 +345,8 @@ def _gate_note(args, since, start_head) -> str | None:
         return None
     if why_not == "missing":
         return f"(no gate file at {args.file})"
+    if why_not == _UNREADABLE:
+        return f"(gate file at {args.file} {_UNREADABLE})"
     return f"(gate file is not fresh for this wait: {why_not})"
 
 
@@ -422,7 +429,8 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
     """On stderr, so stdout stays the one line naming the event: the worker's
     `### Blocked because` and `### For the operator` sections, and the gate
     rows that failed. gate_note, when given, is printed instead of the rows:
-    the file is absent or not fresh for this wait (_gate_note)."""
+    the file is absent, not a gate run, or not fresh for this wait
+    (_gate_note)."""
     if issue is not None and marker:
         try:
             body = _status_body(issue, marker)
