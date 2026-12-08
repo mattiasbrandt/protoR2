@@ -78,7 +78,7 @@ void driveTask(void* pvParameters) {
                 domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
             if (syrenStops) {
                 const uint32_t baud = sabertoothSyrenStopsBegin(driveSerial);
-                PA_LOG_INFO(TAG, "Foot Drive off — %s stops only on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
+                PA_LOG_INFO(TAG, "Foot Drive off \u2014 %s stops only on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
                             kSyren10DomeRotationBackend.id, (unsigned)UART_PORT_DRIVE,
                             (unsigned long)baud, PIN_DRIVE_TX);
             }
