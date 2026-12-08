@@ -321,5 +321,38 @@ class PrimaryRootFromALinkedWorktree(unittest.TestCase):
         self.assertTrue((self.new / "src" / "secrets.h").is_file())
 
 
+class NoPrimaryCheckout(unittest.TestCase):
+    """A --separate-git-dir clone: the common git dir is not a checkout's
+    `.git`, so there is no primary to copy from. That costs the copy, never
+    the worktree (#595 rework 6)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.checkout, self.new = base / "checkout", base / "wt-new"
+        git = lambda *a, cwd=base: subprocess.run(
+            ["git", *a], cwd=cwd, check=True, capture_output=True)
+        git("init", "-q", "--separate-git-dir", str(base / "store"), str(self.checkout))
+        (self.checkout / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+        (self.checkout / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        git("add", ".gitignore", cwd=self.checkout)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init",
+            cwd=self.checkout)
+        git("worktree", "add", "-q", "--detach", str(self.new), cwd=self.checkout)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_there_is_no_primary_and_that_is_not_a_failure(self):
+        self.assertIsNone(epic_worktree.primary_root(self.checkout))
+
+    def test_the_copy_says_so_and_warns_without_raising(self):
+        line = epic_worktree.copy_local_files(epic_worktree.primary_root(self.checkout), self.new)
+        self.assertIn("src/secrets.h NOT copied (no primary checkout found)", line)
+        self.assertIn("user.mk NOT copied (no primary checkout found)", line)
+        self.assertIn("WARNING: the new worktree has no src/secrets.h", line)
+        self.assertFalse((self.new / "user.mk").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,10 @@ After the reset, the script copies each from the primary checkout - found
 through the common git dir, not the worktree it runs in - when the primary has
 it, the new worktree does not, and git ignores it there. It prints one line
 saying what it did with each, plus a warning when the worktree ends up with no
-`src/secrets.h`. `--dry-run` and `--check` copy nothing.
+`src/secrets.h`. A repository with no primary checkout (a `--separate-git-dir`
+clone, a bare repository) copies nothing and says "NOT copied (no primary
+checkout found)"; the worktree, the push and `worktree ready` still happen.
+`--dry-run` and `--check` copy nothing.
 
 WHAT IT DOES NOT DO
 -------------------
@@ -243,12 +246,15 @@ def verdict(head: str, base_sha: str) -> tuple[bool, str]:
 LOCAL_ONLY_FILES = ("src/secrets.h", "user.mk")
 
 
-def copy_local_files(root: Path, wt: Path) -> str:
+def copy_local_files(root: Path | None, wt: Path) -> str:
     """Copy the primary checkout's gitignored build inputs into a new worktree.
 
     `root` is the primary checkout (primary_root()), never the worktree the
     coordinator happens to stand in: linked worktrees are exactly the ones that
-    lack these files. Returns the one line that says what happened, naming the
+    lack these files. None means there is no primary checkout to read from (a
+    --separate-git-dir clone, a bare repository): each absent file is a
+    "NOT copied" note, and nothing raises - the copy is a convenience, and the
+    worktree is already made. Returns the one line that says what happened, naming the
     checkout it read from. A file is copied only when the
     primary has it, never over one the worktree already has, and never when git
     would not ignore it at the destination (a copy that shows up in `git status`
@@ -260,9 +266,13 @@ def copy_local_files(root: Path, wt: Path) -> str:
     """
     notes: list[str] = []
     for rel in LOCAL_ONLY_FILES:
-        src, dst = root / rel, wt / rel
+        dst = wt / rel
+        src = root / rel if root is not None else None
         if dst.exists():
             notes.append(f"{rel} already present")
+            continue
+        if root is None:
+            notes.append(f"{rel} NOT copied (no primary checkout found)")
             continue
         if not src.is_file():
             notes.append(f"{rel} MISSING (the primary checkout {root} has none)")
@@ -292,18 +302,21 @@ def copy_local_files(root: Path, wt: Path) -> str:
     return line
 
 
-def primary_root(cwd: Path | None = None) -> Path:
-    """The primary checkout, from whichever worktree `cwd` is in.
+def primary_root(cwd: Path | None = None) -> Path | None:
+    """The primary checkout, from whichever worktree `cwd` is in, or None when
+    there is none to find.
 
     `--show-toplevel` names the current worktree; the common git dir is the
-    primary's `.git`, so its parent is the primary. No fallback to the current
-    worktree: that is the guess that made "the primary checkout has none" a
-    false line on #593.
+    primary's `.git`, so its parent is the primary. A common dir not named
+    `.git` (a --separate-git-dir clone, a bare repository with worktrees) has
+    no checkout beside it: None, and the copy step says so rather than the
+    whole run failing over a convenience. No fallback to the current worktree:
+    that is the guess that made "the primary checkout has none" a false line
+    on #593.
     """
     common = Path(run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd))
     if common.name != ".git":
-        raise StepFailed(f"git common dir {common} is not a checkout's .git; "
-                         f"no primary checkout to copy src/secrets.h and user.mk from")
+        return None
     return common.parent
 
 
@@ -313,8 +326,8 @@ def default_path(issue: int) -> str:
 
 def create(args: argparse.Namespace) -> int:
     root = Path(run(["git", "rev-parse", "--show-toplevel"]))
-    # Resolved before anything is created, so a repository with no primary
-    # checkout stops here rather than after the branch and worktree exist.
+    # Resolved before anything is created, from where the coordinator stands.
+    # None (no primary checkout) only costs the copy step, never the worktree.
     primary = primary_root()
     synced, sync_line = sync_base(args.base, dry_run=args.dry_run)
     print(f"[epic-worktree] {sync_line}")
