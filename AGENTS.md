@@ -508,7 +508,8 @@ names the last holder, not necessarily a live process — check with `kill -0`.
 **Exit 5 is the toolchain, not your code.** Before it takes the lock,
 `tools/pio_lock.py` reads the PlatformIO Core version and the SCons pin in the
 build's own `<core>/penv` (the core dir comes from the build's env, not your
-shell). A penv that upgraded itself past 6.1.19 breaks every build with SCons
+shell), when the command names one core: an exported `PLATFORMIO_CORE_DIR`, or
+`-e` envs on one chip. Otherwise it prints `penv not checked` and goes on. A penv that upgraded itself past 6.1.19 breaks every build with SCons
 errors, so the lock refuses it with exit 5 and prints the one fix line:
 `<core>/penv/bin/uv pip install --python <core>/penv/bin/python --reinstall-package pioarduino pioarduino==6.1.19`
 (the penv is a `uv venv` with no pip, and the platform reads the `pioarduino`
