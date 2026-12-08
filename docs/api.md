@@ -513,6 +513,9 @@ nothing.
 - Success: `200` `{"ok":true}`
 - Errors, each with its one clause in `error`:
 - `409` `Estop latched. Clear it first.`
+- `409` `Radio contact lost. Wait for it to come back.` - on FireBeetle 2 with
+  the SyRen 10 bound, while lost radio contact holds the dome as the estop
+  does (#602, #603)
 - `423` `The droid is asleep. Wake it first.`, `"hint":"POST /api/wake"`
 - `409` `Dome ESC is switched off in Configuration.`
 - `409` `Time the dome's full turn first.` - the full-turn time, its speed or
