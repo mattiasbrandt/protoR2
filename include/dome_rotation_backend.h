@@ -115,7 +115,7 @@ static_assert(componentPartExists(kSyren10RegistryId),
 //   - Start-up rule: the one-shot wake request for the 0xAA autobaud byte,
 //     which DriveTask sends once, no earlier than 2 s after boot (#562). The
 //     backend holds nothing itself, so startupNeutralMs is 0: the 2 s is
-//     DriveTask's, and every dome packet waits for the byte.
+//     DriveTask's, and only dome stops go before the byte (#598).
 //   - Stop: power 0 in the dome packet.
 //   - No pulse: the Dome Bearing is fed the signed share alone.
 //   - Starved, it holds its last command: its manuals document commands 0-3
