@@ -2194,6 +2194,105 @@ class HttpStepsAgainstAStub(unittest.TestCase):
             console_client.run_scripted(_NoTransport(), directives, 1.0, None)
 
 
+class _ResettingServer:
+    """Accepts a connection and resets it (RST, as the droid's accept limiter
+    does) for the first `resets` connections, then answers 200. Records the
+    monotonic time each connection was accepted."""
+
+    def __init__(self, resets: int):
+        self.resets = resets
+        self.accepted: list[float] = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.2)
+        self._stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+
+    def _serve(self):
+        import struct
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.accepted.append(time.monotonic())
+            if len(self.accepted) <= self.resets:
+                # SO_LINGER 0 makes close() send RST instead of FIN.
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                conn.close()
+                continue
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            conn.close()
+
+    def close(self):
+        self._stop.set()
+        self.thread.join(timeout=2)
+        self.sock.close()
+
+
+class HttpStepPacing(unittest.TestCase):
+    """The droid's accept limiter (PA_ACCEPT_BURST 6, PA_ACCEPT_PER_SECOND 8)
+    resets connections that arrive faster than 8/s, so the client paces its own
+    steps and retries one reset once."""
+
+    def side(self, server, **kw):
+        self.addCleanup(server.close)
+        return console_client.HttpSideChannel(server.base_url, None, **kw)
+
+    def request(self, side, path="/api/status"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(f"GET {path}", "t"), 2.0)
+        return ok, out.getvalue()
+
+    def test_the_default_gap_is_at_or_above_the_limiters_refill_interval(self):
+        self.assertGreaterEqual(console_client.HTTP_MIN_GAP_SECONDS, 1 / 8)
+
+    def test_back_to_back_steps_are_spaced_by_the_gap(self):
+        server = _ResettingServer(resets=0)
+        side = self.side(server, min_gap=0.2)
+        for _ in range(3):
+            self.assertTrue(self.request(side)[0])
+        gaps = [b - a for a, b in zip(server.accepted, server.accepted[1:])]
+        self.assertEqual(len(gaps), 2)
+        for gap in gaps:
+            self.assertGreaterEqual(gap, 0.18)
+
+    def test_one_reset_is_retried_after_the_backoff(self):
+        server = _ResettingServer(resets=1)
+        side = self.side(server, min_gap=0.0, reset_backoff=0.2)
+        ok, out = self.request(side)
+        self.assertTrue(ok)
+        self.assertIn("[HTTP-RETRY]", out)
+        self.assertNotIn("[HTTP-FAILED]", out)
+        self.assertIn("HTTP 200 OK", out)
+        self.assertEqual(len(server.accepted), 2)
+        self.assertGreaterEqual(server.accepted[1] - server.accepted[0], 0.18)
+
+    def test_a_second_reset_fails_the_step_rather_than_looping(self):
+        server = _ResettingServer(resets=5)
+        side = self.side(server, min_gap=0.0, reset_backoff=0.0)
+        ok, out = self.request(side)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertEqual(len(server.accepted), 2, "one retry, no more")
+
+    def test_a_refused_connection_is_not_retried(self):
+        side = console_client.HttpSideChannel(_closed_port_url(), None, min_gap=0.0)
+        ok, out = self.request(side)
+        self.assertFalse(ok)
+        self.assertNotIn("[HTTP-RETRY]", out)
+
+
 class HttpStepsEndToEnd(unittest.TestCase):
     """main(): the base and run-directory refusals, decided on the rows
     actually selected and before any port is opened, and a whole run that

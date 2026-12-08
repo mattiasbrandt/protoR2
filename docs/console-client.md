@@ -242,6 +242,12 @@ it is missing. A file that is already there is **never overwritten**: a replayed
 row cannot quietly replace a before-the-flash copy with an after one, so give
 each run its own directory. `tasks/` is gitignored and a natural home for one.
 
+**Pacing.** The droid resets connections that arrive faster than about 8 a
+second, so the client leaves at least 0.15 s between one `http` step's
+connection and the next, and retries a reset once after 0.5 s (printed as
+`[HTTP-RETRY]`). A sheet needs no `listen` lines to space its `http` steps; a
+second reset is a failed step.
+
 **What it prints.** The step's marker, the answer's status line, then the body
 as the droid sent it:
 

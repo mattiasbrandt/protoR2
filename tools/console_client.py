@@ -1370,6 +1370,16 @@ _HTTP_SAVE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # /api/config answer (up to 6,144 B, #371) to two reads.
 _HTTP_READ_CHUNK = 4096
 
+# The droid admits new connections through a token bucket (PA_ACCEPT_BURST 6,
+# PA_ACCEPT_PER_SECOND 8 in src/web/web_admission_psychic.cpp) and resets the
+# ones it will not take. Back-to-back steps drained it: ten resets in a row on
+# a real bench run. The client therefore leaves at least the refill interval
+# (1/8 s, plus margin) between the start of one connection and the next, and
+# retries a reset once after a backoff. Pacing is the client's job, so a sheet
+# carries no `listen` lines for it and --check-sheet says nothing about it.
+HTTP_MIN_GAP_SECONDS = 0.15
+HTTP_RESET_BACKOFF_SECONDS = 0.5
+
 
 class HttpStep:
     """One parsed `http` directive. `form` keeps the pairs in written order
@@ -1468,10 +1478,56 @@ class HttpSideChannel:
     never silent, and never a verdict either way.
     """
 
-    def __init__(self, base_url: str | None, run_dir: str | None, skip: bool = False):
+    def __init__(self, base_url: str | None, run_dir: str | None, skip: bool = False,
+                 min_gap: float = HTTP_MIN_GAP_SECONDS,
+                 reset_backoff: float = HTTP_RESET_BACKOFF_SECONDS):
         self.base_url = base_url.rstrip("/") if base_url else None
         self.run_dir = run_dir
         self.skip = skip
+        self.min_gap = min_gap
+        self.reset_backoff = reset_backoff
+        self._last_connect: float | None = None
+
+    def _pace(self) -> None:
+        """Wait until min_gap has passed since the last connection was opened."""
+        if self._last_connect is not None:
+            wait = self._last_connect + self.min_gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        self._last_connect = time.monotonic()
+
+    @staticmethod
+    def _is_reset(e: BaseException) -> bool:
+        """ECONNRESET, bare or wrapped by urllib in a URLError. RemoteDisconnected
+        is a ConnectionResetError too: the droid closing a connection it would
+        not take looks like either."""
+        if isinstance(e, urllib.error.URLError) and isinstance(e.reason, BaseException):
+            e = e.reason
+        return isinstance(e, ConnectionResetError)
+
+    def _fetch(self, request: urllib.request.Request, timeout: float):
+        """One connection: (status, reason, content type, body), or None when
+        the answer did not finish within timeout."""
+        deadline = time.monotonic() + timeout
+        try:
+            resp = urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            # A 4xx/5xx is the droid answering, not a failure: read it
+            # like any other answer.
+            resp = e
+        with resp:
+            status_code = resp.getcode()
+            reason = getattr(resp, "reason", "") or ""
+            content_type = resp.headers.get("Content-Type", "") if resp.headers else ""
+            chunks = []
+            while True:
+                if time.monotonic() > deadline:
+                    return None
+                chunk = resp.read(_HTTP_READ_CHUNK)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        return status_code, reason, content_type, b"".join(chunks)
 
     def request(self, step: HttpStep, timeout: float) -> bool:
         """Run one step and print it into the transcript. True when an answer
@@ -1500,36 +1556,29 @@ class HttpSideChannel:
             request.add_header("Content-Type",
                                "application/x-www-form-urlencoded;charset=UTF-8")
 
-        deadline = time.monotonic() + timeout
-        try:
+        answer = None
+        for attempt in (1, 2):
+            self._pace()
             try:
-                resp = urllib.request.urlopen(request, timeout=timeout)
-            except urllib.error.HTTPError as e:
-                # A 4xx/5xx is the droid answering, not a failure: read it
-                # like any other answer.
-                resp = e
-            with resp:
-                status_code = resp.getcode()
-                reason = getattr(resp, "reason", "") or ""
-                content_type = resp.headers.get("Content-Type", "") if resp.headers else ""
-                chunks = []
-                while True:
-                    if time.monotonic() > deadline:
-                        print(f"[HTTP-FAILED] {what}: the answer did not finish within "
-                              f"{timeout}s", flush=True)
-                        return False
-                    chunk = resp.read(_HTTP_READ_CHUNK)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-            # URLError: refused, DNS, unreachable. HTTPException: a malformed
-            # or truncated answer (IncompleteRead, RemoteDisconnected).
-            # OSError: a reset or a socket timeout (TimeoutError is one).
-            print(f"[HTTP-FAILED] {what}: {e}", flush=True)
+                answer = self._fetch(request, timeout)
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                # URLError: refused, DNS, unreachable. HTTPException: a malformed
+                # or truncated answer (IncompleteRead, RemoteDisconnected).
+                # OSError: a reset or a socket timeout (TimeoutError is one).
+                if attempt == 1 and self._is_reset(e):
+                    print(f"[HTTP-RETRY] {what}: {e}; trying once more in "
+                          f"{self.reset_backoff}s (the droid's accept limiter)", flush=True)
+                    time.sleep(self.reset_backoff)
+                    continue
+                print(f"[HTTP-FAILED] {what}: {e}", flush=True)
+                return False
+            break
+        if answer is None:
+            print(f"[HTTP-FAILED] {what}: the answer did not finish within "
+                  f"{timeout}s", flush=True)
             return False
+        status_code, reason, content_type, data = answer
 
-        data = b"".join(chunks)
         head = f"HTTP {status_code}"
         if reason:
             head += f" {reason}"
