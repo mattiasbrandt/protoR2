@@ -374,8 +374,8 @@
   //   valueOnly - worded only when its value is refused; any other refusal
   //            naming it keeps the droid's own sentence
   //   ownClash - a conflict naming it keeps the droid's own sentence: the
-  //            droid has more than one reason to refuse it and words each for
-  //            the half the request moved, so one clash here would be wrong
+  //            droid words its conflict for the half the request moved, so
+  //            one clash here would be wrong
   //   refused - what a refusal with nothing to accept says, where "was not
   //            saved" says too little: a part the droid does not list, an
   //            address that is not one
