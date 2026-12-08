@@ -108,11 +108,11 @@ class BuildLockBehavior(unittest.TestCase):
 
     def test_plain_run_takes_the_lock_and_records_the_holder(self):
         pio = pio_stub(self.tmp)
-        proc = self.run_locked([pio, "-e", "protoR2"])
+        proc = self.run_locked([pio, "run", "-e", "protoR2"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         record = self.lock.read_text()
         self.assertIn("target: protoR2", record)
-        self.assertIn(f"command: {pio} -e protoR2", record)
+        self.assertIn(f"command: {pio} run -e protoR2", record)
         self.assertRegex(record, r"pid: \d+")
         self.assertRegex(record, r"worktree: /\S")
         self.assertRegex(record, r"branch: \S")
@@ -146,7 +146,7 @@ class BuildLockBehavior(unittest.TestCase):
     def test_the_escape_hatch_suppresses_the_inner_lock(self):
         proc = subprocess.run(
             ["flock", str(self.lock), sys.executable, PIO_LOCK, pio_stub(self.tmp),
-             "-e", "native"],
+             "run", "-e", "native"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -280,7 +280,7 @@ class CliCoreDir(unittest.TestCase):
         env.update(overrides)
         if command is None:
             probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
-            command = [pio_stub(self.tmp, probe)]
+            command = [pio_stub(self.tmp, probe), "run"]
             for env_name in ([target] if isinstance(target, str) else target or []):
                 command += [f"-e{env_name}"] if attached else ["-e", env_name]
         proc = subprocess.run(
@@ -423,6 +423,30 @@ class AmbiguousEnvSpelling(unittest.TestCase):
                 )
                 self.assertFalse(self.ran.exists(), "the refused command ran")
                 self.assertFalse(self.lock.exists(), "the lock was taken")
+
+    def test_another_subcommand_with_an_e_looking_token_is_refused(self):
+        # The option table is run/test/check's: `pkg install -fe` is --force
+        # then -e to click, and the table would read -f's value (r592e F2).
+        for args, token in (
+            (["pkg", "install", "-fe", "firebeetle2"], "-fe"),
+            (["pkg", "install", "-e", "firebeetle2"], "-e"),
+        ):
+            with self.subTest(args=args):
+                proc = self.run_cli(args)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertEqual(
+                    proc.stderr.strip(),
+                    "pio_lock: reads -e only for pio run/test/check; run 'pio pkg'"
+                    f" through make or without pio_lock ('{token}')",
+                )
+                self.assertFalse(self.ran.exists(), "the refused command ran")
+                self.assertFalse(self.lock.exists(), "the lock was taken")
+
+    def test_another_subcommand_without_e_runs_with_no_core(self):
+        proc = self.run_cli(["pkg", "list"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "unset")
+        self.assertTrue(self.ran.exists(), "pkg list did not run")
 
     def test_the_accepted_spellings_pick_their_core(self):
         for args, core in self.ACCEPTED:

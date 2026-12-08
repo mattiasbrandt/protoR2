@@ -18,9 +18,11 @@ Two entry points, one mechanism:
            the caller left it unset and every -e env builds in one core. That
            core dir is the build_budgets.json registry's: unlike `make build`,
            this form does not read a user.mk override of PIO_CORE_DIR_ARTOO
-           or PIO_CORE_DIR_P4. A pio command whose -e it cannot read the way
-           pio's parser does (`-se`, `-vefoo`, `-a -efoo`) is refused with
-           exit 2 before the lock (ambiguous_env_token).
+           or PIO_CORE_DIR_P4. It reads -e for `pio run|test|check` only. One
+           of those whose -e it cannot read the way pio's parser does (`-se`,
+           `-vefoo`, `-a -efoo`) is refused with exit 2 before the lock
+           (ambiguous_env_token), and so is any other pio subcommand with an
+           -e-looking token (unread_env_token).
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -82,11 +84,12 @@ to say so. The record now names the pool and its sdkconfig's mtime, says when
 this build is expected to rebuild it, and the next holder reports when the
 pool changed since the previous record was written.
 
-Exit codes for the CLI form: the command's own, or 2 for a pio command whose
--e spelling is ambiguous (ambiguous_env_token: `-se`, `-vefoo`, an -e right
-after a value-taking option), refused before the lock with nothing run, 3 for
-a refused nest, 4 for a lock-wait timeout, 5 for a penv on the wrong
-PlatformIO Core, 127 when the command cannot be executed.
+Exit codes for the CLI form: the command's own, or 2 for a `pio run|test|check`
+whose -e spelling is ambiguous (ambiguous_env_token: `-se`, `-vefoo`, an -e
+right after a value-taking option) or another pio subcommand with an
+-e-looking token (unread_env_token), refused before the lock with nothing
+run, 3 for a refused nest, 4 for a lock-wait timeout, 5 for a penv on the
+wrong PlatformIO Core, 127 when the command cannot be executed.
 
 Environment:
   PROTOR2_PIO_LOCK       lock file path (default /tmp/protor2-pio.lock)
@@ -198,16 +201,53 @@ def is_pio_command(command: list[str] | None) -> bool:
     return bool(command) and Path(command[0]).name in ("pio", "platformio")
 
 
-# The options of `pio run`, `pio test` and `pio check` that take a value, as
-# click declares them in PlatformIO Core 6.1.19: platformio/run/cli.py (-e, -t,
-# --upload-port, --monitor-port, -d, -c, -j, -a), platformio/test/cli.py (-e,
-# -f, -i, --upload-port, --test-port, -d, -c, --monitor-rts, --monitor-dtr, -a,
-# --json-output-path, --junit-output-path) and platformio/check/cli.py (-e, -d,
-# -c, --pattern, -f/--src-filters, --flags, --severity, --fail-on-defect;
-# `make check` sends `pio check` through this CLI). Every other option of each
-# is a flag (-s, -v, --disable-auto-clean, ...). One table for all three: a
-# letter only one of them knows makes the others fail in their own parsers
-# anyway.
+# The pio subcommands whose options PIO_VALUE_*_OPTIONS below declare, and so
+# the only ones whose -e this module reads. Another subcommand has its own
+# options: `pio pkg install -fe firebeetle2` is --force then -e to click, while
+# the table reads -f as taking `e` as its value (#592, fail closed).
+PIO_ENV_SUBCOMMANDS = ("run", "test", "check")
+
+
+def reads_env_options(command: list[str] | None) -> bool:
+    """Whether the command is `pio run|test|check`, whose -e this module reads.
+
+    The subcommand is the word right after pio. A root option before it (`pio
+    --no-ansi run`) makes the command another subcommand to this module, which
+    fails closed (unread_env_token) rather than parse pio's root options.
+    """
+    return is_pio_command(command) and len(command) > 1 and command[1] in PIO_ENV_SUBCOMMANDS
+
+
+def unread_env_token(command: list[str] | None) -> str | None:
+    """The first -e-looking token of a pio command outside run/test/check, or None.
+
+    -e, any --environment... token, and any single-dash cluster with an `e` in
+    it count: this module does not know that subcommand's options, so it cannot
+    tell `-fe` (a flag, then -e) from `-f e` (an option and its value). main()
+    refuses such a command rather than guess which core its env builds in. A
+    command with no such token names no env here, so it runs with no core set.
+    """
+    if not is_pio_command(command) or reads_env_options(command):
+        return None
+    for token in (command or [])[1:]:
+        if token.startswith("--environment"):
+            return token
+        if token.startswith("-") and not token.startswith("--") and "e" in token[1:]:
+            return token
+    return None
+
+
+# The options of `pio run`, `pio test` and `pio check` (PIO_ENV_SUBCOMMANDS)
+# that take a value, as click declares them in PlatformIO Core 6.1.19:
+# platformio/run/cli.py (-e, -t, --upload-port, --monitor-port, -d, -c, -j,
+# -a), platformio/test/cli.py (-e, -f, -i, --upload-port, --test-port, -d, -c,
+# --monitor-rts, --monitor-dtr, -a, --json-output-path, --junit-output-path)
+# and platformio/check/cli.py (-e, -d, -c, --pattern, -f/--src-filters,
+# --flags, --severity, --fail-on-defect; `make check` sends `pio check` through
+# this CLI). Every other option of each is a flag (-s, -v, --disable-auto-clean,
+# ...). One table for all three: a letter only one of them knows makes the
+# others fail in their own parsers anyway. It holds for these three only, so
+# nothing reads it for another subcommand.
 PIO_VALUE_SHORT_OPTIONS = frozenset("etdcjafi")
 PIO_VALUE_LONG_OPTIONS = frozenset((
     "--environment", "--target", "--upload-port", "--monitor-port",
@@ -242,8 +282,9 @@ def _wants_next_token(token: str) -> bool:
 
 
 def ambiguous_env_token(command: list[str] | None) -> str | None:
-    """The first token of a pio command whose env this module cannot read the
-    way pio does, or None.
+    """The first token of a `pio run|test|check` command whose env this module
+    cannot read the way pio does, or None. Another pio subcommand is
+    unread_env_token()'s.
 
     explicit_envs() reads -e only in the forms `-e <env>`, `-e<env>`,
     `--environment <env>` and `--environment=<env>`. click reads more: `-se
@@ -258,7 +299,7 @@ def ambiguous_env_token(command: list[str] | None) -> str | None:
       * an -e or --environment token right after an option that takes its
         value from the next token, which click hands that option.
     """
-    if not is_pio_command(command):
+    if not reads_env_options(command):
         return None
     previous = ""
     for token in (command or [])[1:]:
@@ -285,7 +326,10 @@ def explicit_envs(command: list[str] | None) -> list[str]:
     core" in this module starts here, so none of them can name a core the
     build is not using (#592).
 
-    A command that is not pio names no env, whatever its arguments: `-e` is
+    Only `pio run|test|check` (PIO_ENV_SUBCOMMANDS) names an env here: another
+    pio subcommand's options are not in the table its readers rely on, and
+    main() refuses one with an -e-looking token (unread_env_token). A command
+    that is not pio names no env, whatever its arguments: `-e` is
     another program's flag there, and `sh -ec '...'` would otherwise read env
     `c`. A wrapped tool that builds (`tools/check_build_budgets.py`) runs each
     of its pio calls through build_lock, which reads that call's own -e.
@@ -294,7 +338,7 @@ def explicit_envs(command: list[str] | None) -> list[str]:
     <env>`, `--environment=<env>`. main() refuses a pio command that spells it
     any other way (ambiguous_env_token) before anything here is read.
     """
-    if not is_pio_command(command):
+    if not reads_env_options(command):
         return []
     envs = []
     for index, arg in enumerate(command or []):
@@ -817,6 +861,16 @@ def main(argv: list[str]) -> int:
     if not argv:
         note("usage: pio_lock.py <command> [args...]")
         return 2
+    unread = unread_env_token(argv)
+    if unread is not None:
+        # The same fail-closed refusal for a subcommand whose options this
+        # module does not know: its -e could be any env, or none.
+        # A root option in front (`pio -c x pkg ...`) leaves no word to name.
+        shown = f"'pio {argv[1]}'" if not argv[1].startswith("-") else "it"
+        print(f"pio_lock: reads -e only for pio run/test/check; run {shown}"
+              f" through make or without pio_lock ('{unread}')",
+              file=sys.stderr, flush=True)
+        return EXIT_AMBIGUOUS_ENV
     ambiguous = ambiguous_env_token(argv)
     if ambiguous is not None:
         # Before the lock and before any core is chosen: a guessed pool is the
