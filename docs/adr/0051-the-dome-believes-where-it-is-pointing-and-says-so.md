@@ -56,7 +56,7 @@ it is an angle **from the droid's own front** — never a heading in the room.
 
 **The belief decays honestly.** Any manual turn, any coast, any estop or **Sleep
 Mode** leaves the bearing **unknown**. *(Narrowed 2026-09-30, below: only estop,
-Sleep Mode and a boot.)* It is restored the way this project restores
+Sleep Mode and a boot; widened 2026-12-08, below.)* It is restored the way this project restores
 every other unmeasured fact: the builder turns the dome to front and **says so**.
 A separate go-home command drives to the believed front, and is the end-of-show
 act rather than the recovery one.
