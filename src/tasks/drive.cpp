@@ -61,8 +61,8 @@ void driveTask(void* pvParameters) {
     // One exception, the SyRen 10 bound as Dome Rotation (#586): it has no
     // serial timeout and holds its last command until it hears another, so a
     // reboot mid-turn would leave the dome turning. The lane is opened TX only
-    // and carries the SyRen's wake byte, then a dome stop every tick, and
-    // nothing else: no foot packet, no command 14, and nothing from the dome
+    // and carries dome stops, the SyRen's wake byte alone on its tick, then a
+    // dome stop every tick, and nothing else: no foot packet, no command 14, and nothing from the dome
     // packet mailbox, since with the Foot Drive off the dome never turns
     // (#584). The lane is free for it: the SyRen binds only beside the
     // Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
