@@ -46,6 +46,17 @@ origin. When origin has no `<base>`, the script stops before creating anything
 and exits 2, with one line saying to push `<base>` first. `--dry-run` reports
 the same refusal.
 
+GITIGNORED BUILD INPUTS
+-----------------------
+`src/secrets.h` and `user.mk` are gitignored, so `git worktree add` leaves them
+behind, and a build without `src/secrets.h` falls back to placeholder Wi-Fi
+credentials with no error (the #558 bench image booted with no home Wi-Fi).
+After the reset, the script copies each from the primary checkout - found
+through the common git dir, not the worktree it runs in - when the primary has
+it, the new worktree does not, and git ignores it there. It prints one line
+saying what it did with each, plus a warning when the worktree ends up with no
+`src/secrets.h`. `--dry-run` and `--check` copy nothing.
+
 WHAT IT DOES NOT DO
 -------------------
 It does not push `<base>` itself. The first push of a new integration branch
