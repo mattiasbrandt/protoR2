@@ -18,7 +18,9 @@ count, so a re-review written to the same path as the last one is waited for.
 
 Exit 0 when what fired says ok (a review that ended counts as ok, whatever its
 verdict: read the file), 1 when it says blocked (a worker's blocked, a gate's
-"ok": false), 2 when --clear-done could not edit the comment, 3 when
+"ok": false), 2 when --clear-done could not edit the comment or the arguments
+were refused (argparse's usage-error code; a failed edit prints a line starting
+"wait_worker: --clear-done failed", a refusal a "usage:" line), 3 when
 --timeout passed with nothing fired (stdout: "TIMEOUT: ...").
 
     python3 tools/wait_worker.py --gate ../wt-544=/tmp/slice-544uart.json --timeout 3600
@@ -62,7 +64,8 @@ make each signal fresh, and combine with the rule above:
                          it), so the comment's next token is the worker's new
                          one, given with or without a commit
     --no-wait            with --clear-done: clear and exit 0 (or 2 when the
-                         edit failed), waiting for nothing
+                         edit failed or the arguments were refused), waiting
+                         for nothing
     --since <ISO-8601>   the comment counts only if GitHub's updated_at for it
                          is after that instant, and the file only if it was
                          modified after it
@@ -469,7 +472,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="at start, drop the status comment's trailing WORKER_DONE line")
     p.add_argument("--no-wait", action="store_true",
                    help="with --clear-done: clear the token and exit, waiting for nothing "
-                        "(0 cleared or nothing to clear, 2 the edit failed)")
+                        "(0 cleared or nothing to clear, 2 the edit failed or the arguments "
+                        "were refused)")
     p.add_argument("--since", metavar="ISO-8601",
                    help="the comment and every file count only if updated after this instant; "
                         "needs an offset, e.g. $(date -u +%%FT%%TZ)")

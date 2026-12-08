@@ -279,6 +279,23 @@ class WaitWorker(unittest.TestCase):
             mod.main(["--issue", "1", "--marker", "<!-- m -->", "--no-wait"])
         self.assertEqual(raised.exception.code, 2)
 
+    def test_exit_2_is_a_failed_clear_or_a_refusal_told_apart_by_stderr(self):
+        # Both exit 2, as the docstring says; the first stderr line tells
+        # which. Run as a process, as a coordinator's shell sees it.
+        refused = _run([str(WAIT), "--issue", "1", "--marker", "<!-- m -->", "--no-wait"])
+        self.assertEqual(refused.returncode, 2)
+        self.assertTrue(refused.stderr.startswith("usage:"), refused.stderr)
+        mod = self._mod()
+        mod._comment_bodies = lambda issue: [("<!-- m -->\nWORKER_DONE: ok\n", "2026-12-07T12:00:00Z", 1)]
+
+        def denied(comment_id, body):
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
+        mod._patch_comment = denied
+        code, _out, err = self._wait_with_stderr(
+            mod, ["--issue", "1", "--marker", "<!-- m -->", "--clear-done", "--no-wait"])
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("wait_worker: --clear-done failed"), err)
+
     def test_token_is_the_last_line_and_a_signature_does_not_count(self):
         self.assertEqual(self.verdict("WORKER_DONE: ok\n//Grok Build Grok 4.7\n"), "ok")
         self.assertEqual(self.verdict("WORKER_DONE: blocked\n"), "blocked")
