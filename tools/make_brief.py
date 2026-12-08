@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fnmatch
 import json
 import re
 import shlex
@@ -170,9 +171,18 @@ def _issue_body(issue: int) -> str:
 
 
 def fences_cover(fences: list[str], path: str) -> bool:
-    """True when one of the pathspecs is `path` or a directory above it."""
-    return any(path == spec.rstrip("/") or path.startswith(spec.rstrip("/") + "/")
-               for spec in fences if spec.strip("/"))
+    """True when one of the pathspecs covers `path`, read the way the gate's
+    `git diff -- <fences>` reads them: the path itself, a directory above it,
+    or a glob (`data/*.js`; git's `*` crosses `/`, and so does fnmatch's).
+    A leading `./` names the same path."""
+    for raw in fences:
+        spec = raw[2:] if raw.startswith("./") else raw
+        spec = spec.rstrip("/")
+        if not spec.strip("/"):
+            continue
+        if path == spec or path.startswith(spec + "/") or fnmatch.fnmatchcase(path, spec):
+            return True
+    return False
 
 
 def declares_setting(body: str) -> bool:
@@ -303,13 +313,16 @@ def main(argv: list[str] | None = None) -> int:
         except PinError as err:
             print(f"make_brief: refusing to write; {err}", file=sys.stderr)
             return 1
-        # A warning, not a refusal: the coordinator may mean the fence.
-        try:
-            warning = setting_words_warning(args.issue, _issue_body(args.issue), fences)
-        except (PinError, OSError) as err:
-            warning = f"could not check the ticket for a new Setting; {err}"
-        if warning:
-            print(f"make_brief: warning: {warning}", file=sys.stderr)
+        # A warning, not a refusal: the coordinator may mean the fence. The body
+        # is read only when the fence covers the file, so a gh failure never
+        # reports "could not check" for a check that could not apply.
+        if fences_cover(fences, SETTING_WORDS_FILE):
+            try:
+                warning = setting_words_warning(args.issue, _issue_body(args.issue), fences)
+            except (PinError, OSError) as err:
+                warning = f"could not check the ticket for a new Setting; {err}"
+            if warning:
+                print(f"make_brief: warning: {warning}", file=sys.stderr)
 
     template = args.template or (REVIEW_TEMPLATE if args.review else TEMPLATE)
     brief = render(template.read_text(encoding="utf-8"), issue=args.issue,
