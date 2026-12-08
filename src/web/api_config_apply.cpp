@@ -957,6 +957,10 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     const bool baudSent = configParamHas(params, "footDriveBaud");
     if (domeMemberSent || baudSent) {
         static constexpr uint32_t kSyren10FastestBaud = 38400;
+        // The two refusal sentences below spell this rate out as a literal,
+        // so it cannot move without them (#598).
+        static_assert(kSyren10FastestBaud == 38400,
+                      "the SyRen 10 refusal sentences below say 38400: change them with the rate");
         const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
         const SystemConfig& system = working->system;
         if (syren != nullptr && system.dome_rotation_member == syren->value &&
@@ -966,13 +970,13 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
             // another dome product.
             if (domeMemberSent) {
                 setError(result,
-                         "A SyRen 10 cannot hear 115200 baud. Set the Sabertooth's baud to 38400 "
-                         "or slower first.",
+                         "A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's "
+                         "baud to 38400 or slower first.",
                          ApplyRefusalReason::Conflict, "domeRotationMember");
             } else {
                 setError(result,
-                         "A SyRen 10 on the dome cannot hear 115200 baud. Pick 38400 or slower, "
-                         "or another dome product first.",
+                         "A SyRen 10 on the dome cannot hear faster than 38400 baud. Pick 38400 "
+                         "or slower, or another dome product first.",
                          ApplyRefusalReason::Conflict, "footDriveBaud");
             }
             return;

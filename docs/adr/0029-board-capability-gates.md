@@ -185,7 +185,9 @@ Recorded from the operator's decision on #567 (map #558, epic
   wire, a frozen DriveTask leaves the dome at its last command until the
   watchdog restarts the controller: there is no stop line (#567), and the SyRen
   arms no timeout. The feet stop on the Sabertooth's armed timeout. A hard dome
-  stop is the SyRen in R/C mode on the DOME pin.
+  stop is the SyRen in R/C mode on the DOME pin. 2026-12-08 (#598): a restart
+  now sends the dome stops from DriveTask's first tick, so the hold ends at boot;
+  the frozen-DriveTask hold itself is unchanged.
 - **Flash is the open risk.** If the measured artoo-esp32 image with the
   Sabertooth driver does not fit its flash budget, the build stops and returns to
   the operator; the budget is not raised to make room.

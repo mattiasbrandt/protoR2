@@ -37,17 +37,27 @@
 // alias back.
 //
 // NOTHING PUBLISHED, NO DOME PACKET. The slot starts empty, a sentinel no put
-// can produce, and while it is empty DriveTask sends the feet only. That is
-// the droid with no SyRen bound.
+// can produce, and while it is empty and no wake is pending DriveTask sends
+// the feet only. That is the droid with no SyRen bound. A pending wake sends
+// stops even from an empty slot (THE WAKE BYTE, below).
 //
-// THE WAKE BYTE (#562). A SyRen 10 is a V1 driver: it autobauds on a lone 0xAA
-// and accepts no command before it (spec sheet 6.4). The SyRen backend raises
-// a one-shot request; DriveTask sends the byte once, no earlier than
-// kDomeWakeEarliestMs after boot, and holds every dome packet until it has gone.
-// The foot packets are never held. A request after the byte has gone is
-// ignored: the byte is never repeated, because a V1 that has bauded cannot be
-// re-bauded (spec sheet 6.4). Raise the request before the first put, or the
-// puts before it reach a SyRen that is not yet listening.
+// THE WAKE BYTE (#562, amended #598). A SyRen 10 is a V1 driver: it autobauds
+// on a lone 0xAA (spec sheet 6.4). The SyRen backend raises a one-shot
+// request; DriveTask sends the byte once, no earlier than kDomeWakeEarliestMs
+// after boot, alone on its tick. Nothing but stops goes before it: from
+// DriveTask's first tick until the byte, every tick carries a dome packet at
+// power 0, whatever the slot holds, so a Body Controller that restarts while
+// the dome turns stops it at once rather than 2 s later (operator, 2026-12-08:
+// "Stop it from boot"). A SyRen that has bauded already hears those stops; one
+// still waiting for its 0xAA after a cold power-up is expected to ignore them,
+// as it ignores the foot packets that go from the same first tick
+// (unverified). The foot packets are never held. A request after the byte has
+// gone is ignored: the byte is never repeated, because a V1 that has bauded
+// cannot be re-bauded (spec sheet 6.4). Raise the request before the first
+// put, or a put before it reaches the wire before the byte: a non-zero power
+// to a SyRen whose byte is still pending. domeWakeStep() below is the one rule
+// for this order; the Foot-Drive-off path (sabertoothSyrenStopsSend()) follows
+// it too.
 //
 // Pure logic, header-only: no Arduino, no FreeRTOS, no heap, so the native
 // build proves it and both tasks call it on their Core 1 real-time paths.
@@ -101,8 +111,34 @@ struct DomePacketReader {
 struct DomePacketTick {
     bool sendWake;   // send the lone 0xAA this tick
     bool sendDome;   // send a dome packet this tick, carrying power
-    int16_t power;   // -127..127; 0 when the slot is stale
+    int16_t power;   // -127..127; 0 when the slot is stale or the wake is pending
 };
+
+// Where a pending wake byte stands this tick (domeWakeStep()).
+enum class DomeWakeStep : uint8_t {
+    Stop,  // before kDomeWakeEarliestMs: a dome packet at power 0, nothing else
+    Wake,  // the 0xAA goes this tick, alone
+    Sent,  // the byte has gone: the dome is carried as usual
+};
+
+// -----------------------------------------------------------------------------
+// domeWakeStep()
+// The one order every path to the SyRen follows (#562, #598): dome stops until
+// kDomeWakeEarliestMs, then the wake byte alone on one tick, then the dome.
+// wakeSent is the caller's own memory of the byte; this sets it on the Wake
+// tick, and from then on every call returns Sent.
+// thread-safe: the caller's own state only; DriveTask calls it.
+// -----------------------------------------------------------------------------
+inline DomeWakeStep domeWakeStep(bool& wakeSent, uint32_t nowMs) {
+    if (wakeSent) {
+        return DomeWakeStep::Sent;
+    }
+    if (nowMs < kDomeWakeEarliestMs) {
+        return DomeWakeStep::Stop;
+    }
+    wakeSent = true;
+    return DomeWakeStep::Wake;
+}
 
 // -----------------------------------------------------------------------------
 // domePacketMailboxPut()
@@ -145,9 +181,11 @@ inline uint32_t domePacketMailboxLoad(const DomePacketMailbox& mailbox) {
 // domePacketMailboxTake()
 // This tick's dome decision from a word loaded by domePacketMailboxLoad(), the
 // reader's own state, and nowMs read AFTER that load:
+//   - wake requested, not yet sent:  before kDomeWakeEarliestMs a dome stop
+//                                    (power 0), whatever the slot holds, and
+//                                    the slot and stale latch untouched; at
+//                                    or after it the wake byte alone
 //   - empty slot:                    no dome packet (feet only)
-//   - wake requested, not yet sent:  no dome packet; the wake byte once
-//                                    nowMs >= kDomeWakeEarliestMs
 //   - age > kDomePacketStaleMs:      a dome stop (power 0)
 //   - otherwise:                     the slot's power
 // A stamp a little newer than nowMs (a put that landed after the caller's
@@ -158,13 +196,16 @@ inline DomePacketTick domePacketMailboxTake(const DomePacketMailbox& mailbox, ui
                                             DomePacketReader& reader, uint32_t nowMs) {
     DomePacketTick tick = {false, false, 0};
 
+    // Only a requested wake steps: with no SyRen bound the request never goes
+    // up, and the feet-only wire stays as it was.
     if (!reader.wakeSent && __atomic_load_n(&mailbox.wakeRequested, __ATOMIC_ACQUIRE)) {
-        // Every dome packet waits for the byte, the one that would carry it
-        // this tick included; the next tick carries the dome again.
-        if (nowMs >= kDomeWakeEarliestMs) {
-            tick.sendWake = true;
-            reader.wakeSent = true;
+        if (domeWakeStep(reader.wakeSent, nowMs) == DomeWakeStep::Stop) {
+            // Nothing but stops before the byte; the slot waits.
+            tick.sendDome = true;
+            return tick;
         }
+        // The byte goes alone on its tick; the next tick carries the dome.
+        tick.sendWake = true;
         return tick;
     }
 
