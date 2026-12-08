@@ -198,19 +198,23 @@ def is_pio_command(command: list[str] | None) -> bool:
     return bool(command) and Path(command[0]).name in ("pio", "platformio")
 
 
-# The options of `pio run` and `pio test` that take a value, as click declares
-# them in PlatformIO Core 6.1.19: platformio/run/cli.py (-e, -t, --upload-port,
-# --monitor-port, -d, -c, -j, -a) and platformio/test/cli.py (-e, -f, -i,
-# --upload-port, --test-port, -d, -c, --monitor-rts, --monitor-dtr, -a,
-# --json-output-path, --junit-output-path). Every other option of either is a
-# flag (-s, -v, --disable-auto-clean, ...). One table for both commands: a
-# letter only one of them knows makes the other fail in its own parser anyway.
+# The options of `pio run`, `pio test` and `pio check` that take a value, as
+# click declares them in PlatformIO Core 6.1.19: platformio/run/cli.py (-e, -t,
+# --upload-port, --monitor-port, -d, -c, -j, -a), platformio/test/cli.py (-e,
+# -f, -i, --upload-port, --test-port, -d, -c, --monitor-rts, --monitor-dtr, -a,
+# --json-output-path, --junit-output-path) and platformio/check/cli.py (-e, -d,
+# -c, --pattern, -f/--src-filters, --flags, --severity, --fail-on-defect;
+# `make check` sends `pio check` through this CLI). Every other option of each
+# is a flag (-s, -v, --disable-auto-clean, ...). One table for all three: a
+# letter only one of them knows makes the others fail in their own parsers
+# anyway.
 PIO_VALUE_SHORT_OPTIONS = frozenset("etdcjafi")
 PIO_VALUE_LONG_OPTIONS = frozenset((
     "--environment", "--target", "--upload-port", "--monitor-port",
     "--project-dir", "--project-conf", "--jobs", "--program-arg", "--filter",
     "--ignore", "--test-port", "--monitor-rts", "--monitor-dtr",
     "--json-output-path", "--junit-output-path",
+    "--src-filters", "--pattern", "--flags", "--severity", "--fail-on-defect",
 ))
 
 

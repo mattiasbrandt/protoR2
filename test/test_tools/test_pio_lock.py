@@ -378,6 +378,7 @@ class AmbiguousEnvSpelling(unittest.TestCase):
         (["run", "-sefirebeetle2"], "-sefirebeetle2"),
         (["run", "-a", "-eartoo_esp32"], "-eartoo_esp32"),
         (["test", "-a", "--environment=artoo_esp32"], "--environment=artoo_esp32"),
+        (["check", "--flags", "-eartoo_esp32"], "-eartoo_esp32"),
     )
     ACCEPTED = (
         (["run", "-e", "firebeetle2"], ".platformio-p4"),
@@ -387,6 +388,7 @@ class AmbiguousEnvSpelling(unittest.TestCase):
         (["run", "-e", "artoo_esp32", "-e", "artoo_esp32"], ".platformio"),
         (["test", "-ftest_native/test_seq_engine", "-e", "firebeetle2"], ".platformio-p4"),
         (["run", "-a", "x", "-e", "firebeetle2"], ".platformio-p4"),
+        (["check", "-e", "artoo_esp32", "--flags", "-Wextra"], ".platformio"),
     )
 
     def setUp(self):
@@ -434,11 +436,12 @@ class AmbiguousEnvSpelling(unittest.TestCase):
         # is importable when PlatformIO Core is installed for this Python;
         # make_context() parses only, it runs nothing.
         try:
+            from platformio.check.cli import cli as check_cli
             from platformio.run.cli import cli as run_cli
             from platformio.test.cli import cli as test_cli
         except ImportError as err:
             self.skipTest(f"PlatformIO Core is not importable here: {err}")
-        commands = {"run": run_cli, "test": test_cli}
+        commands = {"run": run_cli, "test": test_cli, "check": check_cli}
 
         def pio_envs(args):
             command = commands[args[0]]
