@@ -208,18 +208,8 @@ def _head(worktree: Path) -> str:
     ).stdout.strip()
 
 
-def _verdict_from_file(path: Path, since: datetime | None = None,
-                       head: str | None = None) -> str | None:
-    """The gate file's verdict, counted only from a fresh file.
-
-    since: the file must have been modified after it. head: the gate run must
-    have been made on that commit (the JSON's gate.head).
-    """
-    return _gate_file_state(path, since, head)[0]
-
-
 # _gate_file_state's why_not for a file that is there but is no gate run: not
-# a freshness matter, so _gate_note reports it on its own line.
+# a freshness matter, so _gate_for_report reports it on its own line.
 _UNREADABLE = "does not read as a gate run"
 
 # _gate_file_state's why_not for a file that changed while it was read: its
@@ -228,33 +218,41 @@ _UNREADABLE = "does not read as a gate run"
 _CHANGING = "changed while it was read"
 
 
-def _gate_file_state(path: Path, since: datetime | None,
-                     head: str | None) -> tuple[str | None, str | None]:
-    """(verdict, why_not): the verdict of a fresh gate file, else None and why
-    it does not count - "missing" only when there is no file at the path, or
-    the reason one that is there does not count (unreadable, not a gate run,
-    not fresh, changing). The one freshness rule: the waits, and the blocked
-    report's gate rows, all decide by it."""
+# _gate_file_state's answer: (verdict, why_not, data).
+GateState = tuple[str | None, str | None, dict | None]
+
+
+def _gate_file_state(path: Path, since: datetime | None, head: str | None) -> GateState:
+    """(verdict, why_not, data): the verdict of a fresh gate file and the run
+    it read, else None, why it does not count - "missing" only when there is
+    no file at the path, or the reason one that is there does not count
+    (unreadable, not a gate run, not fresh, changing) - and None.
+
+    since: the file must have been modified after it. head: the gate run must
+    have been made on that commit (the JSON's gate.head). The one freshness
+    rule: the waits, and the blocked report's gate rows, all decide by it.
+    The report prints the rows of data, never of a later read of the path, so
+    the rows shown are the run that decided."""
     raw, st = _stable_read(path)
     if raw is None:
         if st is not None:
-            return None, _CHANGING
+            return None, _CHANGING, None
         if not path.exists():
-            return None, "missing"
-        return None, _UNREADABLE
+            return None, "missing", None
+        return None, _UNREADABLE, None
     data = _gate_data(raw)
     if data is None:
         # Half-written, not JSON, or no boolean "ok": a file is there, so
         # saying there is none would send the reader looking for the wrong fault.
-        return None, _UNREADABLE
+        return None, _UNREADABLE, None
     if not _stamped_after(st, since):
-        return None, "modified at or before --since"
+        return None, "modified at or before --since", None
     if not _gate_head_is(data, head):
         gate = data.get("gate")
         if not isinstance(gate, dict) or not gate.get("head"):
-            return None, "a run that names no HEAD"
-        return None, f"a run on another HEAD than {head[:8]}"
-    return ("ok" if data["ok"] else "blocked"), None
+            return None, "a run that names no HEAD", None
+        return None, f"a run on another HEAD than {head[:8]}", None
+    return ("ok" if data["ok"] else "blocked"), None, data
 
 
 def _stable_read(path: Path) -> tuple[bytes | None, os.stat_result | None]:
@@ -339,7 +337,7 @@ def _combined(comment: str | None, file: str | None) -> str | None:
     return comment
 
 
-def _file_state(args, since, start_head) -> tuple[str | None, str | None]:
+def _file_state(args, since, start_head) -> GateState:
     """_gate_file_state for --file: fresh means modified after --since and,
     with --new-head, a run on a HEAD that moved past the start. A failed HEAD
     read raises CalledProcessError: the caller says what that means for it."""
@@ -349,51 +347,58 @@ def _file_state(args, since, start_head) -> tuple[str | None, str | None]:
     if head == start_head:
         # An absent or older file is the better reason; else the HEAD's.
         why_not = _gate_file_state(args.file, since, None)[1]
-        return None, why_not or f"{args.new_head} has no commit since this wait started"
+        return None, why_not or f"{args.new_head} has no commit since this wait started", None
     return _gate_file_state(args.file, since, head)
 
 
-def _file_verdict(args, since, start_head) -> str | None:
-    """--file's verdict this round, or None while it is absent or not fresh."""
+def _file_read(args, since, start_head) -> GateState | None:
+    """--file's state this round, or None when it was not read: no --file, or
+    the HEAD read failed."""
     if args.file is None:
         return None
     try:
-        verdict, _why_not = _file_state(args, since, start_head)
+        return _file_state(args, since, start_head)
     except subprocess.CalledProcessError as exc:
         # Only this round: an ok waits for the file, and the next round
         # reads HEAD again.
         print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); "
               f"the gate file does not count this round", file=sys.stderr)
         return None
-    return verdict
 
 
-def _gate_note(args, since, start_head) -> str | None:
-    """None when --file is fresh, so the report prints its failed rows; else
-    the one line the report prints instead. Called once, at exit: nothing is
-    retried here."""
-    try:
-        verdict, why_not = _file_state(args, since, start_head)
-    except subprocess.CalledProcessError as exc:
-        return (f"(gate file not checked: reading HEAD of {args.new_head} failed: "
-                f"{exc.stderr.strip()[:200]})")
+def _gate_for_report(args, since, start_head,
+                     state: GateState | None) -> tuple[str | None, dict | None]:
+    """(note, data) for the report on --file. state is the read that decided
+    the verdict, when the file decided it; else the file is read once now (the
+    comment alone said blocked). data is the run whose failed rows the report
+    prints; note, when the file is not a fresh run, the one line it prints
+    instead. Called once, at exit: nothing is retried here."""
+    if state is None:
+        try:
+            state = _file_state(args, since, start_head)
+        except subprocess.CalledProcessError as exc:
+            return (f"(gate file not checked: reading HEAD of {args.new_head} failed: "
+                    f"{exc.stderr.strip()[:200]})"), None
+    verdict, why_not, data = state
     if verdict is not None:
-        return None
+        return None, data
     if why_not == "missing":
-        return f"(no gate file at {args.file})"
+        return f"(no gate file at {args.file})", None
     if why_not in (_UNREADABLE, _CHANGING):
-        return f"(gate file at {args.file} {why_not})"
-    return f"(gate file is not fresh for this wait: {why_not})"
+        return f"(gate file at {args.file} {why_not})", None
+    return f"(gate file is not fresh for this wait: {why_not})", None
 
 
-def _worker_event(args, since, start_head) -> str | None:
-    """The worker's verdict this round.
+def _worker_event(args, since, start_head) -> tuple[str | None, GateState | None]:
+    """(verdict, state): the worker's verdict this round, and the gate file's
+    state when the file was read to reach it (None when it was not).
 
     With --issue, the comment decides (see _combined). Without it the gate
     file is the only signal and decides both ways.
     """
     if args.issue is None:
-        return _file_verdict(args, since, start_head)
+        state = _file_read(args, since, start_head)
+        return (state[0] if state else None), state
     # One failed read is not a verdict: GitHub answers 5xx for minutes
     # at a time (2026-10-07), and a crash here looked like a finished
     # worker to whoever only read the exit of a pipeline. The deadline
@@ -403,13 +408,14 @@ def _worker_event(args, since, start_head) -> str | None:
     except subprocess.CalledProcessError as exc:
         print(f"wait_worker: reading #{args.issue} failed ({exc.stderr.strip()[:200]}); retrying",
               file=sys.stderr)
-        return None
+        return None, None
     if args.file is None or comment_verdict != "ok":
-        return comment_verdict
+        return comment_verdict, None
     # The file is read after the comment, never before: a worker reruns the
     # gate and then writes ok, so a sample taken first can be the red run
     # its green one replaced, and would veto the ok that followed it.
-    return _combined(comment_verdict, _file_verdict(args, since, start_head))
+    state = _file_read(args, since, start_head)
+    return _combined(comment_verdict, state[0] if state else None), state
 
 
 # A real Markdown heading: 1 to 6 '#' then whitespace ("#581 ..." is not one).
@@ -440,16 +446,10 @@ def _status_body(issue: int, marker: str) -> str | None:
     return None
 
 
-def _failed_rows(path: Path) -> list[str]:
-    """One entry per check with "passed": false in a slice_verify --json file:
-    its label, detail and notes. Empty for a file that is not one, including
-    one rewritten since the verdict read it (the errors _stable_read and
-    _gate_data catch)."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return []
-    checks = data.get("checks") if isinstance(data, dict) else None
+def _failed_rows(data: dict) -> list[str]:
+    """One entry per check with "passed": false in a slice_verify --json run
+    (the dict the verdict read): its label, detail and notes."""
+    checks = data.get("checks")
     if not isinstance(checks, list):
         return []
     rows = []
@@ -464,12 +464,13 @@ def _failed_rows(path: Path) -> list[str]:
 
 
 def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None,
-            gate_note: str | None = None) -> None:
+            gate_note: str | None = None, gate_data: dict | None = None) -> None:
     """On stderr, so stdout stays the one line naming the event: the worker's
     `### Blocked because` and `### For the operator` sections, and the gate
-    rows that failed. gate_note, when given, is printed instead of the rows:
-    the file is absent, not a gate run, or not fresh for this wait
-    (_gate_note)."""
+    rows that failed, from gate_data: the run that decided, never a new read
+    of gate_file. gate_note, when given, is printed instead of the rows: the
+    file is absent, not a gate run, not fresh for this wait, changed while it
+    was read, or its HEAD could not be read (_gate_for_report)."""
     if issue is not None and marker:
         try:
             body = _status_body(issue, marker)
@@ -498,23 +499,25 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
         if gate_note is not None:
             print(gate_note, file=sys.stderr)
         else:
-            rows = _failed_rows(gate_file)
+            rows = _failed_rows(gate_data) if gate_data is not None else []
             print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
                   file=sys.stderr)
 
 
 def _gate_event(worktree: Path, gate_json: Path, start_head: str,
-                since: datetime | None) -> str | None:
-    """ok/blocked once the worktree's HEAD moved and the JSON is a run on it."""
+                since: datetime | None) -> tuple[str | None, dict | None]:
+    """(ok/blocked, the run read) once the worktree's HEAD moved and the JSON
+    is a run on it; (None, None) until then."""
     try:
         head = _head(worktree)
     except subprocess.CalledProcessError as exc:
         print(f"wait_worker: reading HEAD of {worktree} failed ({exc.stderr.strip()[:200]}); retrying",
               file=sys.stderr)
-        return None
+        return None, None
     if head == start_head:
-        return None
-    return _verdict_from_file(gate_json, since, head)
+        return None, None
+    verdict, _why_not, data = _gate_file_state(gate_json, since, head)
+    return verdict, data
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -589,20 +592,21 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         # The first event in argument order wins a round where several fire.
         if use_worker:
-            verdict = _worker_event(args, since, start_head)
+            verdict, state = _worker_event(args, since, start_head)
             if verdict is not None:
                 print(f"WORKER_DONE: {verdict}", flush=True)
-                # With --issue the comment decided, so the file may be absent
-                # or a previous run's: its rows are shown only if it passes the
+                # When the comment alone decided, the file may be absent or a
+                # previous run's: its rows are shown only if it passes the
                 # same freshness checks the verdict would have applied.
-                note = _gate_note(args, since, start_head) if args.file is not None else None
-                _report(verdict, args.issue, args.marker, args.file, note)
+                note, data = (_gate_for_report(args, since, start_head, state)
+                              if args.file is not None else (None, None))
+                _report(verdict, args.issue, args.marker, args.file, note, data)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
-            verdict = _gate_event(worktree, gate_json, gate_start, since)
+            verdict, data = _gate_event(worktree, gate_json, gate_start, since)
             if verdict is not None:
                 print(f"GATE_DONE: {verdict} {worktree}={gate_json}", flush=True)
-                _report(verdict, None, None, gate_json)
+                _report(verdict, None, None, gate_json, None, data)
                 return 0 if verdict == "ok" else 1
         for review in args.review:
             if _review_done(review, since):

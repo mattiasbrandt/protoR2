@@ -198,14 +198,36 @@ class WaitWorker(unittest.TestCase):
                     self.assertNotIn("not fresh", err)
                     self.assertNotIn("no gate file", err)
 
-    def test_failed_rows_of_a_file_that_is_not_utf8_are_empty_not_a_traceback(self):
-        # The report reads the file again after the verdict did; a rewrite in
-        # between must not crash the exit (a traceback's exit 1 reads as blocked).
+    def test_a_gate_file_rewritten_after_the_verdict_reports_the_deciding_runs_rows(self):
+        # One read decides and reports: the rows printed are the run that gave
+        # the verdict, not a rewrite of the file between the verdict and the report.
         mod = self._mod()
         with tempfile.TemporaryDirectory() as tmp:
+            commit = self._repo(tmp)
+            start = commit()
+            head = commit()
             gate = Path(tmp) / "gate.json"
-            gate.write_bytes(b'{"ok": false, "checks": []}\xff')
-            self.assertEqual(mod._failed_rows(gate), [])
+
+            def run(label):
+                return json.dumps({"ok": False, "gate": {"head": head}, "checks": [
+                    {"label": label, "detail": "3/4", "passed": False, "skipped": False,
+                     "notes": []}]})
+            report = mod._report
+
+            def rewrite_then_report(*a, **kw):
+                gate.write_text(run("web tests"))
+                return report(*a, **kw)
+            mod._report = rewrite_then_report
+            real_head = mod._head
+            for args in (["--file", str(gate)], ["--gate", f"{tmp}={gate}"]):
+                with self.subTest(args=args):
+                    gate.write_text(run("native tests"))
+                    starts = [start]  # --gate's start sample, before the commits
+                    mod._head = lambda wt: starts.pop() if starts else real_head(wt)
+                    code, _out, err = self._wait_with_stderr(mod, args)
+                    self.assertEqual(code, 1)
+                    self.assertIn("native tests: 3/4", err)
+                    self.assertNotIn("web tests", err)
 
     def test_a_blocked_exit_names_a_gate_file_from_another_head_as_not_fresh(self):
         mod = self._mod()
@@ -519,10 +541,10 @@ class WaitWorker(unittest.TestCase):
                 return wrapper
             with mock.patch.object(Path, "read_bytes", replace_after(Path.read_bytes)), \
                     mock.patch.object(Path, "read_text", replace_after(Path.read_text)):
-                verdict, _why_not = mod._gate_file_state(gate, since, None)
+                verdict, _why_not, _data = mod._gate_file_state(gate, since, None)
             self.assertTrue(replaced)
             self.assertIsNone(verdict)
-            self.assertEqual(mod._gate_file_state(gate, since, None), ("ok", None))
+            self.assertEqual(mod._gate_file_state(gate, since, None)[:2], ("ok", None))
 
 class WaitWorkerEvents(unittest.TestCase):
     """--gate and --review: the coordinator's other waits, first to fire wins."""
