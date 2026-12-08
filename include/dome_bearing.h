@@ -37,7 +37,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "dome_math.h"  // domePulsesInOrder(), domeSpeedToPulseUs(), domePulseToShare()
+#include "dome_math.h"  // DomeShareMapping, domePulsesInOrder(), domeSpeedToPulseUs(),
+                        // domePulseToShare(), domeSpeedToPacket()
 
 // -----------------------------------------------------------------------------
 // Which way a positive command turns the dome, seen from above. Unset until the
@@ -71,27 +72,63 @@ inline const char* domeTurnDirectionName(uint8_t direction) {
 // timed too.
 constexpr uint16_t DOME_FULL_TURN_MS_MAX = 60000;
 
-// The calibration as the integration reads it: the three recorded facts and
-// the pulse set they are read against. Filled from DomeConfig by DomeRotationTask.
+// The calibration as the integration reads it: the three recorded facts, the
+// bound backend's mapping, and - for a Dome ESC - the pulse set they are read
+// against. Filled from DomeConfig and the bound Dome Rotation row by
+// domeTurnCalibrationOf() (include/dome_turn_calibration.h).
 struct DomeTurnCalibration {
     uint16_t neutralUs;
     uint16_t minPulseUs;
     uint16_t maxPulseUs;
     uint16_t fullTurnMs;   // 0 = never timed
-    uint8_t  fullTurnPct;  // share of the ESC's full range it was timed at; 0 = never set
+    uint8_t  fullTurnPct;  // share of the backend's full output it was timed at; 0 = never set
     uint8_t  positiveTurn; // DomeTurnDirection
     // The Dome ESC's Smallest turn (#504), in us; 0 is off. Not part of the
     // calibration's completeness: the plan reads it only so it maps a speed to
     // a pulse, and a pulse to a share, exactly as the backend will.
     uint16_t smallestTurnUs;
+    // How the bound backend computes the share it reports (#600): the Dome
+    // ESC's pulse mapping, or the SyRen 10's packet power. Last, and EscPulse
+    // is 0, so a calibration built without naming one is the Dome ESC's.
+    DomeShareMapping shareMapping;
 };
 
-// All three recorded, and a pulse set the mapping can use. Without every one
-// of them a turn cannot be followed, so no belief can be held.
+// All three recorded, and - for a Dome ESC - a pulse set the mapping can use.
+// Without every one of them a turn cannot be followed, so no belief can be
+// held. The packet mapping reads no pulse Setting, so for it the pulse set is
+// not part of the question: Settings the Dome page hides beside a SyRen cannot
+// make its bearing "not calibrated".
 inline bool domeTurnCalibrated(const DomeTurnCalibration& cal) {
-    return cal.fullTurnMs > 0 && cal.fullTurnPct > 0 && cal.fullTurnPct <= 100 &&
-           (cal.positiveTurn == DOME_TURN_DIR_CW || cal.positiveTurn == DOME_TURN_DIR_CCW) &&
-           domePulsesInOrder(cal.minPulseUs, cal.neutralUs, cal.maxPulseUs);
+    const bool recorded =
+        cal.fullTurnMs > 0 && cal.fullTurnPct > 0 && cal.fullTurnPct <= 100 &&
+        (cal.positiveTurn == DOME_TURN_DIR_CW || cal.positiveTurn == DOME_TURN_DIR_CCW);
+    if (cal.shareMapping == DomeShareMapping::PacketPower) {
+        return recorded;
+    }
+    return recorded && domePulsesInOrder(cal.minPulseUs, cal.neutralUs, cal.maxPulseUs);
+}
+
+// -----------------------------------------------------------------------------
+// domeBearingShareFor()
+// The share of full output the bound backend will report for `speed` (in
+// DomeRotationCommand units, before the limit) at `speedLimitPct`: the same
+// pure mapping the backend writes through, chosen by cal.shareMapping, so a
+// plan is timed on exactly what the integration will follow.
+//
+//   - Dome ESC: through the pulse it will write. The pulse is whole
+//     microseconds (truncated), and the share of that pulse is the one the
+//     backend reports (domeSpeedToPulseUs(), domePulseToShare()).
+//   - SyRen 10: the truncated power over 127 (domeSpeedToPacket()).
+// -----------------------------------------------------------------------------
+inline float domeBearingShareFor(float speed, const DomeTurnCalibration& cal,
+                                 uint8_t speedLimitPct) {
+    if (cal.shareMapping == DomeShareMapping::PacketPower) {
+        return domeSpeedToPacket(speed, speedLimitPct).share;
+    }
+    const uint16_t pulseUs = domeSpeedToPulseUs(speed, cal.neutralUs, cal.minPulseUs,
+                                                cal.maxPulseUs, speedLimitPct, cal.smallestTurnUs);
+    return domePulseToShare(pulseUs, cal.neutralUs, cal.minPulseUs, cal.maxPulseUs,
+                            cal.smallestTurnUs);
 }
 
 // -----------------------------------------------------------------------------
@@ -157,7 +194,8 @@ inline float domeBearingShortWay(float fromDeg, float toDeg) {
 // signed share of its FULL output (-1..1), not of the speed limit, because
 // that is the scale the full-turn speed was recorded on. For a Dome ESC that
 // is the pulse's distance from neutral over the full half-range on its side
-// (domePulseToShare()). Half of full output, timed at 50, turns at exactly the
+// (domePulseToShare()); for the SyRen 10, its power over 127
+// (domeSpeedToPacket()). Half of full output, timed at 50, turns at exactly the
 // calibrated rate; at 25 it turns at half of it. Linear, as the reference
 // simulator integrates its throttle (`domeYaw += (effDome()/127) *
 // CFG.domeRate * dt`); an ESC's dead band is part of what "believed" admits.
@@ -203,16 +241,17 @@ inline float domeBearingFacingFrontDeg(int16_t partBearingTenths) {
 // at the speed the full turn was timed at, stopped on time.
 //
 // Two differences from ShadowMD. The turn starts from the BELIEVED bearing, not
-// from an assumed home. And the time is worked out from the pulse that will
-// actually go out: a speed limit below the timed speed caps the pulse, and the
-// turn then runs longer at the slower rate rather than stopping short. The
+// from an assumed home. And the time is worked out from the share the bound
+// backend will actually put out (domeBearingShareFor()): a speed limit below
+// the timed speed caps it, and the turn then runs longer at the slower rate
+// rather than stopping short. The
 // belief afterwards is whatever the integration says, never the target, so a
 // slip shows as the next turn landing short and never as a readout claiming
 // the target.
 //
 // `speed` is in DomeRotationCommand units, before the limit scales it; `durationMs` 0
-// means there is nothing to turn - already there, or no pulse could turn it (a
-// limit of 0).
+// means there is nothing to turn - already there, or no output could turn it
+// (a limit of 0, or a Dome ESC pulse inside Smallest turn).
 // -----------------------------------------------------------------------------
 struct DomeTurnPlan {
     float    speed;
@@ -236,22 +275,16 @@ inline DomeTurnPlan domeBearingTurnPlan(float fromDeg, float toDeg, const DomeTu
     const float sign = (clockwise == positiveIsClockwise) ? 1.0f : -1.0f;
     // The timed share of the full range, as a share of the limited range the
     // command speed is scaled into. Over 1 means the limit is below the timed
-    // speed: the command is full, and the pulse is the limit's.
+    // speed: the command is full, and the output is the limit's.
     float magnitude = (float)cal.fullTurnPct / (float)speedLimitPct;
     if (magnitude > 1.0f) {
         magnitude = 1.0f;
     }
     const float speed = sign * magnitude;
-    // The share the Dome ESC will report for this speed, read through the
-    // pulse it will write: the pulse is whole microseconds (truncated), so the
-    // share of that pulse is the one the integration will follow, and the turn
-    // is timed on it. This is the Dome ESC's mapping, the only backend there
-    // is: the plan has no way yet to ask a backend for its share, and #309 is
-    // where a packet-serial backend gives the plan one.
-    const uint16_t pulseUs = domeSpeedToPulseUs(speed, cal.neutralUs, cal.minPulseUs,
-                                                cal.maxPulseUs, speedLimitPct, cal.smallestTurnUs);
-    const float share = domePulseToShare(pulseUs, cal.neutralUs, cal.minPulseUs, cal.maxPulseUs,
-                                         cal.smallestTurnUs);
+    // The share the bound backend will report for this speed, through its own
+    // mapping (cal.shareMapping, #600): the one the integration will follow,
+    // so the turn is timed on it.
+    const float share = domeBearingShareFor(speed, cal, speedLimitPct);
     const float rate = fabsf(domeBearingRateDegPerMs(share, cal));
     if (rate <= 0.0f) {
         return plan;

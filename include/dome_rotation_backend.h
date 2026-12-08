@@ -38,6 +38,7 @@
 #include "component_registry.h"  // componentPartExists(), componentPartProtocol()
 #include "config.h"              // PA_CAP_DRIVE_BACKEND_SABERTOOTH
 #include "config_store.h"        // DomeConfig - the settings a backend reads
+#include "dome_math.h"           // DomeShareMapping - how a row computes its share
 #include "drive_backend.h"       // DriveStarvation - the same words for the same fact
 
 // What "stop" is on the wire.
@@ -62,6 +63,11 @@ struct DomeRotationBackendProfile {
     uint16_t startupNeutralMs;  // stop held this long at start-up, before the first turn
     DomeRotationStop stop;      // what a stop puts on the wire
     bool reportsPulse;          // false -> DomeRotationOutput::pulseUs is always 0
+    // How a speed and the speed limit become the share the wire carries
+    // (include/dome_math.h, #600). The Dome Bearing plans its turns and judges
+    // its calibration by the bound row's, so it never times a SyRen's turn on
+    // a Dome ESC's pulse Settings.
+    DomeShareMapping shareMapping;
     // What the far end does once starved, in the Foot Drive's words
     // (include/drive_backend.h DriveStarvation). Neither Dome Rotation product
     // stops itself: the 0.5 s silence stop above the seam is the dome's.
@@ -95,6 +101,7 @@ inline constexpr DomeRotationBackendProfile kDomeRotationBackend = {
     .startupNeutralMs = 2000,
     .stop = DomeRotationStop::NeutralPulseHeld,
     .reportsPulse = true,
+    .shareMapping = DomeShareMapping::EscPulse,
     .starvation = DriveStarvation::Drifts,
 };
 
@@ -117,7 +124,8 @@ static_assert(componentPartExists(kSyren10RegistryId),
 //     backend holds nothing itself, so startupNeutralMs is 0: the 2 s is
 //     DriveTask's, and only dome stops go before the byte (#598).
 //   - Stop: power 0 in the dome packet.
-//   - No pulse: the Dome Bearing is fed the signed share alone.
+//   - No pulse: the Dome Bearing is fed the signed share alone, and plans
+//     with the packet mapping (domeSpeedToPacket()), never the pulse Settings.
 //   - Starved, it holds its last command: its manuals document commands 0-3
 //     only, so it gets no command 14: it documents no serial timeout (spec
 //     sheet: UNKNOWN), and the droid arms none (#563).
@@ -129,6 +137,7 @@ inline constexpr DomeRotationBackendProfile kSyren10DomeRotationBackend = {
     .startupNeutralMs = 0,
     .stop = DomeRotationStop::PowerZeroPacket,
     .reportsPulse = false,
+    .shareMapping = DomeShareMapping::PacketPower,
     .starvation = DriveStarvation::Drifts,
 };
 #endif
