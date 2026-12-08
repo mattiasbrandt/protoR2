@@ -83,9 +83,14 @@ Web-only is derived from the diff and printed in the block; there is no flag
 for it.
 
 The summary under the rows lists every FAIL note, every ACK (a waiver a
-passing row consumed) and every NOTE: what a passing row said that is no
-waiver, such as tools/check_task_stack_chains.py's "re-derive the figure"
-drift note. A NOTE never fails the gate.
+passing row consumed) and every NOTE: what a row said, passing or failing,
+that is no waiver. A NOTE never fails the gate. The task stack chains row
+carries tools/check_task_stack_chains.py's `note:` lines this way, but the
+one that prompted it - the "re-derive the figure" drift note (#592) - stays
+dormant: the walk writes it only for an allocation-rule chip (esp32p4), and
+the gate walks artoo_esp32, which is byte-exact. The plumbing is ready for
+the day the gate walks a P4 env; that walk was cut on purpose, since it puts
+a P4 build in every gate.
 
 The block opens with provenance lines — blob hashes of the three verifier
 scripts, HEAD sha, a
@@ -253,9 +258,10 @@ class CheckResult:
     # table is evidence on a passing run too.
     table: list[str] = field(default_factory=list)
     skipped: bool = False
-    # What a passing check said that is worth reading but is no waiver: the
-    # stack walk's "re-derive the figure" drift note. Listed in the summary as
-    # NOTE, never ACK, and never a reason to fail.
+    # What a check said, passing or failing, that is worth reading but is no
+    # waiver: the stack walk's `note:` lines. Listed in the summary as NOTE,
+    # never ACK, and never a reason to fail. The drift note among them is
+    # dormant in the gate until it walks a P4 env (module docstring).
     advisories: list[str] = field(default_factory=list)
 
 
@@ -959,7 +965,7 @@ def check_command_exit(
     """The command's exit status as a row.
 
     `advisory_re` picks lines out of the command's stdout that the summary
-    lists whatever the status; its first group is the text kept.
+    lists as NOTE, the row passing or failing; its first group is the text kept.
     """
     info(f"running {' '.join(cmd)}...")
     proc = run(cmd, timeout=timeout, env=env, lock=lock)
@@ -972,9 +978,12 @@ def check_command_exit(
                        advisories=advisories)
 
 
-# tools/check_task_stack_chains.py prints a chain that walked off its recorded
-# figure but still fits the stack as "  note: ...": it passes, and the gate
-# used to drop it with the rest of a passing command's output (#592).
+# tools/check_task_stack_chains.py prints its notes as "  note: ...", among
+# them a chain that walked off its recorded figure but still fits the stack;
+# the gate used to drop them with the rest of a passing command's output
+# (#592). That drift note is written only for an allocation-rule chip
+# (esp32p4) and the gate walks artoo_esp32, so it stays dormant here until the
+# gate walks a P4 env - cut on purpose; this regex is the ready plumbing.
 STACK_NOTE_RE = re.compile(r"^\s*note: (.+)$", re.M)
 
 
@@ -1126,9 +1135,14 @@ def boot_heap_bytes(static_ram: int, chip: str, recipes: dict) -> int:
 
 
 def boot_heap_verdict(
-    figure: int, env_budget: dict, expect_heap_growth: int | None
+    figure: int, env_budget: dict, expect_heap_growth: int | None,
+    against_merge_base: bool = False,
 ) -> tuple[bool, str, list[str]]:
     """(passed, detail, notes) for the boot heap figure against its baseline.
+
+    `against_merge_base` is for the gate, the one caller with a merge base: the
+    detail then says the delta is not against it. `make check-build-budgets`
+    shares this text and has no merge base to disown.
 
     Growth past the baseline by more than the threshold fails, unless the run
     names at least that many bytes with --expect-heap-growth, which a
@@ -1143,12 +1157,13 @@ def boot_heap_verdict(
             "No boot_heap_baseline_bytes / boot_heap_threshold_bytes in build_budgets.json"
         ]
     growth = figure - baseline
-    # The baseline is the stamped figure in build_budgets.json, not this run's
+    # The baseline is the stamped figure in build_budgets.json, not the gate's
     # merge base: a delta read as "vs base" was chased as the slice's own by
     # eight sessions on #558 (#592). Say which number it is.
     stamp = env_budget.get("boot_heap_baseline_measured_at")
     stamped = f"{baseline} ({stamp})" if stamp else f"{baseline}"
-    detail = f"Boot heap {figure} ({growth:+d} vs stamped baseline {stamped}, not the merge base)"
+    clause = ", not the merge base" if against_merge_base else ""
+    detail = f"Boot heap {figure} ({growth:+d} vs stamped baseline {stamped}{clause})"
     if growth <= threshold:
         return True, detail, []
     grew = f"boot heap grew {growth} B over the {baseline} B baseline (threshold {threshold} B)"
@@ -1258,7 +1273,7 @@ def check_build_budget(
         detail_parts.append(f"RAM {ram_bytes} < {ram_ceiling} ({pct_used:.1f}%)")
 
     boot_passed, boot_detail, boot_notes = boot_heap_verdict(
-        boot_heap, env_budget, expect_heap_growth
+        boot_heap, env_budget, expect_heap_growth, against_merge_base=True
     )
     detail_parts.append(boot_detail)
     notes.extend(boot_notes)
