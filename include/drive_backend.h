@@ -372,4 +372,26 @@ static_assert(driveBackendFedInTime(kSabertoothDriveProfile),
 
 // Defined in src/drivers/drive_backend_sabertooth.cpp.
 extern const DriveBackend kSabertoothDriveBackend;
+
+#ifdef ARDUINO_ARCH_ESP32
+// The SyRen 10's stops with the Foot Drive switched off (#586). A SyRen on
+// packet serial has no serial timeout and holds its last command until it
+// hears another, so with the SyRen bound DriveTask's disabled path keeps
+// telling it to stop: never a foot packet, never command 14, and never the
+// dome packet mailbox, because with the Foot Drive off the dome does not turn
+// (#584). Not a DriveBackend row: nothing here drives the feet.
+//
+// sabertoothSyrenStopsBegin()
+// Opens the drive UART as sabertoothBegin() does, TX only at the footDriveBaud
+// Setting's rate, and writes nothing. Returns the rate opened.
+// thread-safe: DriveTask only, once, before the first sabertoothSyrenStopsSend().
+uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart);
+
+// sabertoothSyrenStopsSend()
+// One drive tick: nothing before kDomeWakeEarliestMs after boot, then the
+// SyRen's 0xAA wake byte once, then a dome packet at power 0 on every tick
+// after. At most 4 bytes, into the empty hardware FIFO: it never waits.
+// thread-safe: DriveTask only.
+void sabertoothSyrenStopsSend(HardwareSerial& uart);
+#endif
 #endif  // PA_CAP_DRIVE_BACKEND_SABERTOOTH

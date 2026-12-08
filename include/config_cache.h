@@ -40,7 +40,8 @@ void configCacheReadDome(DomeConfig* out);
 bool configCacheDomeEnabled();
 // Whether the Foot Drive is switched on (enable_drive, AtReboot): one bool,
 // without a ConfigSnapshot on a task's frame. DriveTask reads the same field
-// once at its start and idles for the whole boot when it is off.
+// once at its start and sends no foot frame for the whole boot when it is off
+// (a bound SyRen 10 still hears its stops, #586).
 // It returns the SAVED value, which a not-yet-applied write can change: read
 // it only in setup(), before any config write can land. The boot-effective
 // value is configCacheReadActiveComponentToggle().

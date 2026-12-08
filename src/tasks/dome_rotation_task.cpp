@@ -341,14 +341,29 @@ static inline __attribute__((always_inline)) uint32_t sendDomeSpeed(float speed)
 // -----------------------------------------------------------------------------
 void domeRotationTaskInit() {
     // Feature toggle: skip the start-up rule entirely when dome is disabled.
-    // Nothing is written; the channel stays at whatever neutral value
-    // ledcPwmInit() set at boot.  domeRotationTask() will also idle (see task body).
+    // domeRotationTask() will also idle (see task body).
     DomeConfig cfg = {};
     configCacheReadDome(&cfg);
     bool enabled = configCacheDomeEnabled();
+    const DomeRotationBackendProfile& profile = *domeRotationActiveMember().profile;
 
     if (!enabled) {
-        PA_LOG_INFO(TAG, "dome disabled");
+        // A Dome ESC: nothing is written; the channel stays at the neutral
+        // value ledcPwmInit() set at boot.
+        //
+        // A stop that is a packet (the SyRen 10) has no such hold: the SyRen
+        // has no serial timeout and keeps its last command until it hears
+        // another, so a reboot mid-turn would leave the dome turning (#586).
+        // One stop here raises its wake request and puts power 0. Nothing
+        // restates it, so it goes stale after 100 ms and the mailbox's reader,
+        // DriveTask, sends a dome stop on every tick from then on
+        // (include/dome_packet_mailbox.h). No task, no start-up rule.
+        if (profile.stop == DomeRotationStop::PowerZeroPacket) {
+            domeRotationBackendStop(cfg);
+            PA_LOG_INFO(TAG, "dome disabled - %s hears stops only", profile.id);
+        } else {
+            PA_LOG_INFO(TAG, "dome disabled");
+        }
         return;
     }
 
@@ -357,7 +372,6 @@ void domeRotationTaskInit() {
     // then puts the same stop out again and holds it, which blocks. The line
     // names the bound row and its own hold, the one the start-up rule below
     // waits out (#572).
-    const DomeRotationBackendProfile& profile = *domeRotationActiveMember().profile;
     domeRotationBackendStop(cfg);
     PA_LOG_INFO(TAG, "%s arming (stop held %u ms)", profile.id,
                 (unsigned)profile.startupNeutralMs);
