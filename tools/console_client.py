@@ -1377,18 +1377,25 @@ _HTTP_READ_CHUNK = 4096
 # (1/8 s, plus margin) between the start of one connection and the next, and
 # retries a reset once after a backoff. Pacing is the client's job, so a sheet
 # carries no `listen` lines for it and --check-sheet says nothing about it.
-# Both limiter layers close the socket before any HTTP parsing, so a limiter
-# reset never follows a status line; only such a reset is retried (see
-# _ResetBeforeAnswer).
+# A reset that came with no status line does not prove no handler ran: the
+# response-deadline override (src/web/web_response_deadline_psychic.cpp) RSTs
+# a connection whose handler has already acted. So a GET is retried on any
+# reset before an answer, and any other method only on a reset raised while
+# the request was still being sent (see _RetryableReset).
 HTTP_MIN_GAP_SECONDS = 0.15
 HTTP_RESET_BACKOFF_SECONDS = 0.5
 
 
-class _ResetBeforeAnswer(Exception):
-    """A reset out of urlopen itself, before any status line arrived: the
-    droid's accept limiter refused the connection and no handler ran, so the
-    one retry cannot send a request the droid already acted on. Its text is
-    the original exception's, which is chained as __cause__."""
+class _RetryableReset(Exception):
+    """A reset out of urlopen itself, before any status line arrived, that
+    the one retry may resend: a GET's, or any request's while it was still
+    being sent (so no handler can have read it). Its text is the original
+    exception's, which is chained as __cause__; `why` says which case it was,
+    for the [HTTP-RETRY] line."""
+
+    def __init__(self, text: str, why: str):
+        super().__init__(text)
+        self.why = why
 
 
 class HttpStep:
@@ -1507,24 +1514,31 @@ class HttpSideChannel:
         self._last_connect = time.monotonic()
 
     @staticmethod
-    def _is_limiter_reset(e: BaseException, method: str) -> bool:
-        """Whether an exception out of urlopen can be the accept limiter's
-        refusal. ECONNRESET, bare or wrapped by urllib in a URLError (urllib
-        wraps a failure while sending the request), is. RemoteDisconnected is a
-        ConnectionResetError subclass, but it means the whole request was written
-        and the droid closed without answering: retried for a GET, never for a
-        POST, which may not be safe to send twice."""
-        if isinstance(e, urllib.error.URLError) and isinstance(e.reason, BaseException):
-            e = e.reason
-        if isinstance(e, http.client.RemoteDisconnected):
-            return method == "GET"
-        return isinstance(e, ConnectionResetError)
+    def _retryable_reset(e: BaseException, method: str) -> str | None:
+        """Why an exception out of urlopen may be retried, or None when it
+        may not. urllib wraps a failure while it connects and sends the
+        request in a URLError, and lets one while it waits for the status
+        line through bare (AbstractHTTPHandler.do_open). An ECONNRESET in the
+        URLError came before the droid had the whole request, so no handler
+        ran: any method may be resent. A bare reset or RemoteDisconnected (a
+        ConnectionResetError subclass: the droid closed without answering)
+        came after the request was written, and a handler may already have
+        acted on it -- the response-deadline override resets after the
+        handler ran. Only a GET is resent then; a POST may run a sequence."""
+        if isinstance(e, urllib.error.URLError):
+            if isinstance(e.reason, ConnectionResetError):
+                return "reset while the request was sent"
+            return None
+        if isinstance(e, ConnectionResetError) and method == "GET":
+            return "closed before any answer; a GET is safe to send again"
+        return None
 
     def _fetch(self, request: urllib.request.Request, timeout: float):
         """One connection: (status, reason, content type, body), or None when
-        the answer did not finish within timeout. A reset before any status
-        line is raised as _ResetBeforeAnswer; one after it (in the body read)
-        propagates as itself, because the droid's handler has already run."""
+        the answer did not finish within timeout. A reset that may be resent
+        (see _retryable_reset) is raised as _RetryableReset; any other, and
+        any reset in the body read, after the status line, propagates as
+        itself, because the droid's handler may already have acted."""
         deadline = time.monotonic() + timeout
         try:
             resp = urllib.request.urlopen(request, timeout=timeout)
@@ -1533,8 +1547,9 @@ class HttpSideChannel:
             # like any other answer. (HTTPError is a URLError: caught first.)
             resp = e
         except (urllib.error.URLError, OSError) as e:
-            if self._is_limiter_reset(e, request.get_method()):
-                raise _ResetBeforeAnswer(str(e)) from e
+            why = self._retryable_reset(e, request.get_method())
+            if why is not None:
+                raise _RetryableReset(str(e), why) from e
             raise
         with resp:
             status_code = resp.getcode()
@@ -1591,12 +1606,11 @@ class HttpSideChannel:
                 return False
             try:
                 answer = self._fetch(request, left)
-            except _ResetBeforeAnswer as e:
-                # The only retried failure: no status line came, so no handler
-                # ran (the limiter closes before any HTTP parsing).
+            except _RetryableReset as e:
+                # The only retried failure (see _retryable_reset for which).
                 if attempt == 1 and step_deadline - time.monotonic() > self.reset_backoff:
                     print(f"[HTTP-RETRY] {what}: {e}; trying once more in "
-                          f"{self.reset_backoff}s (the droid's accept limiter)", flush=True)
+                          f"{self.reset_backoff}s ({e.why})", flush=True)
                     time.sleep(self.reset_backoff)
                     continue
                 print(f"[HTTP-FAILED] {what}: {e}", flush=True)
@@ -1604,9 +1618,10 @@ class HttpSideChannel:
             except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
                 # URLError: refused, DNS, unreachable. HTTPException: a malformed
                 # or truncated answer (IncompleteRead, RemoteDisconnected on a
-                # POST). OSError: a socket timeout (TimeoutError is one), or a
-                # reset during the body read, after the droid answered: never
-                # retried, because the request was already acted on.
+                # POST). OSError: a socket timeout (TimeoutError is one), a POST's
+                # reset after it was sent, or a reset during the body read, after
+                # the droid answered: never retried, because the droid may
+                # already have acted on the request.
                 print(f"[HTTP-FAILED] {what}: {e}", flush=True)
                 return False
             break

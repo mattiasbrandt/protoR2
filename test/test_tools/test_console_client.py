@@ -36,6 +36,7 @@ import threading
 import time
 import types
 import unittest
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import mock
@@ -2240,13 +2241,16 @@ class _ResettingServer:
 
 
 class _AnswerThenDropServer:
-    """Reads each request and records its request line, then either answers a
-    status line and part of a body and RSTs (`after_status=True`), or closes
-    with no answer at all (FIN: RemoteDisconnected on the client). Either way
-    the request reached the handler, so the client must not send it again."""
+    """Reads each request and records its request line, then ends it one of
+    three ways: `answer-then-rst` answers a status line and part of a body and
+    RSTs; `close` closes with no answer (FIN: RemoteDisconnected on the
+    client); `rst` RSTs with no answer (a bare ECONNRESET, as the droid's
+    response-deadline override sends after its handler ran). Every way the
+    request reached the handler, so the client must not send a POST again."""
 
-    def __init__(self, after_status: bool):
-        self.after_status = after_status
+    def __init__(self, end: str):
+        assert end in ("answer-then-rst", "close", "rst"), end
+        self.end = end
         self.requests: list[bytes] = []
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.bind(("127.0.0.1", 0))
@@ -2270,8 +2274,9 @@ class _AnswerThenDropServer:
             except OSError:
                 return
             self.requests.append(self._read_request(conn).split(b"\r\n")[0])
-            if self.after_status:
+            if self.end == "answer-then-rst":
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+            if self.end != "close":
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             conn.close()
 
@@ -2371,7 +2376,7 @@ class HttpStepPacing(unittest.TestCase):
     def test_a_reset_after_the_status_line_fails_and_sends_the_post_once(self):
         # The droid answered, so its handler ran: a retry would run the
         # sequence twice. The limiter never resets after a status line.
-        server = _AnswerThenDropServer(after_status=True)
+        server = _AnswerThenDropServer("answer-then-rst")
         ok, out = self.post_once(server)
         self.assertFalse(ok)
         self.assertIn("[HTTP-FAILED]", out)
@@ -2380,11 +2385,40 @@ class HttpStepPacing(unittest.TestCase):
 
     def test_a_post_closed_without_an_answer_is_not_sent_again(self):
         # RemoteDisconnected: the whole request went out before the close.
-        server = _AnswerThenDropServer(after_status=False)
+        server = _AnswerThenDropServer("close")
         ok, out = self.post_once(server)
         self.assertFalse(ok)
         self.assertNotIn("[HTTP-RETRY]", out)
         self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_post_reset_after_it_was_read_is_not_sent_again(self):
+        # No status line, but the handler had the request: the droid's
+        # response-deadline override resets after the handler acted.
+        server = _AnswerThenDropServer("rst")
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_get_reset_after_it_was_read_is_retried(self):
+        server = _AnswerThenDropServer("rst")
+        side = self.side(server, min_gap=0.0, reset_backoff=0.0)
+        ok, out = self.request(side, "/api/config")
+        self.assertIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"GET /api/config HTTP/1.1"] * 2)
+
+    def test_a_reset_while_sending_may_be_resent_for_any_method(self):
+        # urllib wraps a failure while it connects and sends in a URLError;
+        # that reset came before the droid had the request.
+        while_sending = urllib.error.URLError(ConnectionResetError(104, "reset"))
+        after_sending = ConnectionResetError(104, "reset")
+        retryable = console_client.HttpSideChannel._retryable_reset
+        self.assertIsNotNone(retryable(while_sending, "POST"))
+        self.assertIsNone(retryable(after_sending, "POST"))
+        self.assertIsNotNone(retryable(after_sending, "GET"))
+        self.assertIsNone(retryable(urllib.error.URLError(ConnectionRefusedError()), "GET"))
+
 
 
 class HttpStepsEndToEnd(unittest.TestCase):

@@ -245,12 +245,14 @@ each run its own directory. `tasks/` is gitignored and a natural home for one.
 **Pacing.** The droid resets connections that arrive faster than about 8 a
 second, so the client leaves at least 0.15 s between one `http` step's
 connection and the next, and retries a reset once after 0.5 s (printed as
-`[HTTP-RETRY]`). Only a reset that comes before any answer is retried, the way
-the droid refuses a connection: a reset after the droid has started answering,
-or a POST it closed without answering, is a failed step, because the request
-already reached it and sending it again could run a sequence twice. A sheet
-needs no `listen` lines to space its `http` steps; a second reset is a failed
-step.
+`[HTTP-RETRY]`). A GET is retried on any reset or close before the droid
+answers. A POST is retried only on a reset while the request is still being
+sent, before the droid has all of it. Any later reset, or a close without an
+answer, is a failed step: the droid can reset a connection after its handler
+has acted, and sending a POST again could run a sequence twice. That costs a
+POST the accept limiter refused, which then fails visibly; with the pacing
+that is rare. A sheet needs no `listen` lines to space its `http` steps; a
+second reset is a failed step.
 
 **What it prints.** The step's marker, the answer's status line, then the body
 as the droid sent it:
@@ -307,6 +309,7 @@ the `[console] <port> @ ... (scripted)` attach line and any error go to stderr.
 | `--- http <method> <url> [body=b'...'] ---` | An `http` step about to go out, with the exact form body a POST sends. |
 | `HTTP <code> <reason> (<n> bytes, <type>)` | The droid's answer to it, followed by the body as sent. Any status is an answer. |
 | `--- kept <path> (<n> bytes, HTTP <code>) ---` | The answer was written to `<path>` in `--run-dir`. |
+| `[HTTP-RETRY] <method> <url>: <why>; trying once more in <n>s (...)` | A reset the client may resend (see Pacing); one more try follows. |
 | `[HTTP-FAILED] <method> <url>: <why>` | No answer at all, or one that could not be kept. The run carries on. |
 | `[HTTP-SKIPPED] <method> <path>: --no-http ...` | Nothing was sent: `--no-http` said this board has no network. |
 
