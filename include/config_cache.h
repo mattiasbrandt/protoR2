@@ -38,6 +38,10 @@ struct RcAudioCategorySnapshot;  // include/rc_action_dispatcher.h
 void configCacheRead(ConfigSnapshot* out);
 void configCacheReadDome(DomeConfig* out);
 bool configCacheDomeEnabled();
+// Whether the Foot Drive is switched on (enable_drive, AtReboot): one bool,
+// without a ConfigSnapshot on a task's frame. DriveTask reads the same field
+// once at its start and idles for the whole boot when it is off.
+bool configCacheDriveEnabled();
 // Whether the Output at `boardOutputIndex` in include/board_outputs.h's
 // BOARD_OUTPUTS is ticked as wired - boardOutputIsWired() on the live config,
 // without copying a whole snapshot (config_store.h's static_assert has its

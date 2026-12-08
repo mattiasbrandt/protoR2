@@ -368,6 +368,14 @@ bool configCacheDomeEnabled() {
     return enabled;
 }
 
+bool configCacheDriveEnabled() {
+    bool enabled;
+    taskENTER_CRITICAL(&configCacheMux);
+    enabled = configCache.system.enable_drive;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return enabled;
+}
+
 uint8_t configCacheServoOutputCount() {
     uint8_t count;
     taskENTER_CRITICAL(&configCacheMux);
