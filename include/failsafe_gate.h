@@ -58,6 +58,17 @@ void failsafeClear(FailsafeLayer layer);
 // Check if any failsafe layer is active.
 bool failsafeIsActive();
 
+// Check if any failsafe layer other than WEB_TIMEOUT is active: the Latching
+// Estop (ESTOP, WATCHDOG_RESET) or lost radio contact (SBUS_HW,
+// SBUS_WATCHDOG, raised at boot until the first radio frame). Same lock as
+// failsafeIsActive(), no heap.
+//
+// For the Foot Kill Line while a SyRen shares the Sabertooth's drive wire
+// (include/foot_kill_line.h, #599): there the web drive timeout leaves the
+// line, and so the dome's S2, alone. Call it outside any robotStateMux
+// section: it takes that lock itself.
+bool failsafeIsActiveExceptWebTimeout();
+
 // Explicit ESTOP clear: only this function can clear the ESTOP layer.
 // Called from api_estop.cpp when operator requests estop/clear.
 void failsafeClearEstop();
