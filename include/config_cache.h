@@ -41,6 +41,9 @@ bool configCacheDomeEnabled();
 // Whether the Foot Drive is switched on (enable_drive, AtReboot): one bool,
 // without a ConfigSnapshot on a task's frame. DriveTask reads the same field
 // once at its start and idles for the whole boot when it is off.
+// It returns the SAVED value, which a not-yet-applied write can change: read
+// it only in setup(), before any config write can land. The boot-effective
+// value is configCacheReadActiveComponentToggle().
 bool configCacheDriveEnabled();
 // Whether the Output at `boardOutputIndex` in include/board_outputs.h's
 // BOARD_OUTPUTS is ticked as wired - boardOutputIsWired() on the live config,

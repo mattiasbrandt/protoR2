@@ -16,11 +16,12 @@
 //
 // What domeSyrenWrite() returns is what reached the wire, never what was put:
 // the Dome Bearing integrates it, and the reverse-follow wire and the dome's
-// sent-share readout report it. With the Foot Drive switched off (enable_drive, AtReboot),
-// DriveTask idles for the whole boot and the Sabertooth's send() never runs,
-// so no dome packet goes and the share returned is 0 (#584). The power still
-// goes into the mailbox, the SyRen stays bound, and nothing falls back to
-// another wire: the dome simply does not turn, and its readouts say so.
+// sent-share readout report it. With the Foot Drive switched off
+// (enable_drive, AtReboot), DriveTask idles for the whole boot and the
+// Sabertooth's send() never runs, so no dome packet goes and the share
+// returned is 0 (#584). The power still goes into the mailbox, the SyRen
+// stays bound, and nothing falls back to another wire: the dome simply does
+// not turn, and its readouts say so.
 //
 // The mailbox's contract, which this file holds to:
 //   - the wake request goes up before the first put, so no packet reaches a
