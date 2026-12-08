@@ -51,6 +51,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import setting_declarations
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / ".claude" / "skills" / "coordinate-epic"
 TEMPLATE = SKILL_DIR / "worker-brief.md"
@@ -91,9 +93,9 @@ def gate_json(slug: str) -> str:
 FENCED_LINE_RE = re.compile(r"^--fenced(?:[ =](.*))?$")
 
 
-# A ticket that declares a droid Setting: one of the macros
-# tools/setting_declarations.py reads a Setting from, or the words.
-NEW_SETTING_RE = re.compile(r"\bPA_(?:RANGE|BOOL|WORDS|MEMBER)\(|\bnew Setting\b")
+# A ticket that declares a Setting says so in words, in any case. The macro
+# half of the match is setting_declarations.setting_macros(), read when needed.
+NEW_SETTING_WORDS_RE = re.compile(r"\b(?:new|member) setting\b", re.IGNORECASE)
 # Where a Setting's operator words live (tools/check_setting_words.py).
 SETTING_WORDS_FILE = "data/web_api.js"
 
@@ -173,6 +175,15 @@ def fences_cover(fences: list[str], path: str) -> bool:
                for spec in fences if spec.strip("/"))
 
 
+def declares_setting(body: str) -> bool:
+    """True when the body names a Setting helper (droid or audio, every one
+    tools/setting_declarations.py reads from src/config_settings.cpp) or says
+    "new Setting" / "member Setting"."""
+    macros = "|".join(map(re.escape, setting_declarations.setting_macros()))
+    return bool(NEW_SETTING_WORDS_RE.search(body)
+                or (macros and re.search(rf"\bPA_(?:{macros})\(", body)))
+
+
 def setting_words_warning(issue: int, body: str, fences: list[str]) -> str | None:
     """Why the brief may block its worker, or None.
 
@@ -180,7 +191,7 @@ def setting_words_warning(issue: int, body: str, fences: list[str]) -> str | Non
     tools/check_setting_words.py fails the gate; a pin that fences that file
     leaves the worker no way through. That is what blocked #579.
     """
-    if not fences_cover(fences, SETTING_WORDS_FILE) or not NEW_SETTING_RE.search(body):
+    if not fences_cover(fences, SETTING_WORDS_FILE) or not declares_setting(body):
         return None
     return (f"#{issue} declares a new Setting and the pin fences {SETTING_WORDS_FILE}: a Setting"
             f" needs its SETTING_WORDS line there (tools/check_setting_words.py), so unfence it"
@@ -295,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         # A warning, not a refusal: the coordinator may mean the fence.
         try:
             warning = setting_words_warning(args.issue, _issue_body(args.issue), fences)
-        except PinError as err:
+        except (PinError, OSError) as err:
             warning = f"could not check the ticket for a new Setting; {err}"
         if warning:
             print(f"make_brief: warning: {warning}", file=sys.stderr)

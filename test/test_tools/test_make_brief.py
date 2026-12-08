@@ -152,6 +152,15 @@ class NewSettingWarning(_StubbedPin):
         self.assertIn("declares a new Setting", err)
         self.assertIn("SETTING_WORDS", err)
 
+    def test_an_audio_setting_macro_and_lowercase_words_warn(self):
+        for body in ('PA_OPTIONAL_TRACK("chirp", "snd_chirp", Immediate, snd_chirp),',
+                     'PA_AUDIO("x", "k", Immediate, m, 0, 9, 0, AudioTracks)',
+                     "adds a new setting for the dome", "a member setting for the dome"):
+            with self.subTest(body=body):
+                self.body = body
+                _, _, err = self.brief(_pin("543pwm", "--fenced data/"))
+                self.assertIn("SETTING_WORDS", err)
+
     def test_the_words_with_the_file_itself_fenced_warn(self):
         self.body = "Adds a new Setting for the dome."
         _, _, err = self.brief(_pin("543pwm", "--fenced data/web_api.js"))
