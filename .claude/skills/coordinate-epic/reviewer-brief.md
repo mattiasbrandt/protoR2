@@ -18,7 +18,8 @@ the per-slice part, two headings and the text under each:
     <the risks this slice carries: invariants, call sites, copy, ADRs>
 
 Start the reviewer with `tools/herdr_capped_agent.py --brief` in the slice's
-worktree, and wait with `tools/wait_worker.py --review {REVIEW_FILE}`.
+worktree, and wait with `tools/wait_worker.py --review {REVIEW_FILE} --since`,
+its instant recorded before the reviewer starts (SKILL.md "Reporting").
 
 The pre-closure epic review (SKILL.md "Epic review") renders from this same
 template: `--issue <epic>`, `--worktree <epic checkout>`, `--base <epic-base>`,

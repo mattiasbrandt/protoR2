@@ -211,7 +211,7 @@ from the epic's coordination section rather than from memory.
   (sent as "Read <file> in full, then carry it out end to end.") or
   `--prompt "<text>"` (sent as it is).
   It waits for `working` and, on a stall, prints the screen without re-sending.
-  TUI only; in the Herdr app it refuses.
+  TUI only; in the Herdr app it refuses. Start the wait on it first (Reporting).
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
@@ -320,7 +320,8 @@ reporting passes that never ran. In the worker's worktree, personally:
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
    slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
    standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
-   `REVIEW_DONE`; wait on that with `wait_worker.py --review` (Reporting). The operator asked for this on 2026-12-05 (#543): a
+   `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
+   its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
@@ -439,10 +440,13 @@ slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
 
    ```
    python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
+   since=$(date -u +%FT%TZ)
    python3 tools/herdr_capped_agent.py --name review-epic-<epic> --cwd <epic checkout> --brief /tmp/brief-review-epic-<epic>.md
+   python3 tools/wait_worker.py --review /tmp/review-<epic>.md --since "$since"
    ```
 
-   Wait on `/tmp/review-<epic>.md`; route each finding.
+   The instant comes before the reviewer starts (Reporting). Route each
+   finding.
 2. Then give the operator the exact line for Codex, run from the epic
    checkout: `/codex:adversarial-review --background --base <epic-base sha>
    challenge <the combinations, one line>`. Check each finding, then route it.
@@ -600,9 +604,10 @@ Pass `--file` only when a gate runs, or the wait never fires; under
 `--new-head` a commit made after the gate run also keeps it from firing, since
 the file then names an older HEAD. An idle pane is not that signal: the gate
 runs in a sibling pane. On a rework the old done line and gate file are still
-there, so start the wait before you send the rework; `--clear-done` drops the
-old done line, and a worker that blocks without committing is then seen at once:
-`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
+there, so the wait starts before you send the rework (the rule below);
+`--clear-done` drops the old done line, and a worker that blocks without
+committing is then seen at once:
+`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$since" --new-head <worktree> [--file ...]`.
 
 **Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
 #531 coordinator wrote 14 of them in one session). It waits for the first of
@@ -612,9 +617,26 @@ of several worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
 A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
 to the same path from firing on the last one:
-`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$(date -u +%FT%TZ)"`.
-Start either wait before the commit or the review it waits for: the start HEAD
-and the `--since` instant are taken when it starts.
+`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"`.
+
+**A wait's instant is taken before the dispatch it waits for.** This is the
+one rule for every wait on a reviewer or a worker: a first start, a re-review,
+a rework. `--since` counts only what changed after its instant, and
+`--new-head` and `--gate` only a HEAD that moved after the wait started. A
+review or a gate that ends before that instant (after an interruption, say)
+is never fresh enough, and the wait times out after two hours (`--timeout`,
+default 7200 s). Dropping `--since` instead lets the last round's file end
+the wait. So record the instant, then dispatch, then wait:
+
+```
+since=$(date -u +%FT%TZ)
+python3 tools/herdr_capped_agent.py --name <agent> ...
+python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"
+```
+
+A wait with `--new-head` or `--gate` reads the worktree's HEAD when it starts,
+so it starts before the dispatch: record `since`, start the wait in the
+background, then send the brief or the rework.
 
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 
