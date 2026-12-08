@@ -54,8 +54,9 @@ comment whose first line is {PIN_MARKER}), the comments routed onto it from
 other tickets, and the worker's status comment (first line {STATUS_MARKER}).
 The worker's status comment is claims, not facts: check each against the
 code. `gh issue view {ISSUE} --comments` shows them all. When #{ISSUE} is an
-epic, its sub-issues are the spec too, and what you look for is what breaks
-between them.
+epic, it has no coordinator pin and no worker status comment: its sub-issues
+are the spec, their pins and status comments are the record to read, and what
+you look for is what breaks between them.
 
 WHAT THE SLICE DOES
 {SLICE_DOES}

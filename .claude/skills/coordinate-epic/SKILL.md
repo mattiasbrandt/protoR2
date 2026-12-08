@@ -33,20 +33,16 @@ duplicates them:
 
 ## Session start
 
-Before new work, route what earlier sessions left in panes. List the agents
-in your workspace that have stopped:
+Before new work, list your workspace's stopped agents:
 
 ```
 herdr agent list | jq -r --arg ws "${HERDR_PANE_ID%%:*}" '.result.agents[] | select(.workspace_id == $ws and .agent_status != "working") | "\(.name // "-") \(.pane_id) \(.cwd)"'
 ```
 
-(Herdr app: `hc ls --all`.) For every finished worker or review pane, read
-its output
-(`herdr agent read <name or pane id> --source recent-unwrapped --lines 200`,
-and `/tmp/review-<n>.md` for a reviewer) and check it reached a ticket. Route
-what did not (critic step 7) before dispatching or merging anything. On #585
-a pre-dispatch review in an earlier session's pane had found that a SyRen
-cannot hear 115200, and its findings were never read.
+(App: `hc ls --all`.) Read each finished worker or review pane
+(`herdr agent read <name or pane id> --source recent-unwrapped --lines 200`;
+`/tmp/review-<n>.md`, or its `.draft` if never finished); route what never
+reached a ticket (critic step 7) before anything else.
 
 ## Epic creation (when starting from findings or a plan)
 
@@ -250,10 +246,9 @@ from the epic's coordination section rather than from memory.
   brief's gate command, so the gate's fenced-paths row rejects the edit. A
   prose "Fences" paragraph is no fence: #543's gate ran with none. Pass the
   same `--fenced` to any gate run of your own on that slice. Per-slice
-  suites are off (#464), and you run them once per merge (Integration):
-  do not put a `--mutations` expectation in the brief and do not grant a
-  waiver so the worker can write a test. A flat test total is the normal
-  result. The gate's suite rows skip themselves.
+  suites are off (#464): do not put a `--mutations` expectation in the brief
+  and do not grant a waiver so the worker can write a test. A flat test total is
+  the normal result. The gate's suite rows skip themselves.
 
 ## Pins
 
@@ -375,25 +370,20 @@ reporting passes that never ran. In the worker's worktree, personally:
 
 Merge reviewed branches into `<base>` one at a time, oldest-reviewed
 first; later conflicting branches rebase onto the updated base before their
-review completes. Do not re-run the slice gate for its suites (#464). The
-production diffs were the acceptance.
+review completes. Do not re-run the slice gate for its suites (#464).
 
-**Run the suites once per merge, yourself.** After each accepted merge, in a
-pane, from the checkout holding `<base>`:
+**You run the suites once per merge** (close sequence below), from the
+`<base>` checkout:
 
 ```
 python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- env PROTOR2_SUITES=1 make -k test test-web
 ```
 
-`-k` runs the web suite when the native one fails; `GATE_EXIT=0` is green, and
-the native suite takes about 2 minutes. A red result is routed at once, before
-the next merge (critic step 7): to the slice just merged if it caused it,
-otherwise to the ticket whose merge did - find it with
-`git bisect start --first-parent <base> <last green merge>` and
-`git bisect run env PROTOR2_SUITES=1 make test` (or `test-web`), then
-`git bisect reset`. It is never a worker's job, and per-slice suites stay off.
-On #558 two suites went red on the epic tip (#580, #585) and #572 left one red
-until #574 ran it; CI would have shown them only on the closure PR.
+`GATE_EXIT=0` is green (about 2 minutes). A red keeps the ticket and pane open
+and is routed before the next merge (critic step 7): to this slice if it caused
+it, else to the ticket whose merge did, reopened (`git bisect start
+--first-parent <base> <last green merge>`, `git bisect run env PROTOR2_SUITES=1
+make test`, `git bisect reset`). Workers never run them.
 
 **Measure the filesystem image in the same pass**, with `make
 check-build-budgets` - it images the filesystem and counts allocated blocks for
@@ -410,10 +400,10 @@ imager to answer it.
 Nothing is pushed to origin until the operator explicitly says so.
 
 **A slice is not finished until its pane is closed.** The sequence is one
-motion, in this order: accept -> tick the criteria -> merge -> close the
-ticket -> **close the worker's Herdr pane** (and its tab once that was its
-last pane). Before closing, check the worker is genuinely done rather than
-merely idle: `git status` clean in its worktree, its branch listed by
+motion, in this order: accept -> tick the criteria -> merge -> suites green
+on `<base>` -> close the ticket -> **close the worker's Herdr pane** (and its
+tab once that was its last pane). Before closing, check the worker is
+genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
 `git branch --merged <base>`, its ticket closed. An idle pane left open reads
 as a worker still holding the slice, and the next wave's tab lands beside a
 ghost. Close only panes and tabs you created; another session may be in a
@@ -435,36 +425,26 @@ closing should die with its pane; if it does not, kill the browser process and
 say so in the status comment. Never kill a browser you cannot trace to a
 worktree you own - it may be the operator's own session.
 
-## Epic review (after the last build slice, before the Closing Ticket's bench)
+## Epic review (before the Closing Ticket's bench)
 
-A slice reviewer sees one slice, so the gaps between slices fall through. On
-#558 all 14 slice reviews passed, and four defects came after: #584 Points
-drift, #585 a SyRen that cannot hear 115200, and in #586 and #587 a SyRen left
-turning after a reboot and a wrong refusal text, found by Codex.
+Slice reviews miss what falls between slices (#558). Once the last build
+slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
+`git merge-base main <base>`.
 
-Once the last build slice merges, review the epic's whole diff,
-`git diff <epic-base>..<tip>`: `<epic-base>` is `git merge-base main <base>`
-and `<tip>` is `<base>`'s tip.
-
-1. One capped reviewer pane. Its focus file `/tmp/focus-epic-<epic>.md` names
-   the merged sub-issues under `## What the slice does`, and the combinations
-   under `## Check specifically`: pairs of Settings, a component switched off,
-   boot order, a refusal and the page that words it. From the epic checkout
-   at the tip:
+1. One capped reviewer pane. Focus file `/tmp/focus-epic-<epic>.md`: the
+   merged sub-issues under `## What the slice does`; under `## Check
+   specifically`, combinations - pairs of Settings, a component switched off,
+   boot order, a refusal and the page that words it. From the epic checkout:
 
    ```
    python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
    python3 tools/herdr_capped_agent.py --name review-epic-<epic> --cwd <epic checkout> --brief /tmp/brief-review-epic-<epic>.md
    ```
 
-   The brief's `<epic-base>...HEAD` is the same range, since `<epic-base>` is
-   an ancestor of the tip. Wait on `/tmp/review-<epic>.md` (Reporting) and
-   route each finding (critic step 7).
-2. Then recommend the operator's Codex review, with the exact line, run from
-   the epic checkout:
-   `/codex:adversarial-review --background --base <epic-base sha> challenge how the slices combine: pairs of Settings, a component switched off, boot order, a refusal and the page that words it`.
-   Its findings are claims: check each against the code and route it like the
-   reviewer's.
+   Wait on `/tmp/review-<epic>.md`; route each finding.
+2. Then give the operator the exact line for Codex, run from the epic
+   checkout: `/codex:adversarial-review --background --base <epic-base sha>
+   challenge <the combinations, one line>`. Check each finding, then route it.
 
 ## Device verification (serialized - coordinator + operator, never workers)
 
@@ -612,9 +592,8 @@ or `WORKER_DONE: blocked` (a trailing `//` signature does not count). The gate
 JSON alone is not that signal: a gate run made mid-slice writes
 `{"ok": true}` while the worker is still writing its report, and a `--file`
 watcher fired on exactly that on 2026-10-05. Wait on the comment, adding the
-file when the brief names one: the comment's token alone says blocked, and ok
-needs the gate file to say ok too. A blocked comment carries `### Blocked
-because`, and an operator decision `### For the operator`:
+file when the brief names one: the comment alone says blocked; ok needs the
+gate file to say ok too:
 `python3 tools/wait_worker.py --issue <n> --marker '<!-- worker-status-<n>-<s> -->' [--file /tmp/slice-<s>.json]`.
 Pass `--file` only when a gate runs, or the wait never fires; under
 `--new-head` a commit made after the gate run also keeps it from firing, since
