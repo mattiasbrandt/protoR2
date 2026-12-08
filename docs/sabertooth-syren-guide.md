@@ -65,6 +65,9 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 - Fit a 10k resistor from S1 to 0V. Printed Droid, ShadowMD and Padawan360 all
   give it for a dome that moves by itself after power-up; treat it as required
   wiring.
+- The feet's packets and the dome's stops reach the SyRen before its wake byte,
+  the byte it learns the wire's speed from. That it still learns the speed after
+  a cold power-up is *expected, unverified*.
 - Never power the board from the SyRen's 5V terminal. It gives 100 mA, and only
   10 mA above 12.6 V.
 
@@ -74,6 +77,7 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   (#563). It matters on a slope.
 - The SyRen 10 documents no serial timeout, and the droid arms none. The dome
   relies on the droid sending it a stop.
+- A restart stops a turning dome as soon as the drive task runs, not 2 s later.
 - With the dome or the Foot Drive switched off, the droid keeps sending the
   SyRen stops, so a restart in the middle of a dome turn still stops the dome.
 - On the Artoo PCB, if the drive task freezes, a packet-serial SyRen keeps the
