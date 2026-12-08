@@ -48,7 +48,9 @@ Pass both when you have both. Without --issue the file is the only signal.
 
 On a blocked exit, stderr carries the status comment's "### Blocked because"
 section and, when --file or --gate names a gate JSON, every check row with
-"passed": false (label, detail, notes). A "### For the operator" section is
+"passed": false (label, detail, notes) - from a --file only when it is fresh
+for this wait; otherwise one line says there is no gate file there, or why
+the one there does not count. A "### For the operator" section is
 printed on any worker exit. stdout stays the one line naming the event.
 
 A rework leaves the previous slice's done line and gate file in place, and a
@@ -209,21 +211,33 @@ def _verdict_from_file(path: Path, since: datetime | None = None,
     since: the file must have been modified after it. head: the gate run must
     have been made on that commit (the JSON's gate.head).
     """
-    if not path.is_file():
+    if not path.is_file() or not _modified_after(path, since):
         return None
-    if not _modified_after(path, since):
+    data = _gate_data(path)
+    if data is None or not _gate_head_is(data, head):
         return None
+    return "ok" if data["ok"] else "blocked"
+
+
+def _gate_data(path: Path) -> dict | None:
+    """The gate file as a JSON object with a boolean "ok", or None when there
+    is no such file or it cannot be read as one (absent, half-written, not
+    JSON, no boolean "ok")."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if not isinstance(data, dict) or "ok" not in data:
+    if not isinstance(data, dict) or not isinstance(data.get("ok"), bool):
         return None
-    if head is not None:
-        gate = data.get("gate")
-        if not isinstance(gate, dict) or gate.get("head") != head:
-            return None
-    return "ok" if data["ok"] is True else "blocked" if data["ok"] is False else None
+    return data
+
+
+def _gate_head_is(data: dict, head: str | None) -> bool:
+    """True when no head is asked for, or the run was made on it (gate.head)."""
+    if head is None:
+        return True
+    gate = data.get("gate")
+    return isinstance(gate, dict) and gate.get("head") == head
 
 
 def _modified_after(path: Path, since: datetime | None) -> bool:
@@ -263,23 +277,56 @@ def _combined(comment: str | None, file: str | None) -> str | None:
     return comment
 
 
+def _file_state(args, since, start_head) -> tuple[str | None, str | None]:
+    """(verdict, why_not) for --file: the verdict when the file is fresh, else
+    None and why it does not count - "missing" for no readable gate file, or
+    the reason an existing one is not fresh. Fresh means modified after
+    --since and, with --new-head, a run on a HEAD that moved past the start.
+    The one freshness rule both the verdict and the blocked report's gate rows
+    use. A failed HEAD read raises CalledProcessError: the caller says whether
+    it retries."""
+    data = _gate_data(args.file)
+    if data is None:
+        return None, "missing"
+    if not _modified_after(args.file, since):
+        return None, "older than this wait"
+    if start_head is not None:
+        head = _head(args.new_head)
+        if head == start_head:
+            return None, f"{args.new_head} has no commit since this wait started"
+        if not _gate_head_is(data, head):
+            return None, f"a run on another HEAD than {args.new_head}'s {head[:8]}"
+    return ("ok" if data["ok"] else "blocked"), None
+
+
 def _file_verdict(args, since, start_head) -> str | None:
-    """--file's verdict, or None while it is not fresh: modified after --since
-    and, with --new-head, a run on a HEAD that moved past the start. The one
-    freshness rule both the verdict and the blocked report's gate rows use."""
+    """--file's verdict this round, or None while it is absent or not fresh."""
     if args.file is None:
         return None
-    if start_head is None:
-        return _verdict_from_file(args.file, since)
     try:
-        head = _head(args.new_head)
+        verdict, _why_not = _file_state(args, since, start_head)
     except subprocess.CalledProcessError as exc:
+        # The wait loop calls this again next round, so this one is a retry.
         print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); retrying",
               file=sys.stderr)
         return None
-    if head == start_head:
+    return verdict
+
+
+def _gate_note(args, since, start_head) -> str | None:
+    """None when --file is fresh, so the report prints its failed rows; else
+    the one line the report prints instead. Called once, at exit: nothing is
+    retried here."""
+    try:
+        verdict, why_not = _file_state(args, since, start_head)
+    except subprocess.CalledProcessError as exc:
+        return (f"(gate file not checked: reading HEAD of {args.new_head} failed: "
+                f"{exc.stderr.strip()[:200]})")
+    if verdict is not None:
         return None
-    return _verdict_from_file(args.file, since, head)
+    if why_not == "missing":
+        return f"(no gate file at {args.file})"
+    return f"(gate file is not fresh for this wait: {why_not})"
 
 
 def _worker_event(args, since, start_head) -> str | None:
@@ -356,10 +403,11 @@ def _failed_rows(path: Path) -> list[str]:
 
 
 def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None,
-            gate_fresh: bool = True) -> None:
+            gate_note: str | None = None) -> None:
     """On stderr, so stdout stays the one line naming the event: the worker's
     `### Blocked because` and `### For the operator` sections, and the gate
-    rows that failed."""
+    rows that failed. gate_note, when given, is printed instead of the rows:
+    the file is absent or not fresh for this wait (_gate_note)."""
     if issue is not None and marker:
         try:
             body = _status_body(issue, marker)
@@ -383,8 +431,8 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
                 print(decisions, file=sys.stderr)
     if verdict == "blocked" and gate_file is not None:
         print(f"--- Gate rows with passed: false ({gate_file}) ---", file=sys.stderr)
-        if not gate_fresh:
-            print("(gate file is older than this wait)", file=sys.stderr)
+        if gate_note is not None:
+            print(gate_note, file=sys.stderr)
         else:
             rows = _failed_rows(gate_file)
             print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
@@ -479,11 +527,11 @@ def main(argv: list[str] | None = None) -> int:
             verdict = _worker_event(args, since, start_head)
             if verdict is not None:
                 print(f"WORKER_DONE: {verdict}", flush=True)
-                # With --issue the comment decided, so the file may be a
-                # previous run's: its rows are shown only if it passes the
+                # With --issue the comment decided, so the file may be absent
+                # or a previous run's: its rows are shown only if it passes the
                 # same freshness checks the verdict would have applied.
-                fresh = _file_verdict(args, since, start_head) is not None
-                _report(verdict, args.issue, args.marker, args.file, fresh)
+                note = _gate_note(args, since, start_head) if args.file is not None else None
+                _report(verdict, args.issue, args.marker, args.file, note)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
             verdict = _gate_event(worktree, gate_json, gate_start, since)

@@ -160,8 +160,54 @@ class WaitWorker(unittest.TestCase):
                       "--since", "2026-12-07T11:00:00Z"])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("needs a decision", err)
-        self.assertIn("(gate file is older than this wait)", err)
+        self.assertIn("(gate file is not fresh for this wait: older than this wait)", err)
         self.assertNotIn("native tests", err)
+
+    def test_a_blocked_exit_with_no_gate_file_says_there_is_none(self):
+        # Not "older than this wait": there is no file at all, or none that
+        # reads as a gate run.
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            for content in (None, "{not json", json.dumps({"ok": "yes"})):
+                gate = Path(tmp) / "gate.json"
+                if content is not None:
+                    gate.write_text(content)
+                code, out, err = self._wait_with_stderr(
+                    mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
+                          "--since", "2026-12-07T11:00:00Z"])
+                self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+                self.assertIn(f"(no gate file at {gate})", err)
+                self.assertNotIn("not fresh", err)
+
+    def test_a_blocked_exit_names_a_gate_file_from_another_head_as_not_fresh(self):
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            commit = self._repo(tmp)
+            old = commit()
+            gate = Path(tmp) / "gate.json"
+            gate.write_text(json.dumps({"ok": False, "gate": {"head": old}, "checks": [
+                {"label": "native tests", "detail": "3/4", "passed": False, "skipped": False,
+                 "notes": []}]}))
+            calls = []
+
+            def head(wt, real=mod._head):
+                calls.append(1)
+                return old if len(calls) == 1 else real(wt)
+            mod._head = head
+            new = commit()
+            code, out, err = self._wait_with_stderr(
+                mod, ["--issue", "1", "--marker", marker, "--file", str(gate), "--new-head", tmp])
+        self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+        self.assertIn(f"(gate file is not fresh for this wait: a run on another HEAD than "
+                      f"{tmp}'s {new[:8]})", err)
+        self.assertNotIn("native tests", err)
+        self.assertNotIn("retrying", err)
 
     def test_a_blocked_comment_without_the_section_says_so(self):
         mod = self._mod()
