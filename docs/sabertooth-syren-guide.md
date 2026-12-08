@@ -80,10 +80,12 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 - A restart stops a turning dome as soon as the drive task runs, not 2 s later.
 - With the dome or the Foot Drive switched off, the droid keeps sending the
   SyRen stops, so a restart in the middle of a dome turn still stops the dome.
-- On the Artoo PCB, if the drive task freezes, a packet-serial SyRen keeps the
+- On either board, if the drive task freezes, a packet-serial SyRen keeps the
   dome turning at its last speed until the watchdog restarts the Body Controller, a
-  few seconds. The feet stop on the Sabertooth's own timeout.
-- For a hard dome stop on the Artoo PCB, wire the SyRen in R/C mode to the DOME
+  few seconds. The feet stop on the Sabertooth's own timeout. On FireBeetle 2 the
+  stop wire holds its level too: only a Latching Estop or a lost radio drops it
+  before the restart.
+- For a hard dome stop on either board, wire the SyRen in R/C mode to the DOME
   pin instead (below).
 
 ### The optional stop wire
