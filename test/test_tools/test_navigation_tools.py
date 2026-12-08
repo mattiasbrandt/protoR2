@@ -164,23 +164,38 @@ class WaitWorker(unittest.TestCase):
         self.assertNotIn("native tests", err)
 
     def test_a_blocked_exit_with_no_gate_file_says_there_is_none(self):
-        # Not "not fresh": there is no file at all, or none that
-        # reads as a gate run.
+        # Not "not fresh": there is no file at the path at all.
         mod = self._mod()
         marker = "<!-- m -->"
         body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
         mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
         with tempfile.TemporaryDirectory() as tmp:
-            for content in (None, "{not json", json.dumps({"ok": "yes"})):
-                gate = Path(tmp) / "gate.json"
-                if content is not None:
-                    gate.write_text(content)
-                code, out, err = self._wait_with_stderr(
-                    mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
-                          "--since", "2026-12-07T11:00:00Z"])
-                self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
-                self.assertIn(f"(no gate file at {gate})", err)
-                self.assertNotIn("not fresh", err)
+            gate = Path(tmp) / "gate.json"
+            code, out, err = self._wait_with_stderr(
+                mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
+                      "--since", "2026-12-07T11:00:00Z"])
+        self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+        self.assertIn(f"(no gate file at {gate})", err)
+        self.assertNotIn("not fresh", err)
+
+    def test_a_blocked_exit_with_an_unreadable_gate_file_says_one_is_there(self):
+        # A file is there, half-written or not a gate run: never "no gate file".
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            for content in (b"{not json", json.dumps({"ok": "yes"}).encode(), b"\xff\xfe"):
+                with self.subTest(content=content):
+                    gate.write_bytes(content)
+                    code, out, err = self._wait_with_stderr(
+                        mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
+                              "--since", "2026-12-07T11:00:00Z"])
+                    self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+                    self.assertIn("(gate file is not fresh for this wait: "
+                                  "does not read as a gate run)", err)
+                    self.assertNotIn("no gate file", err)
 
     def test_a_blocked_exit_names_a_gate_file_from_another_head_as_not_fresh(self):
         mod = self._mod()

@@ -220,12 +220,17 @@ def _verdict_from_file(path: Path, since: datetime | None = None,
 def _gate_file_state(path: Path, since: datetime | None,
                      head: str | None) -> tuple[str | None, str | None]:
     """(verdict, why_not): the verdict of a fresh gate file, else None and why
-    it does not count - "missing" for no file that reads as a gate run, or
-    the reason an existing one is not fresh. The one freshness rule: the
-    waits, and the blocked report's gate rows, all decide by it."""
+    it does not count - "missing" only when there is no file at the path, or
+    the reason one that is there does not count (unreadable, not a gate run,
+    not fresh). The one freshness rule: the waits, and the blocked report's
+    gate rows, all decide by it."""
     data = _gate_data(path)
     if data is None:
-        return None, "missing"
+        if not path.exists():
+            return None, "missing"
+        # Half-written, not JSON, or no boolean "ok": a file is there, so
+        # saying there is none would send the reader looking for the wrong fault.
+        return None, "does not read as a gate run"
     if not _modified_after(path, since):
         return None, "modified at or before --since"
     if not _gate_head_is(data, head):
