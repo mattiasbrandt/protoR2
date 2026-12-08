@@ -613,8 +613,8 @@ def pin_core_dir(argv: list[str]) -> None:
     the P4 framework into the artoo-esp32 pool (#592). Setting it here, before
     the lock, makes the penv check, the pool record and the exec'd command
     agree on one core. An exported value wins: it is the caller's statement of
-    where the build runs. A command that names no env is left alone, since
-    there is no platform to look up.
+    where the build runs. A command that names no env and has no BUILD_ENV is left
+    alone, since there is no platform to look up.
     """
     if os.environ.get("PLATFORMIO_CORE_DIR"):
         return

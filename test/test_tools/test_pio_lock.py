@@ -291,6 +291,10 @@ class CliCoreDir(unittest.TestCase):
         core, _ = self.core_seen_by(None)
         self.assertEqual(core, "unset")
 
+    def test_a_command_with_no_env_follows_build_env(self):
+        core, _ = self.core_seen_by(None, BUILD_ENV="firebeetle2")
+        self.assertEqual(core, str(self.tmp / ".platformio-p4"))
+
     def test_the_pool_record_names_the_pool_the_build_uses(self):
         # The registry and an exported core disagree: the record (and the
         # rebuild warning, which prints the same path) follows the core the
