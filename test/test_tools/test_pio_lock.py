@@ -299,6 +299,17 @@ class CliCoreDir(unittest.TestCase):
         self.assertEqual(core, "unset")
         self.assertIn("PLATFORMIO_CORE_DIR left unset", stderr)
 
+    def test_build_env_with_no_env_names_no_p4_core_anywhere(self):
+        # The penv check, the pool record and the target field all read the
+        # -e rule pin_core_dir uses: an exported BUILD_ENV is labelled as the
+        # caller's export and names no core.
+        _core, stderr = self.core_seen_by(None, BUILD_ENV="firebeetle2")
+        self.assertIn("penv not checked", stderr)
+        record = self.lock.read_text()
+        self.assertNotIn(".platformio-p4", record)
+        self.assertNotIn("pool:", record)
+        self.assertIn("target: - (BUILD_ENV=firebeetle2 exported, not passed to pio)", record)
+
     def test_the_pool_record_names_the_pool_the_build_uses(self):
         # The registry and an exported core disagree: the record (and the
         # rebuild warning, which prints the same path) follows the core the

@@ -185,21 +185,46 @@ def _git(args: list[str]) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def explicit_envs(command: list[str] | None) -> list[str]:
+    """Every env the command names with -e/--environment, in order.
+
+    Only what pio itself reads. BUILD_ENV is a Makefile variable that pio never
+    sees, and platformio.ini has no default_envs, so a `pio run` with no -e
+    builds every env whatever BUILD_ENV says. Every reader of "which env, which
+    core" in this module starts here, so none of them can name a core the
+    build is not using (#592).
+    """
+    envs = []
+    for index, arg in enumerate(command or []):
+        if arg in ("-e", "--environment") and index + 1 < len(command):
+            envs.append(command[index + 1])
+        elif arg.startswith("--environment="):
+            envs.append(arg.split("=", 1)[1])
+    return envs
+
+
 def build_target(command: list[str] | None) -> str:
-    """The PlatformIO env the command is about to build.
+    """The first PlatformIO env the command names with -e, or "-".
 
     The most useful field in the record: it names which shared framework pool
     the holder is touching, which is the context the pristine-libs fault needs.
+    `pio run -t clean` names no env, and "-" is honest about it. An exported
+    BUILD_ENV is not read: pio never sees it (explicit_envs).
     """
-    if command:
-        for index, arg in enumerate(command):
-            if arg in ("-e", "--environment") and index + 1 < len(command):
-                return command[index + 1]
-            if arg.startswith("--environment="):
-                return arg.split("=", 1)[1]
-    # `pio run -t clean` names no env; BUILD_ENV only shows up here when the
-    # caller exported it, and "-" is honest about the rest.
-    return os.environ.get("BUILD_ENV") or "-"
+    envs = explicit_envs(command)
+    return envs[0] if envs else "-"
+
+
+def record_target(command: list[str] | None) -> str:
+    """The record's `target` field: every -e env, and an exported BUILD_ENV
+    only labelled as the caller's export, never as what the build builds."""
+    envs = explicit_envs(command)
+    if envs:
+        return ",".join(envs)
+    exported = os.environ.get("BUILD_ENV")
+    if exported:
+        return f"- (BUILD_ENV={exported} exported, not passed to pio)"
+    return "-"
 
 
 def ownership_record(
@@ -211,7 +236,7 @@ def ownership_record(
         ("acquired", datetime.now().astimezone().isoformat(timespec="seconds")),
         ("worktree", _git(["rev-parse", "--show-toplevel"]) or os.getcwd()),
         ("branch", _git(["rev-parse", "--abbrev-ref", "HEAD"]) or "-"),
-        ("target", build_target(command)),
+        ("target", record_target(command)),
         ("command", shlex.join(command) if command else "-"),
     ]
     owner = os.environ.get(OWNER_ENV)
@@ -287,6 +312,24 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
             core = spec.get("core_dir", core)
             break
     return Path(os.path.expanduser(core))
+
+
+def build_core(
+    command: list[str] | None, env: dict[str, str] | None = None
+) -> Path | None:
+    """The one core dir this command builds in, or None when none can be named.
+
+    An exported PLATFORMIO_CORE_DIR in the environment the build gets is where
+    pio runs, whatever the command. Otherwise the -e envs decide, by the same
+    rule pin_core_dir sets the CLI's core with: one core only when every -e
+    env maps to it. No -e (a `pio run` that builds every env) or envs on two
+    cores: None, and each caller says so rather than guess a pool.
+    """
+    exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
+    if exported:
+        return Path(os.path.expanduser(exported))
+    cores = {core_dir_for(target, env) for target in explicit_envs(command)}
+    return cores.pop() if len(cores) == 1 else None
 
 
 def _penv_site_packages(penv: Path) -> list[Path]:
@@ -369,7 +412,11 @@ def refuse_bad_penv(core: Path, problem: str) -> None:
 
 
 def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> None:
-    core = core_dir_for(build_target(command), env)
+    core = build_core(command, env)
+    if core is None:
+        note("penv not checked: the command names no single core (no -e, or -e envs"
+             " on two cores) and none is exported")
+        return
     problem = penv_problem(core)
     if problem:
         refuse_bad_penv(core, problem)
@@ -380,23 +427,28 @@ def pool_fields(
 ) -> list[tuple[str, str]]:
     """The shared framework pool this build links, for the record.
 
-    The pool is under the core dir the build runs in - core_dir_for(target,
+    The pool is under the core dir the build runs in - build_core(command,
     env), the one check_penv reads - not the registry's guess, so the record
     and the rebuild warning name the pool the build actually touches.
 
-    Empty for a target that declares no custom_sdkconfig (native, a typo, a
-    command with no -e): pioarduino only rebuilds the pool for one that does.
+    Empty for a target that declares no custom_sdkconfig (native, a typo),
+    for a command with no -e, and for one whose -e envs name no single core:
+    pioarduino only rebuilds the pool for a declared target, and a pool on a
+    core the build may not use is a claim the record must not make.
     Never raises - a record field is not worth failing a build over.
     """
     target = build_target(command)
     if target == "-":
+        return []
+    core = build_core(command, env)
+    if core is None:
         return []
     try:
         import check_framework_envelope as envelope
 
         if not envelope.declared_overrides(envelope.read_ini(), target):
             return []
-        sdkconfig = envelope.resolved_sdkconfig_path(target, core_dir_for(target, env))
+        sdkconfig = envelope.resolved_sdkconfig_path(target, core)
     except Exception as err:  # noqa: BLE001 - see docstring; the note says what broke
         note(f"could not resolve the framework pool for {target}: {err}")
         return []
@@ -604,22 +656,6 @@ def build_lock(
         os.close(fd)  # closing the last descriptor releases the flock(2) lock
 
 
-def explicit_envs(command: list[str]) -> list[str]:
-    """Every env the command names with -e/--environment, in order.
-
-    Only what pio itself reads. BUILD_ENV is a Makefile variable that pio never
-    sees, and platformio.ini has no default_envs, so a `pio run` with no -e
-    builds every env whatever BUILD_ENV says.
-    """
-    envs = []
-    for index, arg in enumerate(command):
-        if arg in ("-e", "--environment") and index + 1 < len(command):
-            envs.append(command[index + 1])
-        elif arg.startswith("--environment="):
-            envs.append(arg.split("=", 1)[1])
-    return envs
-
-
 def pin_core_dir(argv: list[str]) -> None:
     """Give the command the core dir its env builds in, when the caller did not.
 
@@ -631,8 +667,9 @@ def pin_core_dir(argv: list[str]) -> None:
     agree on one core. An exported value wins: it is the caller's statement of
     where the build runs.
 
-    The core comes only from the envs the command names with -e, and only when
-    they all build in one core. A command with no -e builds every env, and
+    The core comes from build_core(), the rule check_penv and the pool record
+    read too: only from the envs the command names with -e, and only when they
+    all build in one core. A command with no -e builds every env, and
     envs on two cores cannot share one: either way any single core puts some
     env's framework into another chip's pool, so the core is left unset and a
     note says why. An exported BUILD_ENV does not count - pio never reads it.
@@ -645,13 +682,13 @@ def pin_core_dir(argv: list[str]) -> None:
              " every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV is not read,"
              " pio never sees it")
         return
-    cores = {core_dir_for(target) for target in envs}
-    if len(cores) > 1:
-        names = ", ".join(sorted(str(core) for core in cores))
+    core = build_core(argv)
+    if core is None:
+        names = ", ".join(sorted({str(core_dir_for(target)) for target in envs}))
         note(f"envs {', '.join(envs)} build in different core dirs ({names}):"
              " PLATFORMIO_CORE_DIR left unset; run one chip per command")
         return
-    os.environ["PLATFORMIO_CORE_DIR"] = str(cores.pop())
+    os.environ["PLATFORMIO_CORE_DIR"] = str(core)
 
 
 def main(argv: list[str]) -> int:
