@@ -212,5 +212,52 @@ class Cli(unittest.TestCase):
         self.assertEqual(epic_worktree.default_path(338), "../wt-338")
 
 
+class CopyLocalFiles(unittest.TestCase):
+    """src/secrets.h and user.mk are gitignored, so a new worktree lacks them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.root, self.wt = base / "primary", base / "wt"
+        for d in (self.root, self.wt):
+            (d / "src").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+            (d / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_both_files_are_copied_and_stay_ignored(self):
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        (self.root / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("src/secrets.h", line)
+        self.assertIn("user.mk", line)
+        self.assertEqual((self.wt / "user.mk").read_text(), "OTA_IP=10.0.0.9\n")
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=self.wt, capture_output=True, text=True
+        ).stdout
+        self.assertNotIn("secrets.h", status)
+        self.assertNotIn("user.mk", status)
+
+    def test_a_primary_without_them_copies_nothing_and_says_so(self):
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("no src/secrets.h or user.mk", line)
+        self.assertFalse((self.wt / "user.mk").exists())
+
+    def test_an_existing_file_in_the_worktree_is_not_overwritten(self):
+        (self.root / "user.mk").write_text("primary\n")
+        (self.wt / "user.mk").write_text("mine\n")
+        epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertEqual((self.wt / "user.mk").read_text(), "mine\n")
+
+    def test_a_file_git_would_not_ignore_is_refused(self):
+        (self.wt / ".gitignore").write_text("")
+        (self.root / "user.mk").write_text("x\n")
+        with self.assertRaises(epic_worktree.StepFailed):
+            epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertFalse((self.wt / "user.mk").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

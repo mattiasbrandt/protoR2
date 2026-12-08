@@ -65,6 +65,7 @@ Exit codes: 0 = the worktree is on the base tip; 1 = it is not, or a step failed
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -225,6 +226,38 @@ def verdict(head: str, base_sha: str) -> tuple[bool, str]:
     return False, f"FAIL HEAD {head[:8]} != base tip {base_sha[:8]}"
 
 
+# Gitignored files a build needs and a fresh worktree therefore lacks. Without
+# src/secrets.h the build silently falls back to placeholder Wi-Fi credentials
+# (AGENTS.md "Flashing and Monitoring"); user.mk carries the bench overrides.
+LOCAL_ONLY_FILES = ("src/secrets.h", "user.mk")
+
+
+def copy_local_files(root: Path, wt: Path) -> str:
+    """Copy the primary checkout's gitignored build inputs into a new worktree.
+
+    Returns the one line that says what happened. A file is copied only when the
+    primary has it, never over one the worktree already has, and never when git
+    would not ignore it at the destination (a copy that shows up in `git status`
+    is one `git add` away from a commit).
+    """
+    copied: list[str] = []
+    for rel in LOCAL_ONLY_FILES:
+        src, dst = root / rel, wt / rel
+        if not src.is_file() or dst.exists():
+            continue
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True
+        )
+        if ignored.returncode != 0:
+            raise StepFailed(f"{rel} is not gitignored in {wt}; refusing to copy it into the tree")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        copied.append(rel)
+    if copied:
+        return f"copied {', '.join(copied)} from the primary checkout (gitignored, stays out of commits)"
+    return "no src/secrets.h or user.mk to copy (the primary checkout has none, or the worktree already has them)"
+
+
 def default_path(issue: int) -> str:
     return f"../wt-{issue}"
 
@@ -277,6 +310,7 @@ def create(args: argparse.Namespace) -> int:
             f"the stale base, so the issue's Development section will misdescribe it"
         )
 
+    print(f"[epic-worktree] {copy_local_files(root, wt)}")
     print(f"[epic-worktree] worktree ready: {wt}")
     return 0
 
