@@ -106,8 +106,17 @@ class BenchRowReplayTarget(unittest.TestCase):
         and their kept answers without a run directory; a target that could
         not pass them would make those rows unreachable through make."""
         self.assertIn("$(if $(HTTP_BASE),--http-base $(HTTP_BASE))", self.recipe)
-        self.assertIn("$(if $(RUN_DIR),--run-dir $(RUN_DIR))", self.recipe)
+        self.assertIn('--run-dir "$$run_dir"', self.recipe)
         self.assertIn("$(if $(NO_HTTP),--no-http)", self.recipe)
+
+    def test_it_defaults_the_run_directory_and_prints_it(self):
+        """A row that keeps `> FILE` is refused without a run directory, so a
+        bare `make bench-rows` must supply one rather than fail at row 1."""
+        self.assertIn('run_dir="$(RUN_DIR)"', self.recipe)
+        self.assertIn('if [ -z "$$run_dir" ]', self.recipe)
+        self.assertIn("output/bench-rows/", self.recipe)
+        self.assertIn("date +%Y%m%d-%H%M%S", self.recipe)
+        self.assertIn('echo "RUN_DIR: $$run_dir"', self.recipe)
 
     def test_it_never_hardcodes_a_droid_address(self):
         """The droid's address is configurable by design (docs/console-client.md

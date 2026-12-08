@@ -340,7 +340,7 @@ NO_HTTP     ?=
 console: ## Interactive Console session  (UPLOAD_PORT=/dev/... to pick a board)
 	@port=$$($(RESOLVE_PORT)) && python3 tools/console_client.py --port $$port --interactive
 
-bench-rows: ## Replay a Console bench sheet  (BENCH_ROWS=tools/bench_rows/<board>.txt [ROWS=a,b] [SKIP_MANUAL=1] [HTTP_BASE=http://<droid>] [RUN_DIR=dir] [NO_HTTP=1])
+bench-rows: ## Replay a Console bench sheet  (BENCH_ROWS=tools/bench_rows/<board>.txt [ROWS=a,b] [SKIP_MANUAL=1] [HTTP_BASE=http://<droid>] [RUN_DIR=dir, default output/bench-rows/<sheet>-<timestamp>] [NO_HTTP=1])
 	@if [ -z "$(BENCH_ROWS)" ]; then \
 	  echo "BENCH_ROWS is required: a bench sheet is board-specific and is never guessed."; \
 	  echo "  make bench-rows BENCH_ROWS=tools/bench_rows/firebeetle2.txt"; \
@@ -348,9 +348,14 @@ bench-rows: ## Replay a Console bench sheet  (BENCH_ROWS=tools/bench_rows/<board
 	  ls tools/bench_rows/*.txt; \
 	  exit 1; \
 	fi
-	@port=$$($(RESOLVE_PORT)) && python3 tools/console_client.py --port $$port \
+	@run_dir="$(RUN_DIR)"; \
+	if [ -z "$$run_dir" ]; then \
+	  run_dir="output/bench-rows/$$(basename $(BENCH_ROWS) .txt)-$$(date +%Y%m%d-%H%M%S)"; \
+	fi; \
+	echo "RUN_DIR: $$run_dir"; \
+	port=$$($(RESOLVE_PORT)) && python3 tools/console_client.py --port $$port \
 	  --script $(BENCH_ROWS) $(if $(ROWS),--rows $(ROWS)) $(if $(SKIP_MANUAL),--skip-manual) \
-	  $(if $(HTTP_BASE),--http-base $(HTTP_BASE)) $(if $(RUN_DIR),--run-dir $(RUN_DIR)) \
+	  $(if $(HTTP_BASE),--http-base $(HTTP_BASE)) --run-dir "$$run_dir" \
 	  $(if $(NO_HTTP),--no-http)
 
 # The automated half of a bench session (phase 1 of the bench-verification
