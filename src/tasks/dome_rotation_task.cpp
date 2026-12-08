@@ -99,9 +99,8 @@ static struct {
     bool     believed;
     float    deg;      // meaningful only while believed
     // The last tick an estop, a radio hold or Sleep Mode held, 0 for none
-    // since boot. A
-    // Front is here pressed at or before it is stale: the dome may have
-    // coasted since (bearingDeclareFront()).
+    // since boot. A Front is here pressed at or before it is stale: the dome
+    // may have coasted since (bearingDeclareFront()).
     uint32_t forgotAtMs;
 } s_bearing = {0.0f, 0, false, 0.0f, 0};
 
