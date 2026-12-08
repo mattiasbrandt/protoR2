@@ -160,11 +160,11 @@ class WaitWorker(unittest.TestCase):
                       "--since", "2026-12-07T11:00:00Z"])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("needs a decision", err)
-        self.assertIn("(gate file is not fresh for this wait: older than this wait)", err)
+        self.assertIn("(gate file is not fresh for this wait: modified at or before --since)", err)
         self.assertNotIn("native tests", err)
 
     def test_a_blocked_exit_with_no_gate_file_says_there_is_none(self):
-        # Not "older than this wait": there is no file at all, or none that
+        # Not "not fresh": there is no file at all, or none that
         # reads as a gate run.
         mod = self._mod()
         marker = "<!-- m -->"
@@ -205,7 +205,7 @@ class WaitWorker(unittest.TestCase):
                 mod, ["--issue", "1", "--marker", marker, "--file", str(gate), "--new-head", tmp])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn(f"(gate file is not fresh for this wait: a run on another HEAD than "
-                      f"{tmp}'s {new[:8]})", err)
+                      f"{new[:8]})", err)
         self.assertNotIn("native tests", err)
         self.assertNotIn("retrying", err)
 

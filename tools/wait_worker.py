@@ -214,12 +214,23 @@ def _verdict_from_file(path: Path, since: datetime | None = None,
     since: the file must have been modified after it. head: the gate run must
     have been made on that commit (the JSON's gate.head).
     """
-    if not path.is_file() or not _modified_after(path, since):
-        return None
+    return _gate_file_state(path, since, head)[0]
+
+
+def _gate_file_state(path: Path, since: datetime | None,
+                     head: str | None) -> tuple[str | None, str | None]:
+    """(verdict, why_not): the verdict of a fresh gate file, else None and why
+    it does not count - "missing" for no file that reads as a gate run, or
+    the reason an existing one is not fresh. The one freshness rule: the
+    waits, and the blocked report's gate rows, all decide by it."""
     data = _gate_data(path)
-    if data is None or not _gate_head_is(data, head):
-        return None
-    return "ok" if data["ok"] else "blocked"
+    if data is None:
+        return None, "missing"
+    if not _modified_after(path, since):
+        return None, "modified at or before --since"
+    if not _gate_head_is(data, head):
+        return None, f"a run on another HEAD than {head[:8]}"
+    return ("ok" if data["ok"] else "blocked"), None
 
 
 def _gate_data(path: Path) -> dict | None:
@@ -281,25 +292,17 @@ def _combined(comment: str | None, file: str | None) -> str | None:
 
 
 def _file_state(args, since, start_head) -> tuple[str | None, str | None]:
-    """(verdict, why_not) for --file: the verdict when the file is fresh, else
-    None and why it does not count - "missing" for no readable gate file, or
-    the reason an existing one is not fresh. Fresh means modified after
-    --since and, with --new-head, a run on a HEAD that moved past the start.
-    The one freshness rule both the verdict and the blocked report's gate rows
-    use. A failed HEAD read raises CalledProcessError: the caller says whether
-    it retries."""
-    data = _gate_data(args.file)
-    if data is None:
-        return None, "missing"
-    if not _modified_after(args.file, since):
-        return None, "older than this wait"
-    if start_head is not None:
-        head = _head(args.new_head)
-        if head == start_head:
-            return None, f"{args.new_head} has no commit since this wait started"
-        if not _gate_head_is(data, head):
-            return None, f"a run on another HEAD than {args.new_head}'s {head[:8]}"
-    return ("ok" if data["ok"] else "blocked"), None
+    """_gate_file_state for --file: fresh means modified after --since and,
+    with --new-head, a run on a HEAD that moved past the start. A failed HEAD
+    read raises CalledProcessError: the caller says what that means for it."""
+    if start_head is None:
+        return _gate_file_state(args.file, since, None)
+    head = _head(args.new_head)
+    if head == start_head:
+        # An absent or older file is the better reason; else the HEAD's.
+        why_not = _gate_file_state(args.file, since, None)[1]
+        return None, why_not or f"{args.new_head} has no commit since this wait started"
+    return _gate_file_state(args.file, since, head)
 
 
 def _file_verdict(args, since, start_head) -> str | None:
@@ -309,9 +312,9 @@ def _file_verdict(args, since, start_head) -> str | None:
     try:
         verdict, _why_not = _file_state(args, since, start_head)
     except subprocess.CalledProcessError as exc:
-        # The wait loop calls this again next round, so this one is a retry.
-        print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); retrying",
-              file=sys.stderr)
+        # Not "retrying": a blocked comment can end the wait this same round.
+        print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); "
+              f"the gate file does not count this round", file=sys.stderr)
         return None
     return verdict
 
