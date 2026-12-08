@@ -330,9 +330,11 @@ BENCH_ROWS  ?=
 ROWS        ?=
 SKIP_MANUAL ?=
 # A sheet's `http` steps go to the droid's own routes: HTTP_BASE is where
-# (http://<droid>), RUN_DIR is where answers kept with `> FILE` are written,
+# (http://<droid>), RUN_DIR is where answers kept with `> FILE` are written
+# (default output/bench-rows/<sheet>-<timestamp>, printed at the start),
 # NO_HTTP=1 asserts the board has no network and skips them. The client
-# refuses a run whose selected rows need one of these and were not given it.
+# refuses a run whose selected rows send `http` steps with neither HTTP_BASE
+# nor NO_HTTP.
 HTTP_BASE   ?=
 RUN_DIR     ?=
 NO_HTTP     ?=
