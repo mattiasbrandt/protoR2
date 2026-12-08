@@ -717,3 +717,72 @@ send system.status.health
 send system.api.get-profiler
 http GET /api/profiler > profiler.json
 send system.api.get-profiler
+
+# =============================================================================
+# Epic #558 - the Sabertooth 2x32 and the SyRen 10 on packet serial (#576).
+# No Sabertooth, SyRen or motor is on the bench: these rows prove what the
+# controller stores, refuses, binds at boot and reports. The bytes on the
+# drive lane are the encoder's native tests (#570), not a row.
+# =============================================================================
+
+# #578 - the Sabertooth's baud takes the four listed rates and refuses 2400
+# (operator, 2026-12-07: "Drop 2400 from the list"). A refusal writes nothing.
+@row 578 the-sabertooth-baud-refuses-2400-on-the-artoo
+http GET /api/config > st-config-before-baud.json
+http POST /api/config footDriveBaud=2400
+http POST /api/config footDriveBaud=9600
+http GET /api/config > st-config-after-baud.json
+
+# #572 - the SyRen 10 on packet serial is refused while the Foot Drive is not
+# the Sabertooth, with the sentence that points to R/C mode on the dome pin.
+@row 572 the-syren-without-a-sabertooth-is-refused-on-the-artoo
+http POST /api/config domeRotationMember=syren10
+http GET /api/config > syren-refused-config.json
+
+# #571 - the Sabertooth stored and bound across a real reboot: the status
+# frame's footDrive names it with reportsFeedback false, and the start line
+# says TX only, no RX, at the stored baud.
+@row 571 the-sabertooth-is-bound-after-a-reboot-on-the-artoo
+http POST /api/config footDriveMember=sabertooth_2x32 enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
+http GET /api/status > st-after-reboot-status.json
+http GET /api/identity/components > st-after-reboot-identity.json
+
+# #572 #574 - with the Sabertooth bound the SyRen is taken, and moving the
+# Foot Drive away from the Sabertooth is then refused with the other sentence.
+# After a reboot the dome's start line names the SyRen, and a dome turn
+# reports a non-zero sent share (DriveTask carries it).
+@row 572 the-syren-rides-the-sabertooth-on-the-artoo
+http POST /api/config domeRotationMember=syren10 enableDomeRotation=true
+http POST /api/config footDriveMember=hoverboard
+http GET /api/config > syren-stored-config.json
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
+http POST /api/dome speed=0.5 durationMs=3000
+http GET /api/status > syren-turning-status.json
+
+# #584 - Foot Drive off, SyRen still bound: nothing carries the dome's packet,
+# so the dome reports a sent share of 0 and its Points readout stays still.
+@row 584 the-syren-reports-no-turn-with-the-foot-drive-off-on-the-artoo
+http POST /api/config enableDrive=false
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+http GET /api/status > syren-drive-off-before-status.json
+http POST /api/dome speed=0.5 durationMs=3000
+http GET /api/status > syren-drive-off-turning-status.json
+
+# #558 - back to the hoverboard and the ISDT ESC70, Foot Drive on: the
+# Configuration Playwright scripts read the page in whichever state this
+# sheet left.
+@row 558 the-hoverboard-and-esc70-come-back-on-the-artoo
+http POST /api/config domeRotationMember=isdt_esc70
+http POST /api/config footDriveMember=hoverboard enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+http GET /api/config > st-back-to-hoverboard-config.json
+http GET /api/status > st-back-to-hoverboard-status.json
