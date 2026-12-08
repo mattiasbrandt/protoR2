@@ -143,6 +143,60 @@ void test_the_line_serves_the_sabertooth_and_the_flipsky_only() {
     TEST_ASSERT_FALSE(footKillLineServesMember(nullptr));
 }
 
+// --- The web drive timeout with a SyRen on the drive wire (#599) ---
+// The line as DriveTask gathers it, from the real gate: DriveOutput's
+// failsafeActive is the gate or the arbiter's own web timeout
+// (src/drive_arbiter.cpp), and the web timeout is synced into the gate's
+// WEB_TIMEOUT layer as DriveTask does each tick.
+static bool lineHighOnWire(bool drivePathUp, bool webTimedOut, bool syrenOnWire) {
+    failsafeUpdateWebTimeout(webTimedOut);
+    const bool driveFailsafe = failsafeIsActive() || webTimedOut;
+    return footKillLineHigh(
+        drivePathUp, robotState.estop,
+        footKillLineFailsafe(driveFailsafe, failsafeIsActiveExceptWebTimeout(),
+                             robotState.sbusSignalLost || robotState.sbusHwFailsafe,
+                             syrenOnWire));
+}
+
+void test_a_web_timeout_leaves_the_line_high_with_a_syren() {
+    TEST_ASSERT_TRUE(lineHighOnWire(true, true, true));
+}
+
+void test_a_web_timeout_drops_the_line_without_a_syren() {
+    TEST_ASSERT_FALSE(lineHighOnWire(true, true, false));
+    TEST_ASSERT_TRUE(lineHighOnWire(true, false, false));
+}
+
+void test_with_a_syren_every_other_reason_still_drops_the_line() {
+    // Boot: the drive path is not up yet.
+    TEST_ASSERT_FALSE(lineHighOnWire(false, false, true));
+    TEST_ASSERT_FALSE(lineHighOnWire(false, true, true));
+
+    // The Latching Estop and lost radio contact, each with and without a web
+    // timeout held beside it.
+    const FailsafeLayer reasons[] = {FailsafeLayer::ESTOP, FailsafeLayer::WATCHDOG_RESET,
+                                     FailsafeLayer::SBUS_WATCHDOG, FailsafeLayer::SBUS_HW};
+    for (FailsafeLayer layer : reasons) {
+        failsafeTrigger(layer);
+        TEST_ASSERT_FALSE(lineHighOnWire(true, false, true));
+        TEST_ASSERT_FALSE(lineHighOnWire(true, true, true));
+        failsafeClear(layer);
+        failsafeClearEstop();
+        TEST_ASSERT_TRUE(lineHighOnWire(true, true, true));
+    }
+}
+
+void test_the_failsafe_rule_leaves_out_the_web_timeout_only_with_a_syren() {
+    for (int bits = 0; bits < 16; ++bits) {
+        const bool failsafe = (bits & 1) != 0;
+        const bool exceptWeb = (bits & 2) != 0;
+        const bool radioLost = (bits & 4) != 0;
+        const bool syren = (bits & 8) != 0;
+        const bool expected = radioLost || (syren ? exceptWeb : failsafe);
+        TEST_ASSERT_EQUAL(expected, footKillLineFailsafe(failsafe, exceptWeb, radioLost, syren));
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_low_at_boot_until_the_drive_path_is_up);
@@ -157,5 +211,9 @@ int main() {
     RUN_TEST(test_a_radio_loss_drops_the_line_with_drivetask_not_ticking);
     RUN_TEST(test_a_receiver_failsafe_drops_the_line_with_drivetask_not_ticking);
     RUN_TEST(test_the_line_serves_the_sabertooth_and_the_flipsky_only);
+    RUN_TEST(test_a_web_timeout_leaves_the_line_high_with_a_syren);
+    RUN_TEST(test_a_web_timeout_drops_the_line_without_a_syren);
+    RUN_TEST(test_with_a_syren_every_other_reason_still_drops_the_line);
+    RUN_TEST(test_the_failsafe_rule_leaves_out_the_web_timeout_only_with_a_syren);
     return UNITY_END();
 }

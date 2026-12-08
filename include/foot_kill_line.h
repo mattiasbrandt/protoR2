@@ -15,8 +15,12 @@
 //     one line can stop the feet's 2x25 and the dome's SyRen together
 //     (docs/spec-sheets/sabertooth-syren-packet-serial.md 7.2). One stop for
 //     both, as #566 decided (operator, 2026-12-07): with the SyRen's S2 on the
-//     line, every drive stop also stops the dome in hardware, so a drive
-//     failsafe -- a web drive timeout or a radio loss included -- stops it too.
+//     line, every drive stop also stops the dome in hardware, a radio loss
+//     included -- but not a web drive timeout. With the SyRen bound as the
+//     dome on the Sabertooth's wire, that timeout leaves the line alone
+//     (footKillLineFailsafe(), #599): it stops the feet through their packets
+//     only, so the Dome page can still turn the dome once the browser stops
+//     driving.
 //   - Sabertooth 2x32: A1 and A2, enabled with DIP 6 OFF: *"This emergency
 //     stop is active low and internally pulled down. To enable the M1 output,
 //     connect the A1 terminal to 5V."* (spec sheet 4.5). A 2x32's S2 is its
@@ -33,7 +37,8 @@
 //
 //   - While DriveTask runs, it is low until the drive path is up, and drops
 //     within one tick of a Latching Estop or of lost contact (any active
-//     failsafe), whatever the pulses or the serial frames say.
+//     failsafe; with a SyRen on the Sabertooth's wire, any but a web drive
+//     timeout), whatever the pulses or the serial frames say.
 //   - A latch, or a radio loss (SBUS_HW, SBUS_WATCHDOG), also drops it from
 //     the task that raised it, through the FailsafeGate latch hook
 //     (failsafeSetLatchHook()), so an estop or a radio dropout reaches the
@@ -69,7 +74,14 @@
 //   - LOW whenever contact is lost: DriveTask's failsafe is active (SBUS loss,
 //     no radio frame yet at boot, web drive timeout -- DriveOutput's
 //     failsafeActive). Unlike the estop it returns HIGH by itself once contact
-//     returns (operator, 2026-12-06),
+//     returns (operator, 2026-12-06). With the SyRen 10 bound as Dome Rotation
+//     on the Sabertooth's packet-serial wire, the web drive timeout is left
+//     out, and only it (footKillLineFailsafe(), #599): the line there may run
+//     to the SyRen's S2 as well, and a web timeout on it held the dome stopped
+//     until the browser drove again. The feet lose nothing: the arbiter zeroes
+//     them on a web timeout and DriveTask sends those zero frames at 50 Hz;
+//     and a stalled DriveTask, the one case the line is there for, never
+//     raises a web timeout anyway (it is DriveTask's own, and not hooked),
 //   - HIGH only while all three allow driving.
 //
 // Optional by wiring, with no setting: the line is driven whenever the Flipsky
@@ -89,15 +101,43 @@
 // The level the line must carry: true is HIGH (driving allowed), false is LOW
 // (the controllers stop themselves). `drivePathUp` is true only once DriveTask has
 // sent its first frame; `estopLatched` is robotState.estop; `failsafeActive`
-// is the tick's DriveOutput.failsafeActive (any failsafe layer or a web drive
-// timeout), ORed with the radio-loss mirrors DriveTask reads under the hook's
-// lock (robotState.sbusSignalLost, sbusHwFailsafe). The estop is passed on
-// its own as well because DriveTask reads it under the lock the latch hook
-// takes (footKillLineDrive()).
+// is footKillLineFailsafe(), lost contact as the line counts it. The estop is
+// passed on its own as well because DriveTask reads it under the lock the
+// latch hook takes (footKillLineDrive()).
 // thread-safe: yes (pure function)
 // -----------------------------------------------------------------------------
 constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsafeActive) {
     return drivePathUp && !estopLatched && !failsafeActive;
+}
+
+// -----------------------------------------------------------------------------
+// footKillLineFailsafe()
+// Whether lost contact holds the line low this tick, footKillLineHigh()'s
+// `failsafeActive` (#599):
+//   - `failsafeActive`: the tick's DriveOutput.failsafeActive -- any failsafe
+//     layer, or the web drive timeout the arbiter asserts directly.
+//   - `failsafeExceptWebTimeout`: failsafeIsActiveExceptWebTimeout(), every
+//     gate layer but WEB_TIMEOUT. The web timeout reaches DriveOutput twice,
+//     as webTimedOut and through the gate's WEB_TIMEOUT layer, so only the
+//     gate itself can give the state without it.
+//   - `radioLost`: robotState.sbusSignalLost || sbusHwFailsafe, which DriveTask
+//     reads under the hook's lock, so a radio loss landing after the two reads
+//     above is still seen.
+//   - `syrenOnDriveWire`: the SyRen 10 is the bound Dome Rotation member, on
+//     the Sabertooth's packet-serial wire. Read once, when DriveTask starts:
+//     the firmware cannot know whether S2 is wired to the line, so the member
+//     pair is the condition.
+// Without the SyRen the line reads exactly what it read before #599, the web
+// timeout included: the Flipsky Mini V6 MK5, or the Sabertooth with another
+// dome product. With it, the web timeout alone is left out; an estop, a
+// radio loss, no radio frame yet at boot and every other gate layer still
+// count, and footKillLineHigh() still holds the line low until the drive
+// path is up.
+// thread-safe: yes (pure function)
+// -----------------------------------------------------------------------------
+constexpr bool footKillLineFailsafe(bool failsafeActive, bool failsafeExceptWebTimeout,
+                                    bool radioLost, bool syrenOnDriveWire) {
+    return radioLost || (syrenOnDriveWire ? failsafeExceptWebTimeout : failsafeActive);
 }
 
 // -----------------------------------------------------------------------------
@@ -140,7 +180,7 @@ void footKillLineBegin();
 // -----------------------------------------------------------------------------
 // footKillLineDrive()
 // Writes footKillLineHigh(drivePathUp, estopLatched, failsafeActive) to the
-// line. Called by DriveTask every tick from inside the robotStateMux section
+// line, `failsafeActive` being footKillLineFailsafe()'s answer. Called by DriveTask every tick from inside the robotStateMux section
 // that read `estopLatched`, so it cannot write high over a latch or a radio
 // loss that landed after the arbiter's read. No-op unless footKillLineBegin()
 // claimed the pin. A register write: no heap, no lock, no log.
