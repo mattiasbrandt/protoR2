@@ -54,6 +54,24 @@ class CommitMessageGuard(unittest.TestCase):
             return "allow"
         return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"]
 
+    def reason(self, command):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.project))
+        payload = {"tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": str(self.project)}
+        r = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload),
+                           capture_output=True, text=True, env=env, check=True)
+        return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+
+    # The refusal carries both tables, so nobody greps CONTRIBUTING.md (#592).
+    def test_a_scope_refusal_names_the_scope_and_lists_the_tables(self):
+        reason = self.reason('git commit -m "fix(tools): x"')
+        self.assertIn("Scope 'tools' is not in CONTRIBUTING.md's scope table", reason)
+        self.assertIn("Allowed scopes: drive|sbus|", reason)
+        self.assertIn("Allowed types: feat|fix|", reason)
+
+    def test_a_type_refusal_names_the_type(self):
+        self.assertIn("Type 'feature' is not allowed", self.reason('git commit -m "feature(ci): x"'))
+
     # This repo: the format rule holds exactly as before.
     def test_project_commit_keeps_the_format_rule(self):
         self.assertEqual(self.decide(f'git commit -m "{GOOD}"'), "allow")
