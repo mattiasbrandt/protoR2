@@ -719,10 +719,11 @@ it is not optional.
 8. **Does a SyRen 10 on a shared wire autobaud on the first bytes it hears, or
    wait for `0xAA`?** On protoR2's wire it hears the Sabertooth's command 14 and
    about 2 s of foot packets (address 128) and, since #598, power-0 dome packets
-   at address 129 before the droid sends `0xAA` (#577, #572). Section 6.4 says a V1 driver latches onto the first edge pattern it
-   sees; no DE document says whether an address byte meant for another driver
-   counts. Expected, unverified. Test: a SyRen 10 and a Sabertooth on one line,
-   powered with the controller; the dome answers a turn after boot, or does not.
+   at address 129 before the droid sends `0xAA` (#577, #572). Section 6.4 says a
+   V1 driver latches onto the first edge pattern it sees; no DE document says
+   whether an address byte, its own or another driver's, counts. Expected,
+   unverified. Test: a SyRen 10 and a Sabertooth on one line, powered with the
+   controller; the dome answers a turn after boot, or does not.
 9. **What rail S2's internal pull-up goes to, and how strong it is.** The 2x25 V2
    and SyRen 10 manuals say only *"pulled high internally"* (Section 7.2). If it
    pulls up to 5 V, a 3.3 V GPIO holding S2 high against it, as the optional
