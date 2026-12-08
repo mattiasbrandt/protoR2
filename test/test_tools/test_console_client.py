@@ -2283,8 +2283,8 @@ class _AnswerThenDropServer:
     @staticmethod
     def _read_request(conn) -> bytes:
         """The whole request, head and body. http.client sends the body in a
-        second send(); closing with it unread would RST instead of FIN, and a
-        bare reset is the one case the client may retry."""
+        second send(); closing with it unread would RST instead of FIN, so
+        `close` would test a reset rather than a close without an answer."""
         data = b""
         while b"\r\n\r\n" not in data:
             chunk = conn.recv(65536)
@@ -2313,7 +2313,7 @@ class _AnswerThenDropServer:
 class HttpStepPacing(unittest.TestCase):
     """The droid's accept limiter (PA_ACCEPT_BURST 6, PA_ACCEPT_PER_SECOND 8)
     resets connections that arrive faster than 8/s, so the client paces its own
-    steps and retries one reset once."""
+    steps and retries a GET's reset once."""
 
     def side(self, server, **kw):
         self.addCleanup(server.close)
