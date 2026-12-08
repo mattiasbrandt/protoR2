@@ -1,12 +1,13 @@
 // =============================================================================
 // include/dome_math.h
 //
-// Pure-logic Dome ESC pulse mapping, the Pause before reversing decision and
+// Pure-logic Dome Rotation mappings, the Pause before reversing decision and
 // random-move pause arithmetic  --  no hardware, no FreeRTOS.
 // Extracted for testability. The pulse mapping is the Dome ESC backend's
-// (src/drivers/dome_rotation_backend_rc_pwm.cpp); the reversing pause and the
-// random-move arithmetic are DomeRotationTask's. The mapping and the random
-// moves are exercised by native tests.
+// (src/drivers/dome_rotation_backend_rc_pwm.cpp), the packet mapping the SyRen
+// 10's (src/drivers/dome_rotation_backend_syren.cpp); the reversing pause and
+// the random-move arithmetic are DomeRotationTask's. The mappings and the
+// random moves are exercised by native tests.
 //
 // Dome ESC pulse semantics (standard RC PWM, 50 Hz):
 //   1000us = full reverse in a forward-and-reverse running mode; in a mode
@@ -16,6 +17,8 @@
 // =============================================================================
 #pragma once
 #include <stdint.h>
+
+#include "dome_packet_mailbox.h"  // kDomePacketPowerMax - the SyRen's power scale
 
 // -----------------------------------------------------------------------------
 // The bounds every Dome ESC pulse Setting (neutral, min, max) is held to, at
@@ -155,6 +158,58 @@ inline float domePulseToShare(uint16_t pulseUs, uint16_t neutralUs, uint16_t min
         return -domePulseShareOfSide(neutralUs - pulseUs, neutralUs - minPulseUs, smallestTurnUs);
     }
     return 0.0f;
+}
+
+// -----------------------------------------------------------------------------
+// DomeShareMapping
+// How a Dome Rotation backend turns a speed and the speed limit into the share
+// of its full output the wire carries (#600). One per backend row
+// (DomeRotationBackendProfile::shareMapping, include/dome_rotation_backend.h),
+// and the Dome Bearing's turn plan and calibration follow the bound row's, so
+// a turn is timed on the share the backend will actually report.
+//
+// EscPulse is 0 on purpose: a DomeTurnCalibration that never names a mapping
+// is the Dome ESC's, as every calibration was before a second backend existed.
+// -----------------------------------------------------------------------------
+enum class DomeShareMapping : uint8_t {
+    // A Dome ESC: the pulse domeSpeedToPulseUs() writes, read back through
+    // domePulseToShare(). Needs a pulse set in order.
+    EscPulse = 0,
+    // The SyRen 10 on packet serial: the power domeSpeedToPacket() puts in the
+    // dome packet, over kDomePacketPowerMax. Reads no pulse Setting.
+    PacketPower = 1,
+};
+
+// -----------------------------------------------------------------------------
+// domeSpeedToPacket()
+// The SyRen 10's mapping (#572, #600): a signed speed (-1..1, clamped) and the
+// speed limit (0..100 %, clamped) onto the dome packet's -127..127 power, and
+// the share of full output that power is. The SyRen backend writes through it
+// (domeSyrenWrite()) and the Dome Bearing plans through it, so the two cannot
+// disagree.
+//
+// The share of full output after the limit, onto the wire's scale, truncated
+// toward zero, as deFootCommandToPower() does for the feet, so +n and -n land
+// the same distance from stop. The share reported is the truncated power's,
+// not the share asked: the Dome Bearing integrates what the wire carries.
+// -----------------------------------------------------------------------------
+struct DomePacketOutput {
+    int16_t power;  // -kDomePacketPowerMax..kDomePacketPowerMax
+    float share;    // power / kDomePacketPowerMax
+};
+
+inline DomePacketOutput domeSpeedToPacket(float speed, uint8_t speedLimitPct) {
+    if (speed < -1.0f) {
+        speed = -1.0f;
+    } else if (speed > 1.0f) {
+        speed = 1.0f;
+    }
+    if (speedLimitPct > 100) {
+        speedLimitPct = 100;
+    }
+    const float share = speed * (float)speedLimitPct / 100.0f;
+    const int16_t power = (int16_t)(share * (float)kDomePacketPowerMax);
+    return {power, (float)power / (float)kDomePacketPowerMax};
 }
 
 // -----------------------------------------------------------------------------

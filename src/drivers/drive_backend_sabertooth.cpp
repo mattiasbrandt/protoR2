@@ -67,7 +67,7 @@
 
 #include "component_registry.h"
 #include "config_cache.h"  // configCacheReadFootMix() -- the Foot Mixer Settings, every tick;
-                           // configCacheSabertoothBaud() -- the baud, once in begin()
+                           // configCacheSabertoothBaud() -- the baud, once per UART open
 #include "de_packet.h"
 #include "dome_packet_mailbox.h"
 #include "foot_mixer.h"
@@ -154,8 +154,24 @@ static_assert(kSabertoothWorstTickLen <= SOC_UART_FIFO_LEN,
 static DomePacketReader s_domeReader = {};
 static uint32_t s_ticksSinceArm = 0;
 
-// Opens the drive UART, TX only, at the footDriveBaud Setting's rate (#578),
-// read once here, so a saved rate takes effect at the next boot. Then arms
+// Opens the drive UART TX only, at the footDriveBaud Setting's rate (#578),
+// read once per open, so a saved rate takes effect at the next boot. The one
+// open both paths share: the Foot Drive's begin() below, and the SyRen's
+// stops-only lane with the Foot Drive off (sabertoothSyrenStopsBegin()).
+// Returns the rate opened.
+// always_inline, deliberately: sabertoothBegin() -> HardwareSerial::begin() is
+// DriveTask's deepest route on the ESP32-P4 (tools/task_stack_recipes.json),
+// and a frame of its own here would lengthen that chain by 16 B for a rule
+// that is only spelled once.
+static inline __attribute__((always_inline)) uint32_t openTxOnlyAtStoredBaud(
+    HardwareSerial& uart) {
+    const uint32_t baud = configCacheSabertoothBaud();
+    uart.begin(baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
+    return baud;
+}
+
+// Opens the drive UART, TX only, at the footDriveBaud Setting's rate
+// (openTxOnlyAtStoredBaud()). Then arms
 // the controller's serial timeout: command 14, 200 ms, on every boot, because
 // a 2x25 V2 forgets it at power-off (#563). Sent here before the first motor
 // packet, then again once a second from send(), so a controller powered after
@@ -164,8 +180,7 @@ static uint32_t s_ticksSinceArm = 0;
 static uint32_t sabertoothBegin(HardwareSerial& uart) {
     s_domeReader = {};
     s_ticksSinceArm = 0;
-    const uint32_t baud = configCacheSabertoothBaud();
-    uart.begin(baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
+    const uint32_t baud = openTxOnlyAtStoredBaud(uart);
     uint8_t frame[kDeFrameLen];
     const size_t len = deEncodeSerialTimeout(frame, sizeof(frame), kDeAddressFeet);
     // Unreachable by construction, as in sabertoothSend(): the buffer is one
@@ -235,9 +250,7 @@ static bool s_syrenStopsWakeSent = false;
 
 uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart) {
     s_syrenStopsWakeSent = false;
-    const uint32_t baud = configCacheSabertoothBaud();
-    uart.begin(baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
-    return baud;
+    return openTxOnlyAtStoredBaud(uart);
 }
 
 // The mailbox's rule, through its own domeWakeStep() (include/dome_packet_mailbox.h),

@@ -54,15 +54,20 @@
 #include <Arduino.h>
 
 #include "config_cache.h"
+#include "dome_math.h"  // domeSpeedToPacket() - the mapping the Dome Bearing plans with
 #include "dome_packet_mailbox.h"
 
 // The row this file runs must describe it, as the RC pulse backend's asserts
 // hold the ISDT ESC70's: its stop is a dome packet at power 0, it reports no
-// pulse, and it speaks the registry row's packet serial.
+// pulse, its share is the packet mapping's, and it speaks the registry row's
+// packet serial.
 static_assert(kSyren10DomeRotationBackend.stop == DomeRotationStop::PowerZeroPacket,
               "the SyRen backend's stop is a dome packet at power 0");
 static_assert(!kSyren10DomeRotationBackend.reportsPulse,
               "the SyRen backend puts no pulse on the wire, so it reports none");
+static_assert(kSyren10DomeRotationBackend.shareMapping == DomeShareMapping::PacketPower,
+              "the SyRen backend writes through domeSpeedToPacket(), so the Dome Bearing must"
+              " plan with it");
 static_assert(component_registry_detail::idEquals(kSyren10DomeRotationBackend.protocol,
                                                   "de_packet_serial"),
               "the SyRen 10's Dome Rotation row does not speak de_packet_serial: it is not this"
@@ -78,10 +83,11 @@ static int16_t s_power = 0;
 // runs domeRotationTaskInit() before the web server can store anything.
 static bool s_driveOn = false;
 
-// Whether kDomeWakeEarliestMs has passed since boot, latched the first time a
-// write sees it, as DriveTask latches its wakeSent: once past, a millis() wrap
-// 49.7 days later cannot bring the stops-only window back. Written and read by
-// the Dome Rotation task alone.
+// Whether kDomeWakeEarliestMs has passed since boot: domeWakeStep()'s own
+// latch, set the first time a write with the Foot Drive on sees the time pass,
+// as DriveTask's wakeSent is: once past, a millis() wrap 49.7 days later cannot
+// bring the stops-only window back. Written and read by the Dome Rotation task
+// alone.
 static bool s_wakeTimePassed = false;
 
 // The one path a power takes into the mailbox. The wake request goes up first,
@@ -106,33 +112,23 @@ void domeSyrenStart() {
 }
 
 DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
-    if (speed < -1.0f) {
-        speed = -1.0f;
-    } else if (speed > 1.0f) {
-        speed = 1.0f;
-    }
-    if (speedLimitPct > 100) {
-        speedLimitPct = 100;
-    }
-    // The share of the SyRen's full output, after the speed limit, onto the
-    // wire's -127..127. Truncated toward zero, as deFootCommandToPower() does
-    // for the feet, so +n and -n land the same distance from stop.
-    const float share = speed * (float)speedLimitPct / 100.0f;
-    const int16_t power = (int16_t)(share * (float)kDomePacketPowerMax);
+    // The SyRen's one mapping, shared with the Dome Bearing's turn plan
+    // (domeSpeedToPacket(), include/dome_math.h, #600): the clamps, the
+    // truncation toward zero and the share of the truncated power are all
+    // there, so a turn the plan times is the turn this puts out.
+    const DomePacketOutput out = domeSpeedToPacket(speed, speedLimitPct);
     // Before kDomeWakeEarliestMs DriveTask sends only stops (#598), so the turn
     // is not put: power 0 goes in instead, and the hold restates 0 rather than
     // carrying this power past the wake byte with a share of 0 reported for it.
-    // The same time rule domeWakeStep() applies in DriveTask, read once here on
-    // the same chip's clock, so the two agree to within a tick (the wake tick
-    // itself carries no dome packet), and latched as DriveTask's wakeSent is,
-    // so a millis() wrap cannot reopen the window. DriveTask's wakeSent is its
-    // own and is not read here. With the Foot Drive off the real power is still
-    // put (#584): nothing carries it either way.
-    if (!s_wakeTimePassed && millis() >= kDomeWakeEarliestMs) {
-        s_wakeTimePassed = true;
-    }
-    const bool beforeWake = s_driveOn && !s_wakeTimePassed;
-    putPower(beforeWake ? (int16_t)0 : power);
+    // DriveTask's own time rule, domeWakeStep(), read here on the same chip's
+    // clock, so the two agree to within a tick (the wake tick itself carries
+    // no dome packet). Its latch is this file's s_wakeTimePassed, never
+    // DriveTask's wakeSent: once past, a millis() wrap cannot reopen the
+    // window. With the Foot Drive off the real power is still put (#584):
+    // nothing carries it either way, and the latch is left alone.
+    const bool beforeWake =
+        s_driveOn && domeWakeStep(s_wakeTimePassed, millis()) == DomeWakeStep::Stop;
+    putPower(beforeWake ? (int16_t)0 : out.power);
     // What went out, not what was asked: the Dome Bearing integrates the share
     // the wire carries, truncation included. With the Foot Drive off nothing
     // carries the packet, so nothing went out (file header); before the wake
@@ -140,7 +136,7 @@ DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
     if (!s_driveOn || beforeWake) {
         return {0.0f, 0};
     }
-    return {(float)power / (float)kDomePacketPowerMax, 0};
+    return {out.share, 0};
 }
 
 DomeRotationOutput domeSyrenStop() {
