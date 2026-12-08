@@ -362,6 +362,99 @@ class CliCoreDir(unittest.TestCase):
         self.assertNotIn(".platformio-p4", record)
 
 
+class AmbiguousEnvSpelling(unittest.TestCase):
+    """A pio command whose -e this module cannot read as pio does is refused (#592).
+
+    click reads `-se firebeetle2` and `-vefirebeetle2` as env firebeetle2, and
+    `-a -eartoo_esp32` as -a's value; explicit_envs() read the first two as no
+    env and the third as an env. Operator, 2026-12-08: refuse them, never guess
+    a pool.
+    """
+
+    # Each command, and the token the refusal names.
+    REFUSED = (
+        (["run", "-vefirebeetle2"], "-vefirebeetle2"),
+        (["run", "-se", "firebeetle2"], "-se"),
+        (["run", "-sefirebeetle2"], "-sefirebeetle2"),
+        (["run", "-a", "-eartoo_esp32"], "-eartoo_esp32"),
+        (["test", "-a", "--environment=artoo_esp32"], "--environment=artoo_esp32"),
+    )
+    ACCEPTED = (
+        (["run", "-e", "firebeetle2"], ".platformio-p4"),
+        (["run", "-efirebeetle2"], ".platformio-p4"),
+        (["run", "--environment", "firebeetle2"], ".platformio-p4"),
+        (["run", "--environment=firebeetle2"], ".platformio-p4"),
+        (["run", "-e", "artoo_esp32", "-e", "artoo_esp32"], ".platformio"),
+        (["test", "-ftest_native/test_seq_engine", "-e", "firebeetle2"], ".platformio-p4"),
+        (["run", "-a", "x", "-e", "firebeetle2"], ".platformio-p4"),
+    )
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pio-lock-spell-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.lock = self.tmp / "pio.lock"
+        self.ran = self.tmp / "ran"
+        self.stub = pio_stub(
+            self.tmp,
+            "import os, pathlib\n"
+            f"pathlib.Path({str(self.ran)!r}).write_text('ran')\n"
+            "print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))",
+        )
+
+    def run_cli(self, args):
+        env = child_env(self.lock, HOME=str(self.tmp))
+        env.pop("PLATFORMIO_CORE_DIR")
+        env.pop("BUILD_ENV", None)
+        return subprocess.run(
+            [sys.executable, PIO_LOCK, self.stub, *args],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+
+    def test_an_unclear_spelling_is_refused_and_runs_nothing(self):
+        for args, token in self.REFUSED:
+            with self.subTest(args=args):
+                proc = self.run_cli(args)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertEqual(
+                    proc.stderr.strip(),
+                    f"pio_lock: spell the env as -e <env> on its own; '{token}' is ambiguous",
+                )
+                self.assertFalse(self.ran.exists(), "the refused command ran")
+                self.assertFalse(self.lock.exists(), "the lock was taken")
+
+    def test_the_accepted_spellings_pick_their_core(self):
+        for args, core in self.ACCEPTED:
+            with self.subTest(args=args):
+                proc = self.run_cli(args)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), str(self.tmp / core))
+
+    def test_the_spellings_against_pios_own_parser(self):
+        # pio's click parser is the truth explicit_envs() stands in for. It
+        # is importable when PlatformIO Core is installed for this Python;
+        # make_context() parses only, it runs nothing.
+        try:
+            from platformio.run.cli import cli as run_cli
+            from platformio.test.cli import cli as test_cli
+        except ImportError as err:
+            self.skipTest(f"PlatformIO Core is not importable here: {err}")
+        commands = {"run": run_cli, "test": test_cli}
+
+        def pio_envs(args):
+            command = commands[args[0]]
+            ctx = command.make_context(command.name, list(args[1:]))
+            return list(ctx.params["environment"])
+
+        for args, _core in self.ACCEPTED:
+            with self.subTest(accepted=args):
+                self.assertEqual(pio_lock.explicit_envs(["pio", *args]), pio_envs(args))
+        for args, _token in self.REFUSED:
+            with self.subTest(refused=args):
+                # Each refused form is one explicit_envs() would misread.
+                self.assertNotEqual(pio_lock.explicit_envs(["pio", *args]), pio_envs(args))
+                self.assertIsNotNone(pio_lock.ambiguous_env_token(["pio", *args]))
+
+
 class PoolRecord(unittest.TestCase):
     """The record says which shared framework pool a build touched, and whether it moved."""
 

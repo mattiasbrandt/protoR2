@@ -18,7 +18,9 @@ Two entry points, one mechanism:
            the caller left it unset and every -e env builds in one core. That
            core dir is the build_budgets.json registry's: unlike `make build`,
            this form does not read a user.mk override of PIO_CORE_DIR_ARTOO
-           or PIO_CORE_DIR_P4.
+           or PIO_CORE_DIR_P4. A pio command whose -e it cannot read the way
+           pio's parser does (`-se`, `-vefoo`, `-a -efoo`) is refused with
+           exit 2 before the lock (ambiguous_env_token).
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -80,9 +82,11 @@ to say so. The record now names the pool and its sdkconfig's mtime, says when
 this build is expected to rebuild it, and the next holder reports when the
 pool changed since the previous record was written.
 
-Exit codes for the CLI form: the command's own, or 3 for a refused nest, 4 for
-a lock-wait timeout, 5 for a penv on the wrong PlatformIO Core, 127 when the
-command cannot be executed.
+Exit codes for the CLI form: the command's own, or 2 for a pio command whose
+-e spelling is ambiguous (ambiguous_env_token: `-se`, `-vefoo`, an -e right
+after a value-taking option), refused before the lock with nothing run, 3 for
+a refused nest, 4 for a lock-wait timeout, 5 for a penv on the wrong
+PlatformIO Core, 127 when the command cannot be executed.
 
 Environment:
   PROTOR2_PIO_LOCK       lock file path (default /tmp/protor2-pio.lock)
@@ -118,6 +122,7 @@ GIT_TIMEOUT = 10
 DEFAULT_WAIT_SECONDS = 3600.0
 POLL_SECONDS = 0.25
 
+EXIT_AMBIGUOUS_ENV = 2
 EXIT_NESTED = 3
 EXIT_TIMEOUT = 4
 EXIT_PENV = 5
@@ -193,6 +198,80 @@ def is_pio_command(command: list[str] | None) -> bool:
     return bool(command) and Path(command[0]).name in ("pio", "platformio")
 
 
+# The options of `pio run` and `pio test` that take a value, as click declares
+# them in PlatformIO Core 6.1.19: platformio/run/cli.py (-e, -t, --upload-port,
+# --monitor-port, -d, -c, -j, -a) and platformio/test/cli.py (-e, -f, -i,
+# --upload-port, --test-port, -d, -c, --monitor-rts, --monitor-dtr, -a,
+# --json-output-path, --junit-output-path). Every other option of either is a
+# flag (-s, -v, --disable-auto-clean, ...). One table for both commands: a
+# letter only one of them knows makes the other fail in its own parser anyway.
+PIO_VALUE_SHORT_OPTIONS = frozenset("etdcjafi")
+PIO_VALUE_LONG_OPTIONS = frozenset((
+    "--environment", "--target", "--upload-port", "--monitor-port",
+    "--project-dir", "--project-conf", "--jobs", "--program-arg", "--filter",
+    "--ignore", "--test-port", "--monitor-rts", "--monitor-dtr",
+    "--json-output-path", "--junit-output-path",
+))
+
+
+def _short_option_letters(token: str) -> str:
+    """The option letters of a single-dash token, up to the first one that
+    takes a value: click reads the rest of the token as that value
+    (`-vefoo` is -v, then -e with `foo`; `-ftest_engine` is -f alone)."""
+    letters = ""
+    for letter in token[1:]:
+        letters += letter
+        if letter in PIO_VALUE_SHORT_OPTIONS:
+            break
+    return letters
+
+
+def _wants_next_token(token: str) -> bool:
+    """Whether click takes the token after this one as this option's value."""
+    if token.startswith("--"):
+        return token in PIO_VALUE_LONG_OPTIONS
+    if token.startswith("-") and len(token) > 1:
+        letters = _short_option_letters(token)
+        # A value-taking letter that ends the token has no attached value.
+        return letters[-1] in PIO_VALUE_SHORT_OPTIONS and len(letters) == len(token) - 1
+    return False
+
+
+def ambiguous_env_token(command: list[str] | None) -> str | None:
+    """The first token of a pio command whose env this module cannot read the
+    way pio does, or None.
+
+    explicit_envs() reads -e only in the forms `-e <env>`, `-e<env>`,
+    `--environment <env>` and `--environment=<env>`. click reads more: `-se
+    firebeetle2` and `-vefirebeetle2` are flags combined with -e, and pio builds
+    firebeetle2 while explicit_envs() saw no env, left the core unset and let a
+    P4 build land in the artoo pool. And `-a -eartoo_esp32` is -a's value, no
+    env at all. Rather than reimplement click, the CLI refuses both shapes
+    (operator, 2026-12-08: "Refuse unclear spellings"):
+
+      * a single-dash token of two or more option letters with `e` in a
+        non-first position (`-ve...`, `-se`, `-sefoo`);
+      * an -e or --environment token right after an option that takes its
+        value from the next token, which click hands that option.
+    """
+    if not is_pio_command(command):
+        return None
+    previous = ""
+    for token in (command or [])[1:]:
+        if _wants_next_token(previous):
+            if token.startswith("-e") or token.startswith("--environment"):
+                return token
+            # The token is a value: none of its letters are options.
+            previous = ""
+            continue
+        if token.startswith("-") and not token.startswith("--"):
+            letters = _short_option_letters(token)
+            if len(letters) >= 2 and "e" in letters[1:]:
+                return token
+        previous = token
+    return None
+
+
 def explicit_envs(command: list[str] | None) -> list[str]:
     """Every env a pio command names with -e/--environment, in order.
 
@@ -206,6 +285,10 @@ def explicit_envs(command: list[str] | None) -> list[str]:
     another program's flag there, and `sh -ec '...'` would otherwise read env
     `c`. A wrapped tool that builds (`tools/check_build_budgets.py`) runs each
     of its pio calls through build_lock, which reads that call's own -e.
+
+    It reads -e in four spellings only: `-e <env>`, `-e<env>`, `--environment
+    <env>`, `--environment=<env>`. main() refuses a pio command that spells it
+    any other way (ambiguous_env_token) before anything here is read.
     """
     if not is_pio_command(command):
         return []
@@ -730,6 +813,13 @@ def main(argv: list[str]) -> int:
     if not argv:
         note("usage: pio_lock.py <command> [args...]")
         return 2
+    ambiguous = ambiguous_env_token(argv)
+    if ambiguous is not None:
+        # Before the lock and before any core is chosen: a guessed pool is the
+        # corruption this module exists to stop, so a refusal runs nothing.
+        print(f"pio_lock: spell the env as -e <env> on its own; '{ambiguous}'"
+              " is ambiguous", file=sys.stderr, flush=True)
+        return EXIT_AMBIGUOUS_ENV
     pin_core_dir(argv)
     with build_lock(argv):
         try:
