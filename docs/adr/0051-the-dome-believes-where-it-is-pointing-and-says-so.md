@@ -273,7 +273,7 @@ Considered and rejected: every neutral written while the dome was turning marks
 the bearing unknown. Honest to the letter, but the bearing would go unknown after
 every stick release and every sequence turn.
 
-## Amended 2026-12-08 — a cleared calibration and a radio loss with the SyRen also forget
+## Amended 2026-12-08 — a cleared calibration and lost radio contact with the SyRen also forget
 
 Recorded while the lost-radio dome hold (#602) was built. The 2026-09-30 amendment
 lists estop, Sleep Mode and a boot. Two more causes forget the bearing:
@@ -281,10 +281,10 @@ lists estop, Sleep Mode and a boot. Two more causes forget the bearing:
 - **A cleared calibration.** A belief cannot follow a turn without the full-turn
   time and direction, so clearing either drops it. The firmware already does this;
   it is recorded here now.
-- **A radio loss while the SyRen 10 shares the stop wire** (#602, operator
+- **Lost radio contact while the SyRen 10 shares the stop wire** (#602, operator
   2026-12-08: *"Treat it like the estop"*). On FireBeetle 2, with the SyRen bound as
-  the dome on the Sabertooth's packet-serial wire, a lost radio drops the Foot Kill
-  Line, and with the SyRen's S2 on it the dome is held while the firmware's own turn
+  the dome on the Sabertooth's packet-serial wire, lost radio contact drops the Foot
+  Kill Line, and with the SyRen's S2 on it the dome is held while the firmware's own turn
   would keep counting. Whether the SyRen coasts or brakes on S2 is unknown (#563),
   so no believed bearing can be kept through the hold. The dome is treated as it is
   under the estop: the stop on the wire, the turn dropped, commands discarded, and
