@@ -77,13 +77,14 @@ THE BAR
   acceptance list (copy, heading words, order, timing constants) is a finding.
 
 OUTPUT
-Draft the review at {REVIEW_FILE}.draft, and rename it to {REVIEW_FILE} only
-when it is final: the coordinator's wait fires on the marker, so the file must
+Write {REVIEW_FILE}.draft first, and rename it to {REVIEW_FILE} only when it
+is final: the coordinator's wait fires on the marker, so the file must
 never end in it before you are done. Two #558 reviewers edited after writing
 the marker. The final file:
 1. Findings, ranked by severity. Each: `file:line`, what is wrong, the bar it
    misses, and your confidence.
 2. What you checked and found correct, each with its evidence.
 3. The verdict, APPROVE or REJECT.
-Its last line is exactly `REVIEW_DONE`. Write it in the draft, then
-`mv {REVIEW_FILE}.draft {REVIEW_FILE}`, and do not touch either file again.
+Its last line is exactly `REVIEW_DONE`. Write that in the draft, then
+`mv {REVIEW_FILE}.draft {REVIEW_FILE}` and touch neither file again. The
+renamed file is final; the coordinator's wait ends on it.
