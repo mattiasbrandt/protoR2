@@ -2239,6 +2239,48 @@ class _ResettingServer:
         self.sock.close()
 
 
+class _AnswerThenDropServer:
+    """Reads each request and records its request line, then either answers a
+    status line and part of a body and RSTs (`after_status=True`), or closes
+    with no answer at all (FIN: RemoteDisconnected on the client). Either way
+    the request reached the handler, so the client must not send it again."""
+
+    def __init__(self, after_status: bool):
+        self.after_status = after_status
+        self.requests: list[bytes] = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.2)
+        self._stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+
+    def _serve(self):
+        import struct
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.requests.append(conn.recv(65536).split(b"\r\n")[0])
+            if self.after_status:
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            conn.close()
+
+    def close(self):
+        self._stop.set()
+        self.thread.join(timeout=2)
+        self.sock.close()
+
+
 class HttpStepPacing(unittest.TestCase):
     """The droid's accept limiter (PA_ACCEPT_BURST 6, PA_ACCEPT_PER_SECOND 8)
     resets connections that arrive faster than 8/s, so the client paces its own
@@ -2291,6 +2333,34 @@ class HttpStepPacing(unittest.TestCase):
         ok, out = self.request(side)
         self.assertFalse(ok)
         self.assertNotIn("[HTTP-RETRY]", out)
+
+    def post_once(self, server):
+        self.addCleanup(server.close)
+        side = console_client.HttpSideChannel(
+            server.base_url, None, min_gap=0.0, reset_backoff=0.0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(
+                "POST /api/seq/test name=DM:SE30", "t"), 2.0)
+        return ok, out.getvalue()
+
+    def test_a_reset_after_the_status_line_fails_and_sends_the_post_once(self):
+        # The droid answered, so its handler ran: a retry would run the
+        # sequence twice. The limiter never resets after a status line.
+        server = _AnswerThenDropServer(after_status=True)
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_post_closed_without_an_answer_is_not_sent_again(self):
+        # RemoteDisconnected: the whole request went out before the close.
+        server = _AnswerThenDropServer(after_status=False)
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
 
 
 class HttpStepsEndToEnd(unittest.TestCase):
