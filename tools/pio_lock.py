@@ -13,7 +13,9 @@ Two entry points, one mechanism:
 
   * CLI  — `python3 tools/pio_lock.py pio run -e protoR2` takes the lock and
            then *execs* the command, so the exec'd process holds the lock for
-           its whole life and no wrapper lingers between make and pio.
+           its whole life and no wrapper lingers between make and pio. The
+           command gets PLATFORMIO_CORE_DIR set to its env's core dir when
+           the caller left it unset.
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -268,8 +270,9 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
     dir to the child that way, not through ours, so a different core exported
     in the caller's shell must not decide which penv is checked. With no `env`
     it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of every pio
-    command, so for the CLI form that is the truth. Neither set: the platforms
-    registry in build_budgets.json, where the Makefile gets it from.
+    command, and the CLI form sets it from here when the caller did not
+    (pin_core_dir). Neither set: the platforms registry in build_budgets.json,
+    where the Makefile gets it from.
     """
     exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
     if exported:
@@ -372,8 +375,14 @@ def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> 
         refuse_bad_penv(core, problem)
 
 
-def pool_fields(command: list[str] | None) -> list[tuple[str, str]]:
+def pool_fields(
+    command: list[str] | None, env: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
     """The shared framework pool this build links, for the record.
+
+    The pool is under the core dir the build runs in - core_dir_for(target,
+    env), the one check_penv reads - not the registry's guess, so the record
+    and the rebuild warning name the pool the build actually touches.
 
     Empty for a target that declares no custom_sdkconfig (native, a typo, a
     command with no -e): pioarduino only rebuilds the pool for one that does.
@@ -387,7 +396,7 @@ def pool_fields(command: list[str] | None) -> list[tuple[str, str]]:
 
         if not envelope.declared_overrides(envelope.read_ini(), target):
             return []
-        sdkconfig = envelope.resolved_sdkconfig_path(target)
+        sdkconfig = envelope.resolved_sdkconfig_path(target, core_dir_for(target, env))
     except Exception as err:  # noqa: BLE001 - see docstring; the note says what broke
         note(f"could not resolve the framework pool for {target}: {err}")
         return []
@@ -479,7 +488,9 @@ def refuse_nested(path: Path) -> None:
     raise SystemExit(EXIT_NESTED)
 
 
-def held_pool_fields(path: Path, command: list[str] | None) -> list[tuple[str, str]]:
+def held_pool_fields(
+    path: Path, command: list[str] | None, env: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
     """Pool fields for a record about to replace the one at `path`.
 
     Only for the pio lock: the web-test lock never builds firmware.
@@ -488,7 +499,7 @@ def held_pool_fields(path: Path, command: list[str] | None) -> list[tuple[str, s
     changed = pool_change_since(read_record(path))
     if changed:
         fields.append(changed)
-    return fields + pool_fields(command)
+    return fields + pool_fields(command, env)
 
 
 def acquire(
@@ -496,6 +507,7 @@ def acquire(
     timeout: float,
     command: list[str] | None = None,
     pool: bool = False,
+    env: dict[str, str] | None = None,
 ) -> int:
     """Take the lock, waiting up to `timeout` seconds; return the held fd.
 
@@ -534,7 +546,7 @@ def acquire(
             continue
         # Immediately after acquiring, so the window in which the file is
         # blank or still names the previous holder is as small as it can be.
-        write_record(path, command, held_pool_fields(path, command) if pool else None)
+        write_record(path, command, held_pool_fields(path, command, env) if pool else None)
         return fd
 
 
@@ -553,7 +565,7 @@ def build_lock(
     said so.
 
     `env` is the environment the command will run with, when it is not ours:
-    the penv check reads the core dir from it.
+    the penv check and the pool record read the core dir from it.
 
     `lock_path` takes a different lock file with the same mechanism; the
     default is the pio lock. It is a separate lock, not a nested one: its held
@@ -570,12 +582,14 @@ def build_lock(
         # The outer holder is usually a hand-typed `flock(1)`, which cannot
         # write a record of its own; ours names the worktree and target that
         # are actually building inside its window.
-        write_record(path, command, held_pool_fields(path, command) if is_pio_lock else None)
+        write_record(
+            path, command, held_pool_fields(path, command, env) if is_pio_lock else None
+        )
         yield
         return
     if inherited_lock_fd(path) is not None:
         refuse_nested(path)
-    fd = acquire(path, wait_seconds(), command, pool=is_pio_lock)
+    fd = acquire(path, wait_seconds(), command, pool=is_pio_lock, env=env)
     previous = os.environ.get(held_env)
     # Everything spawned under us is inside the lock; saying so keeps a nested
     # `make` or gate run from queueing behind the lock we are already holding.
@@ -590,10 +604,31 @@ def build_lock(
         os.close(fd)  # closing the last descriptor releases the flock(2) lock
 
 
+def pin_core_dir(argv: list[str]) -> None:
+    """Give the command the core dir its env builds in, when the caller did not.
+
+    The Makefile sets PLATFORMIO_CORE_DIR in front of every pio command; a
+    hand-typed `pio_lock.py pio run -e firebeetle2` used to set nothing, so the
+    penv check read the P4 core while pio built in ~/.platformio and installed
+    the P4 framework into the artoo-esp32 pool (#592). Setting it here, before
+    the lock, makes the penv check, the pool record and the exec'd command
+    agree on one core. An exported value wins: it is the caller's statement of
+    where the build runs. A command that names no env is left alone, since
+    there is no platform to look up.
+    """
+    if os.environ.get("PLATFORMIO_CORE_DIR"):
+        return
+    target = build_target(argv)
+    if target == "-":
+        return
+    os.environ["PLATFORMIO_CORE_DIR"] = str(core_dir_for(target))
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         note("usage: pio_lock.py <command> [args...]")
         return 2
+    pin_core_dir(argv)
     with build_lock(argv):
         try:
             os.execvp(argv[0], argv)

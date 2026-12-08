@@ -244,6 +244,61 @@ class PenvPreflight(unittest.TestCase):
         self.assertEqual(artoo.name, ".platformio")
 
 
+class CliCoreDir(unittest.TestCase):
+    """The CLI form hands the command the core dir its env builds in (#592).
+
+    Proven on the child's environment only: never by running a P4 build on the
+    artoo core. HOME points at a temp dir, so the registry's `~/.platformio-p4`
+    resolves there - no penv, nothing of this machine's read.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pio-lock-core-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.lock = self.tmp / "pio.lock"
+
+    def core_seen_by(self, target, **overrides):
+        # child_env() exports a core dir; this case is about the one left unset.
+        env = child_env(self.lock, HOME=str(self.tmp))
+        env.pop("PLATFORMIO_CORE_DIR")
+        env.update(overrides)
+        probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
+        command = [sys.executable, "-c", probe]
+        if target:
+            command += ["-e", target]
+        proc = subprocess.run(
+            [sys.executable, PIO_LOCK, *command],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.strip(), proc.stderr
+
+    def test_a_p4_env_gets_the_p4_core(self):
+        core, _ = self.core_seen_by("firebeetle2")
+        self.assertEqual(core, str(self.tmp / ".platformio-p4"))
+
+    def test_an_artoo_env_gets_the_artoo_core(self):
+        core, _ = self.core_seen_by("artoo_esp32")
+        self.assertEqual(core, str(self.tmp / ".platformio"))
+
+    def test_an_exported_core_dir_is_kept(self):
+        mine = self.tmp / "mine"
+        core, _ = self.core_seen_by("firebeetle2", PLATFORMIO_CORE_DIR=str(mine))
+        self.assertEqual(core, str(mine))
+
+    def test_a_command_with_no_env_is_left_alone(self):
+        core, _ = self.core_seen_by(None)
+        self.assertEqual(core, "unset")
+
+    def test_the_pool_warning_names_the_pool_the_build_uses(self):
+        # The registry and an exported core disagree: the warning follows the
+        # core the build runs in, not the registry's guess.
+        mine = self.tmp / "mine"
+        _, stderr = self.core_seen_by("firebeetle2", PLATFORMIO_CORE_DIR=str(mine))
+        self.assertIn(f"rebuild the shared framework pool {mine}/packages/", stderr)
+        self.assertNotIn(".platformio-p4", stderr)
+
+
 class PoolRecord(unittest.TestCase):
     """The record says which shared framework pool a build touched, and whether it moved."""
 

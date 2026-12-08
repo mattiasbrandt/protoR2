@@ -492,8 +492,9 @@ PROTOR2_PIO_LOCK_HELD=1 flock /tmp/protor2-pio.lock <commands>
 `PROTOR2_PIO_LOCK_HELD=1` tells everything underneath that the lock is
 already held, so nothing inside tries to take it again. A bare `pio` you type
 yourself is still outside the lock — one more reason the dual-target rule above
-routes through `make`; run `python3 tools/pio_lock.py pio run -e <env>` when you
-must call pio directly.
+routes through `make`; run `make build BUILD_ENV=<env>`, or
+`python3 tools/pio_lock.py pio run -e <env>` when you must call pio directly
+(it sets the env's `PLATFORMIO_CORE_DIR` when you have not).
 
 The lock file says who holds it. Every field is derived, never passed in — pid,
 worktree, branch, target, command, timestamp, plus optional
