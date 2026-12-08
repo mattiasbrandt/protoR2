@@ -383,7 +383,7 @@ python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- env PROTO
 and is routed before the next merge (critic step 7): to this slice if it caused
 it, else to the ticket whose merge did, reopened (`git bisect start
 --first-parent <base> <last green merge>`, `git bisect run env PROTOR2_SUITES=1
-make test`, `git bisect reset`). Workers never run them.
+make test` or `make test-web`, whichever is red, `git bisect reset`). Workers never run them.
 
 **Measure the filesystem image in the same pass**, with `make
 check-build-budgets` - it images the filesystem and counts allocated blocks for
@@ -429,12 +429,12 @@ worktree you own - it may be the operator's own session.
 
 Slice reviews miss what falls between slices (#558). Once the last build
 slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
-`git merge-base main <base>`.
+`git merge-base main <base>` and `<tip>` is `<base>`'s tip.
 
 1. One capped reviewer pane. Focus file `/tmp/focus-epic-<epic>.md`: the
    merged sub-issues under `## What the slice does`; under `## Check
    specifically`, combinations - pairs of Settings, a component switched off,
-   boot order, a refusal and the page that words it. From the epic checkout:
+   boot order, a refusal and the page that words it. From the epic checkout at the tip:
 
    ```
    python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
