@@ -3,7 +3,7 @@
 //
 // Native tests for the dome packet mailbox (#577): latest wins, staleness at
 // 100 ms, no torn read, and the one-shot wake request the SyRen backend (#572)
-// will call.
+// raises, with nothing but stops before its byte (#598).
 // =============================================================================
 #include <unity.h>
 
@@ -107,17 +107,24 @@ void test_one_word_carries_power_and_stamp_whole() {
     TEST_ASSERT_NOT_EQUAL(kDomePacketMailboxEmpty, domePacketMailboxLoad(mailbox));
 }
 
-// The wake byte: held before 2 s with the dome held too, sent once at 2 s with
-// no dome packet that tick, then never again; the dome resumes the next tick.
-void test_wake_goes_once_after_2s_and_holds_the_dome_until_then() {
+// The wake byte: before 2 s every tick is a dome stop, from an empty slot too;
+// at 2 s the byte goes once with no dome packet that tick, then never again;
+// the dome resumes the next tick.
+void test_wake_goes_once_after_2s_and_only_stops_go_before_it() {
     DomePacketMailbox mailbox;
     DomePacketReader reader = {};
     domePacketMailboxRequestWake(mailbox);
-    domePacketMailboxPut(mailbox, 50, 1990);
 
-    DomePacketTick tick = takeAt(mailbox, reader, 1999);
+    DomePacketTick tick = takeAt(mailbox, reader, 0);
     TEST_ASSERT_FALSE(tick.sendWake);
-    TEST_ASSERT_FALSE(tick.sendDome);
+    TEST_ASSERT_TRUE(tick.sendDome);
+    TEST_ASSERT_EQUAL_INT16(0, tick.power);
+
+    domePacketMailboxPut(mailbox, 50, 1990);
+    tick = takeAt(mailbox, reader, 1999);
+    TEST_ASSERT_FALSE(tick.sendWake);
+    TEST_ASSERT_TRUE(tick.sendDome);
+    TEST_ASSERT_EQUAL_INT16(0, tick.power);
 
     domePacketMailboxPut(mailbox, 50, 2000);
     tick = takeAt(mailbox, reader, 2000);
@@ -132,6 +139,41 @@ void test_wake_goes_once_after_2s_and_holds_the_dome_until_then() {
     TEST_ASSERT_EQUAL_INT16(50, tick.power);
 }
 
+// A full-scale power left in the slot before 2 s still goes out as a stop, at
+// either end of the scale, and the slot is carried whole once the byte has gone.
+void test_nonzero_slot_before_2s_goes_out_as_a_stop() {
+    const int16_t powers[] = {127, -127};
+    for (int16_t p : powers) {
+        DomePacketMailbox mailbox;
+        DomePacketReader reader = {};
+        domePacketMailboxRequestWake(mailbox);
+        for (uint32_t now = 0; now < kDomeWakeEarliestMs; now += 20) {
+            domePacketMailboxPut(mailbox, p, now);
+            const DomePacketTick tick = takeAt(mailbox, reader, now);
+            TEST_ASSERT_FALSE(tick.sendWake);
+            TEST_ASSERT_TRUE(tick.sendDome);
+            TEST_ASSERT_EQUAL_INT16(0, tick.power);
+        }
+        TEST_ASSERT_FALSE(reader.staleLatched);
+        TEST_ASSERT_TRUE(takeAt(mailbox, reader, kDomeWakeEarliestMs).sendWake);
+        domePacketMailboxPut(mailbox, p, kDomeWakeEarliestMs + 20);
+        TEST_ASSERT_EQUAL_INT16(p, takeAt(mailbox, reader, kDomeWakeEarliestMs + 20).power);
+    }
+}
+
+// The one order both SyRen paths share: Stop until 2 s, Wake once at 2 s, Sent
+// after, and Sent stays even when the clock reads early again.
+void test_wake_step_stops_then_wakes_once_then_stays_sent() {
+    bool wakeSent = false;
+    TEST_ASSERT_EQUAL(DomeWakeStep::Stop, domeWakeStep(wakeSent, 0));
+    TEST_ASSERT_EQUAL(DomeWakeStep::Stop, domeWakeStep(wakeSent, kDomeWakeEarliestMs - 1));
+    TEST_ASSERT_FALSE(wakeSent);
+    TEST_ASSERT_EQUAL(DomeWakeStep::Wake, domeWakeStep(wakeSent, kDomeWakeEarliestMs));
+    TEST_ASSERT_TRUE(wakeSent);
+    TEST_ASSERT_EQUAL(DomeWakeStep::Sent, domeWakeStep(wakeSent, kDomeWakeEarliestMs));
+    TEST_ASSERT_EQUAL(DomeWakeStep::Sent, domeWakeStep(wakeSent, 0));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_empty_slot_sends_no_dome_packet);
@@ -140,6 +182,8 @@ int main(int, char**) {
     RUN_TEST(test_stale_word_does_not_alias_fresh_after_16_bit_wrap);
     RUN_TEST(test_stamp_just_ahead_of_now_is_fresh);
     RUN_TEST(test_one_word_carries_power_and_stamp_whole);
-    RUN_TEST(test_wake_goes_once_after_2s_and_holds_the_dome_until_then);
+    RUN_TEST(test_wake_goes_once_after_2s_and_only_stops_go_before_it);
+    RUN_TEST(test_nonzero_slot_before_2s_goes_out_as_a_stop);
+    RUN_TEST(test_wake_step_stops_then_wakes_once_then_stays_sent);
     return UNITY_END();
 }

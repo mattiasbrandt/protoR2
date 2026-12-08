@@ -25,8 +25,8 @@
 // the dome simply does not turn, and its readouts say so.
 //
 // The mailbox's contract, which this file holds to:
-//   - the wake request goes up before the first put, so no packet reaches a
-//     SyRen that has not yet heard its 0xAA;
+//   - the wake request goes up before the first put, so nothing but a stop
+//     reaches a SyRen that has not yet heard its 0xAA (#598);
 //   - the power is signed, -127..127, and the empty sentinel 0x8000 is never
 //     put (a clamped power cannot be it);
 //   - a power older than 100 ms is dropped for a stop, so the Dome Rotation
@@ -83,7 +83,8 @@ static void putPower(int16_t power) {
 void domeSyrenStart() {
     // The start-up rule is the wake request and nothing else. DriveTask holds
     // the 2 s after boot DE requires before the bauding character (spec sheet
-    // 6.4) and every dome packet until the byte has gone; nothing here waits.
+    // 6.4), and sends only dome stops until the byte has gone (#598); nothing
+    // here waits.
     // Beside it, the boot's one read of whether anything will carry a packet
     // (s_driveOn above); it puts nothing on the wire.
     domePacketMailboxRequestWake(g_domePacketMailbox);

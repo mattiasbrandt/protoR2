@@ -388,9 +388,10 @@ extern const DriveBackend kSabertoothDriveBackend;
 uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart);
 
 // sabertoothSyrenStopsSend()
-// One drive tick: nothing before kDomeWakeEarliestMs after boot, then the
-// SyRen's 0xAA wake byte once, then a dome packet at power 0 on every tick
-// after. At most 4 bytes, into the empty hardware FIFO: it never waits.
+// One drive tick: a dome packet at power 0 before kDomeWakeEarliestMs after
+// boot, then the SyRen's 0xAA wake byte alone on one tick, then a dome packet
+// at power 0 on every tick after (domeWakeStep(), include/dome_packet_mailbox.h).
+// At most 4 bytes, into the empty hardware FIFO: it never waits.
 // thread-safe: DriveTask only.
 void sabertoothSyrenStopsSend(HardwareSerial& uart);
 #endif

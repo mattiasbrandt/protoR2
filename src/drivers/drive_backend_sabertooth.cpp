@@ -34,14 +34,16 @@
 // send() appends the dome packet the Dome Rotation task left in the dome
 // packet mailbox (include/dome_packet_mailbox.h), a stop once that is older
 // than 100 ms, and nothing while it has never been filled. The SyRen's one
-// 0xAA autobaud byte goes the same way. Every dome decision, estop and Sleep
-// included, is made above the dome's seam; this file only carries it.
+// 0xAA autobaud byte goes the same way, and until it has gone the dome packet
+// is a stop from DriveTask's first tick (#598). Every dome decision, estop and
+// Sleep included, is made above the dome's seam; this file only carries it.
 //
 // WITH THE FOOT DRIVE OFF (#586). The SyRen has no serial timeout and holds
 // its last command, so with the SyRen bound DriveTask's disabled path opens
 // this wire too, through sabertoothSyrenStopsBegin() and
-// sabertoothSyrenStopsSend(): the wake byte, then a dome stop every tick, and
-// nothing else. No foot packet, no command 14, no mailbox.
+// sabertoothSyrenStopsSend(): dome stops, the wake byte alone on its tick, then
+// a dome stop every tick, and nothing else. No foot packet, no command 14, no
+// mailbox.
 //
 // The whole file is gated: every env compiles all of src/, and an image
 // without the Board Capability Gate links none of this.
@@ -98,9 +100,10 @@ static_assert(kSabertoothFeetFrameLen <= DRIVE_BACKEND_FRAME_MAX_BYTES,
 static constexpr uint32_t kSabertoothRearmTicks = DRIVE_FREQ_HZ;
 
 // What one tick can put on the wire. Every tick: both feet. Then at most one
-// of the dome packet and the SyRen's wake byte (the wake tick holds the dome,
-// include/dome_packet_mailbox.h), and every kSabertoothRearmTicks-th tick
-// command 14. The worst tick is feet + dome + timeout, 16 B.
+// of the dome packet and the SyRen's wake byte (the wake goes alone, and a stop
+// stands in for the dome before it, include/dome_packet_mailbox.h), and every
+// kSabertoothRearmTicks-th tick command 14. The worst tick is feet + dome +
+// timeout, 16 B.
 static constexpr size_t kSabertoothDomeLen =
     (kDeFrameLen > kDeWakeLen) ? kDeFrameLen : kDeWakeLen;
 static constexpr size_t kSabertoothWorstTickLen =
@@ -181,11 +184,12 @@ static uint32_t sabertoothBegin(HardwareSerial& uart) {
 //
 // After the feet, in one write: command 14 to the Sabertooth on every
 // kSabertoothRearmTicks-th tick, then the dome's packet to the SyRen, or its
-// wake byte, from the dome packet mailbox. The dome goes every tick once it
-// has been published, a held power included, because a controller fed only on
-// change starves its watchdog (#577). The extras are appended after the feet
-// and an encoder refusal drops only that extra, so nothing on the dome's side
-// can hold a foot packet back.
+// wake byte, from the dome packet mailbox. Until the wake byte has gone that
+// dome packet is a stop, published or not (#598). The dome goes every tick
+// once it has been published, a held power included, because a controller fed
+// only on change starves its watchdog (#577). The extras are appended after
+// the feet and an encoder refusal drops only that extra, so nothing on the
+// dome's side can hold a foot packet back.
 static void sabertoothSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     FootMixSettings settings = {};
     int16_t speedLimitMax = 0;
@@ -236,22 +240,19 @@ uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart) {
     return baud;
 }
 
-// The wake goes alone on its tick, as the mailbox's take sends it, and then
-// the stops start on the next one. The same timing rule as the mailbox
-// (include/dome_packet_mailbox.h): no earlier than kDomeWakeEarliestMs after
-// boot, once, and no dome packet before it. One frame at most per tick, which
-// the FIFO and the slowest baud carry far inside the tick (the worst tick's
-// asserts above cover 16 bytes).
+// The mailbox's rule, through its own domeWakeStep() (include/dome_packet_mailbox.h),
+// so the two paths cannot drift: a dome stop from the first tick, the wake byte
+// alone on its tick no earlier than kDomeWakeEarliestMs after boot, once, then
+// a stop on every tick after. One frame at most per tick, which the FIFO and
+// the slowest baud carry far inside the tick (the worst tick's asserts above
+// cover 16 bytes).
 void sabertoothSyrenStopsSend(HardwareSerial& uart) {
     uint8_t frame[kSabertoothDomeLen];
     size_t len = 0;
-    if (!s_syrenStopsWakeSent) {
-        if (millis() < kDomeWakeEarliestMs) {
-            return;
-        }
+    if (domeWakeStep(s_syrenStopsWakeSent, millis()) == DomeWakeStep::Wake) {
         len = deEncodeWake(frame, sizeof(frame));
-        s_syrenStopsWakeSent = true;
     } else {
+        // Before the byte and after it alike: power 0.
         len = deEncodeMotor(frame, sizeof(frame), kDeAddressDome, DeMotor::One, 0);
     }
     // Every encoder writes a whole frame or nothing (include/de_packet.h); a
