@@ -803,6 +803,14 @@ send system.status.logs
 http POST /api/dome speed=0.5 durationMs=3000
 http GET /api/status > syren-turning-status.json
 
+# #585 - a SyRen cannot hear 115200: with the SyRen stored, 115200 is
+# refused with its sentence and writes nothing; 38400 is taken.
+@row 585 the-syren-refuses-115200-on-the-p4
+http POST /api/config footDriveBaud=115200
+http POST /api/config footDriveBaud=38400
+http GET /api/config > syren-baud-config.json
+http POST /api/config footDriveBaud=9600
+
 # #584 - Foot Drive off, SyRen still bound: nothing carries the dome's packet,
 # so the dome reports a sent share of 0 and its Points readout stays still.
 @row 584 the-syren-reports-no-turn-with-the-foot-drive-off-on-the-p4
