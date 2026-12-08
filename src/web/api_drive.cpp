@@ -38,10 +38,12 @@
 #include "config_cache.h"
 #include "config_store.h"  // saveConfigToNvs()
 #include "dome_link.h"
+#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen on the drive wire
 #include "dome_turn_calibration.h"  // domeTurnCalibrationOf() - is the full turn recorded
 #include "drive_arbiter.h"
 #include "drive_speed_preset.h"
 #include "failsafe_gate.h"
+#include "foot_kill_line.h"  // domeHeldByKillLine() - a lost radio holds the dome as the estop does
 #include "logging.h"
 #include "marcduino_router.h"  // routeMarcduinoLine(), marcduinoForwardToDome()
 #include "mood.h"              // applyMood(), moodIdFromSeCommand()
@@ -645,10 +647,19 @@ void handleDomeSpeedPost(WebRequest& req) {
 }
 
 DomeBearingActOutcome domeBearingActRequest(DomeBearingAct act, CommandSource source) {
+    // The radio-loss input is the one DomeRotationTask holds the dome on
+    // (src/tasks/dome_rotation_task.cpp), read in the same section as the
+    // estop so the two halts are one snapshot.
     taskENTER_CRITICAL(&robotStateMux);
     const bool estopLatched = robotState.estop;
     const bool sleepMode = robotState.sleepMode;
+    const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
     taskEXIT_CRITICAL(&robotStateMux);
+    // With the SyRen bound, lost radio contact holds the dome as the estop
+    // does (#602), and the task would discard the press; so it is refused
+    // here, with its own reason, as the estop is (#603).
+    const bool radioHold =
+        domeHeldByKillLine(PA_CAP_FOOT_KILL_LINE != 0, domeRotationBoundIsSyren(), radioLost);
     DomeConfig dome = {};
     configCacheReadDome(&dome);
 
@@ -656,7 +667,8 @@ DomeBearingActOutcome domeBearingActRequest(DomeBearingAct act, CommandSource so
     // staged until the restart (ADR 0027), and DomeRotationTask runs or not by the
     // boot's answer.
     DomeBearingActOutcome outcome = {
-        domeBearingActRefusal(act, estopLatched, sleepMode, configCacheReadActiveDomeEnabled(),
+        domeBearingActRefusal(act, estopLatched, radioHold, sleepMode,
+                              configCacheReadActiveDomeEnabled(),
                               domeTurnCalibrated(domeTurnCalibrationOf(dome)),
                               domeBearingRead().believed),
         false};
