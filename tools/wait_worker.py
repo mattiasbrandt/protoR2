@@ -297,6 +297,10 @@ def _worker_event(args, since, start_head) -> str | None:
     return _combined(comment_verdict, file_verdict)
 
 
+# A real Markdown heading: 1 to 6 '#' then whitespace ("#581 ..." is not one).
+_HEADING = re.compile(r"^#{1,6}\s")
+
+
 def _section(body: str, heading: str) -> str | None:
     """The text under a `### <heading>` line, up to the next heading, the
     WORKER_DONE token or a // signature; None when there is no such section."""
@@ -306,7 +310,7 @@ def _section(body: str, heading: str) -> str | None:
             out = []
             for later in lines[i + 1:]:
                 text = later.strip()
-                if text.startswith("#") or text in ("WORKER_DONE: ok", "WORKER_DONE: blocked") \
+                if _HEADING.match(text) or text in ("WORKER_DONE: ok", "WORKER_DONE: blocked") \
                         or _SIGNATURE.match(text):
                     break
                 out.append(later.rstrip())
@@ -342,7 +346,8 @@ def _failed_rows(path: Path) -> list[str]:
     return rows
 
 
-def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None) -> None:
+def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None,
+            gate_fresh: bool = True) -> None:
     """On stderr, so stdout stays the one line naming the event: the worker's
     `### Blocked because` and `### For the operator` sections, and the gate
     rows that failed."""
@@ -354,20 +359,27 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
                   file=sys.stderr)
             body = None
         if body is not None:
-            if verdict == "blocked":
+            said_blocked = any(line.strip() == "WORKER_DONE: blocked" for line in body.splitlines())
+            if verdict == "blocked" and said_blocked:
                 print("--- Blocked because ---", file=sys.stderr)
                 print(_section(body, "Blocked because")
                       or "(the status comment has no `### Blocked because` section)",
+                      file=sys.stderr)
+            elif verdict == "blocked" and gate_file is not None:
+                print(f"--- Worker said ok; gate file {gate_file} says ok:false ---",
                       file=sys.stderr)
             decisions = _section(body, "For the operator")
             if decisions:
                 print("--- For the operator ---", file=sys.stderr)
                 print(decisions, file=sys.stderr)
     if verdict == "blocked" and gate_file is not None:
-        rows = _failed_rows(gate_file)
         print(f"--- Gate rows with passed: false ({gate_file}) ---", file=sys.stderr)
-        print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
-              file=sys.stderr)
+        if not gate_fresh:
+            print("(gate file not fresh this round; not shown)", file=sys.stderr)
+        else:
+            rows = _failed_rows(gate_file)
+            print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
+                  file=sys.stderr)
 
 
 def _gate_event(worktree: Path, gate_json: Path, start_head: str,
@@ -414,8 +426,9 @@ def main(argv: list[str] | None = None) -> int:
     use_worker = use_comment or args.file is not None
     if args.no_wait and not args.clear_done:
         p.error("--no-wait only goes with --clear-done")
-    if args.no_wait and (args.file is not None or args.gate or args.review):
-        p.error("--no-wait waits for nothing: drop --file, --gate and --review")
+    if args.no_wait and (args.file is not None or args.gate or args.review
+                         or args.since is not None):
+        p.error("--no-wait waits for nothing: drop --file, --gate, --review and --since")
     if not use_worker and not args.gate and not args.review:
         p.error("pass --issue and --marker, --file, --gate or --review")
     if args.clear_done and not use_comment:
@@ -457,7 +470,14 @@ def main(argv: list[str] | None = None) -> int:
             verdict = _worker_event(args, since, start_head)
             if verdict is not None:
                 print(f"WORKER_DONE: {verdict}", flush=True)
-                _report(verdict, args.issue, args.marker, args.file)
+                fresh = True
+                if args.file is not None:
+                    try:
+                        fresh_head = _head(args.new_head) if start_head is not None else None
+                    except subprocess.CalledProcessError:
+                        fresh_head = None
+                    fresh = _verdict_from_file(args.file, since, fresh_head) is not None
+                _report(verdict, args.issue, args.marker, args.file, fresh)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
             verdict = _gate_event(worktree, gate_json, gate_start, since)

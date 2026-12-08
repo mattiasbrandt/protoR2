@@ -1563,12 +1563,13 @@ class HttpSideChannel:
             self._pace()
             try:
                 answer = self._fetch(
-                    request, max(step_deadline - time.monotonic(), 0.1))
+                    request, step_deadline - time.monotonic())
             except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
                 # URLError: refused, DNS, unreachable. HTTPException: a malformed
                 # or truncated answer (IncompleteRead, RemoteDisconnected).
                 # OSError: a reset or a socket timeout (TimeoutError is one).
-                if attempt == 1 and self._is_reset(e):
+                if (attempt == 1 and self._is_reset(e)
+                        and step_deadline - time.monotonic() > self.reset_backoff):
                     print(f"[HTTP-RETRY] {what}: {e}; trying once more in "
                           f"{self.reset_backoff}s (the droid's accept limiter)", flush=True)
                     time.sleep(self.reset_backoff)

@@ -242,7 +242,8 @@ class CopyLocalFiles(unittest.TestCase):
 
     def test_a_primary_without_them_copies_nothing_and_says_so(self):
         line = epic_worktree.copy_local_files(self.root, self.wt)
-        self.assertIn("no src/secrets.h or user.mk", line)
+        self.assertIn("src/secrets.h MISSING", line)
+        self.assertIn("WARNING", line)
         self.assertFalse((self.wt / "user.mk").exists())
 
     def test_an_existing_file_in_the_worktree_is_not_overwritten(self):

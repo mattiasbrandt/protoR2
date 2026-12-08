@@ -240,22 +240,42 @@ def copy_local_files(root: Path, wt: Path) -> str:
     would not ignore it at the destination (a copy that shows up in `git status`
     is one `git add` away from a commit).
     """
-    copied: list[str] = []
+    notes: list[str] = []
     for rel in LOCAL_ONLY_FILES:
         src, dst = root / rel, wt / rel
-        if not src.is_file() or dst.exists():
+        if dst.exists():
+            notes.append(f"{rel} already present")
+            continue
+        if not src.is_file():
+            notes.append(f"{rel} MISSING (the primary checkout has none)")
             continue
         ignored = subprocess.run(
-            ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True
+            ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True, text=True
         )
-        if ignored.returncode != 0:
+        if ignored.returncode == 1:
             raise StepFailed(f"{rel} is not gitignored in {wt}; refusing to copy it into the tree")
+        if ignored.returncode != 0:
+            raise StepFailed(
+                f"git check-ignore {rel} failed in {wt} (exit {ignored.returncode}): "
+                f"{ignored.stderr.strip()}"
+            )
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-        copied.append(rel)
-    if copied:
-        return f"copied {', '.join(copied)} from the primary checkout (gitignored, stays out of commits)"
-    return "no src/secrets.h or user.mk to copy (the primary checkout has none, or the worktree already has them)"
+        notes.append(f"{rel} copied from the primary checkout (gitignored, stays out of commits)")
+    line = "; ".join(notes)
+    if not (wt / "src/secrets.h").exists():
+        line += ("\n[epic-worktree] WARNING: src/secrets.h is missing everywhere; a build here "
+                 "uses placeholder Wi-Fi credentials")
+    return line
+
+
+def primary_root(root: Path) -> Path:
+    """The main working tree, whichever linked worktree `root` is."""
+    try:
+        common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root)
+    except StepFailed:
+        return root
+    return Path(common).parent if Path(common).name == ".git" else root
 
 
 def default_path(issue: int) -> str:
@@ -299,6 +319,9 @@ def create(args: argparse.Namespace) -> int:
     if not ok:
         return 1
 
+    # Before the push: a failed push must not leave the tree without its inputs.
+    print(f"[epic-worktree] {copy_local_files(primary_root(root), wt)}")
+
     if args.push:
         # Fast-forward, never a force: origin/<name> is at the stale base, which
         # is an ancestor of base_sha. AGENTS.md prices this push as free.
@@ -310,7 +333,6 @@ def create(args: argparse.Namespace) -> int:
             f"the stale base, so the issue's Development section will misdescribe it"
         )
 
-    print(f"[epic-worktree] {copy_local_files(root, wt)}")
     print(f"[epic-worktree] worktree ready: {wt}")
     return 0
 

@@ -386,7 +386,9 @@ runnable by an agent with nobody at the bench. It applies on top of `--rows`. An
 `http` step needs no person, so it never makes a row manual - but a selected row
 that has one needs `--http-base` (and `--run-dir` if it keeps an answer), or
 `--no-http` on a board with no network; `make bench-rows` passes them as
-`HTTP_BASE=`, `RUN_DIR=` and `NO_HTTP=1`:
+`HTTP_BASE=`, `RUN_DIR=` and `NO_HTTP=1`. `RUN_DIR=` is optional: it defaults to
+`output/bench-rows/<sheet>-<timestamp>` (relative to the current directory) and
+the make target prints it:
 
 ```bash
 make bench-rows BENCH_ROWS=tools/bench_rows/artoo_esp32.txt SKIP_MANUAL=1 \
