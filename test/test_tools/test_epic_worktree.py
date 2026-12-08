@@ -263,6 +263,16 @@ class CopyLocalFiles(unittest.TestCase):
         self.assertIn("src/secrets.h copied", line)
         self.assertTrue((self.wt / "src" / "secrets.h").exists())
 
+    def test_a_secrets_h_git_would_not_ignore_is_noted_and_warned_about(self):
+        # The primary has it, so the warning must not say it is missing there.
+        (self.wt / ".gitignore").write_text("user.mk\n")
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("src/secrets.h NOT copied (not gitignored", line)
+        self.assertIn("WARNING: the new worktree has no src/secrets.h", line)
+        self.assertNotIn("neither", line)
+        self.assertFalse((self.wt / "src" / "secrets.h").exists())
+
     def test_a_check_ignore_that_fails_outright_stops_the_step(self):
         # Not a repository: check-ignore exits 128, which is not "not ignored".
         shutil.rmtree(self.wt / ".git")

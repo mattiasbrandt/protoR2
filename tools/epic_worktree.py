@@ -274,8 +274,10 @@ def copy_local_files(root: Path, wt: Path) -> str:
                      f"(gitignored, stays out of commits)")
     line = "; ".join(notes)
     if not (wt / "src/secrets.h").exists():
-        line += ("\n[epic-worktree] WARNING: src/secrets.h is in neither the primary checkout "
-                 "nor the new worktree; a build here uses placeholder Wi-Fi credentials")
+        # The per-file note above says why (missing in the primary, or not
+        # ignored here); this line only says what it costs.
+        line += ("\n[epic-worktree] WARNING: the new worktree has no src/secrets.h; "
+                 "a build here uses placeholder Wi-Fi credentials")
     return line
 
 
