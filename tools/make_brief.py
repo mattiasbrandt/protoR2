@@ -96,7 +96,10 @@ FENCED_LINE_RE = re.compile(r"^--fenced(?:[ =](.*))?$")
 
 # A ticket that declares a Setting says so in words, in any case. The macro
 # half of the match is setting_declarations.setting_macros(), read when needed.
-NEW_SETTING_WORDS_RE = re.compile(r"\b(?:new|member) setting\b", re.IGNORECASE)
+# A plural and one word between count too: "two new Settings", "a new droid
+# Setting".
+NEW_SETTING_WORDS_RE = re.compile(r"\b(?:new|member)\s+(?:\w+\s+)?settings?\b",
+                                  re.IGNORECASE)
 # Where a Setting's operator words live (tools/check_setting_words.py).
 SETTING_WORDS_FILE = "data/web_api.js"
 

@@ -155,7 +155,8 @@ class NewSettingWarning(_StubbedPin):
     def test_an_audio_setting_macro_and_lowercase_words_warn(self):
         for body in ('PA_OPTIONAL_TRACK("chirp", "snd_chirp", Immediate, snd_chirp),',
                      'PA_AUDIO("x", "k", Immediate, m, 0, 9, 0, AudioTracks)',
-                     "adds a new setting for the dome", "a member setting for the dome"):
+                     "adds a new setting for the dome", "a member setting for the dome",
+                     "adds two new Settings", "adds a new droid Setting"):
             with self.subTest(body=body):
                 self.body = body
                 _, _, err = self.brief(_pin("543pwm", "--fenced data/"))
