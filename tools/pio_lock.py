@@ -200,6 +200,9 @@ def explicit_envs(command: list[str] | None) -> list[str]:
             envs.append(command[index + 1])
         elif arg.startswith("--environment="):
             envs.append(arg.split("=", 1)[1])
+        elif arg.startswith("-e") and len(arg) > 2:
+            # pio's short option takes its value attached too: -efirebeetle2.
+            envs.append(arg[2:])
     return envs
 
 

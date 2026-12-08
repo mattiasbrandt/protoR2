@@ -257,7 +257,7 @@ class CliCoreDir(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.lock = self.tmp / "pio.lock"
 
-    def core_seen_by(self, target, **overrides):
+    def core_seen_by(self, target, attached=False, **overrides):
         # child_env() exports a core dir; this case is about the one left unset.
         env = child_env(self.lock, HOME=str(self.tmp))
         env.pop("PLATFORMIO_CORE_DIR")
@@ -266,7 +266,7 @@ class CliCoreDir(unittest.TestCase):
         probe = "import os; print(os.environ.get('PLATFORMIO_CORE_DIR', 'unset'))"
         command = [sys.executable, "-c", probe]
         for env_name in ([target] if isinstance(target, str) else target or []):
-            command += ["-e", env_name]
+            command += [f"-e{env_name}"] if attached else ["-e", env_name]
         proc = subprocess.run(
             [sys.executable, PIO_LOCK, *command],
             capture_output=True, text=True, timeout=30, env=env,
@@ -276,6 +276,11 @@ class CliCoreDir(unittest.TestCase):
 
     def test_a_p4_env_gets_the_p4_core(self):
         core, _ = self.core_seen_by("firebeetle2")
+        self.assertEqual(core, str(self.tmp / ".platformio-p4"))
+
+    def test_a_p4_env_given_attached_gets_the_p4_core(self):
+        # pio reads `-efirebeetle2` as `-e firebeetle2`.
+        core, _ = self.core_seen_by("firebeetle2", attached=True)
         self.assertEqual(core, str(self.tmp / ".platformio-p4"))
 
     def test_an_artoo_env_gets_the_artoo_core(self):
