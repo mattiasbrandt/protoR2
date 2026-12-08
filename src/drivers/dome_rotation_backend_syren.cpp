@@ -78,6 +78,12 @@ static int16_t s_power = 0;
 // runs domeRotationTaskInit() before the web server can store anything.
 static bool s_driveOn = false;
 
+// Whether kDomeWakeEarliestMs has passed since boot, latched the first time a
+// write sees it, as DriveTask latches its wakeSent: once past, a millis() wrap
+// 49.7 days later cannot bring the stops-only window back. Written and read by
+// the Dome Rotation task alone.
+static bool s_wakeTimePassed = false;
+
 // The one path a power takes into the mailbox. The wake request goes up first,
 // every time: domeRotationTaskInit() puts its stop before it runs the start-up
 // rule, and a request is one atomic store that changes nothing after the
@@ -118,10 +124,14 @@ DomeRotationOutput domeSyrenWrite(float speed, uint8_t speedLimitPct) {
     // carrying this power past the wake byte with a share of 0 reported for it.
     // The same time rule domeWakeStep() applies in DriveTask, read once here on
     // the same chip's clock, so the two agree to within a tick (the wake tick
-    // itself carries no dome packet). DriveTask's wakeSent is its own and is
-    // not read here. With the Foot Drive off the real power is still put
-    // (#584): nothing carries it either way.
-    const bool beforeWake = s_driveOn && millis() < kDomeWakeEarliestMs;
+    // itself carries no dome packet), and latched as DriveTask's wakeSent is,
+    // so a millis() wrap cannot reopen the window. DriveTask's wakeSent is its
+    // own and is not read here. With the Foot Drive off the real power is still
+    // put (#584): nothing carries it either way.
+    if (!s_wakeTimePassed && millis() >= kDomeWakeEarliestMs) {
+        s_wakeTimePassed = true;
+    }
+    const bool beforeWake = s_driveOn && !s_wakeTimePassed;
     putPower(beforeWake ? (int16_t)0 : power);
     // What went out, not what was asked: the Dome Bearing integrates the share
     // the wire carries, truncation included. With the Foot Drive off nothing
