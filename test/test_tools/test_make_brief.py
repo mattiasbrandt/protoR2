@@ -192,6 +192,15 @@ class NewSettingWarning(_StubbedPin):
         body.assert_not_called()
         self.assertNotIn("warning", err)
 
+    def test_a_failed_body_read_warns_and_still_writes(self):
+        def unreachable(issue):
+            raise make_brief.PinError("reading the body failed: HTTP 502")
+        with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable):
+            rc, brief, err = self.brief(_pin("543pwm", "--fenced data/"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        self.assertIn("could not check", err)
+
     def test_a_dot_fence_covers_every_path(self):
         for spec in (".", "./"):
             with self.subTest(spec=spec):
