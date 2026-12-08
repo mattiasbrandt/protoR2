@@ -1387,12 +1387,8 @@ HTTP_RESET_BACKOFF_SECONDS = 0.5
 class _ResetBeforeAnswer(Exception):
     """A reset out of urlopen itself, before any status line arrived: the
     droid's accept limiter refused the connection and no handler ran, so the
-    one retry cannot send a request the droid already acted on. `cause` is the
-    original exception, printed as the reason."""
-
-    def __init__(self, cause: BaseException):
-        super().__init__(str(cause))
-        self.cause = cause
+    one retry cannot send a request the droid already acted on. Its text is
+    the original exception's, which is chained as __cause__."""
 
 
 class HttpStep:
@@ -1538,7 +1534,7 @@ class HttpSideChannel:
             resp = e
         except (urllib.error.URLError, OSError) as e:
             if self._is_limiter_reset(e, request.get_method()):
-                raise _ResetBeforeAnswer(e) from e
+                raise _ResetBeforeAnswer(str(e)) from e
             raise
         with resp:
             status_code = resp.getcode()
