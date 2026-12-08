@@ -1247,8 +1247,9 @@ products:
       no estop on S2.
 
       Baud: 9600, the factory default, with a builder setting for a controller set
-      to another rate (#562). Drive plus dome takes 12.5 ms of the 20 ms drive tick
-      (see sabertooth_2x32).
+      to another rate (#562). Drive plus dome takes 12.5 ms of the 20 ms drive tick;
+      once a second the tick also re-arms the Sabertooth's timeout (command 14), and
+      that tick is 16 bytes, 16.7 ms (see sabertooth_2x32).
 
       Open, expected, unverified (#577): on the shared wire the SyRen hears the
       Sabertooth's command 14 and about 2 s of foot packets before the 0xAA, and
@@ -1828,7 +1829,9 @@ products:
       autobauds to it. So nothing needs provisioning; a builder whose controller was set to another rate
       changes one droid setting to match. The driver never sends command 15 (#562).
       The drive tick is 20 ms: at 9600 a drive update (two packets) plus a dome
-      update (one) takes 12.5 ms, 62 % of the tick. The UART buffers it, so DriveTask
+      update (one) takes 12.5 ms, 62 % of the tick. Once a second the tick also
+      re-arms the Sabertooth's timeout (command 14, #577): that worst tick is 16
+      bytes, 16.7 ms, still inside the tick. The UART buffers it, so DriveTask
       need not block. For comparison the hoverboard's 8-byte frame at 115200 takes
       0.69 ms.
 

@@ -697,18 +697,22 @@
   const OWNS_BOARD_OUTPUTS = "board";
   const OWNS_EXPANDER_OUTPUTS = "expander";
 
-  // A product on another family's lane whose own family is switched off - a
-  // SyRen 10 on packet serial with the Foot Drive not fitted - is on no wire:
-  // DriveTask, the wire's one writer, never opens it then, and no firmware
-  // fallback exists (src/tasks/drive.cpp, #572, operator 2026-12-07). Said in
+  // A product on another family's lane whose lane is switched off - a SyRen 10
+  // on packet serial with the Foot Drive not fitted, the only product that
+  // rides a lane not its own (fittedProducts() below) - hears stops only:
+  // DriveTask, the wire's one writer, opens it TX only then and sends the
+  // SyRen dome stops, the wake byte alone on its tick, then a stop every tick,
+  // and nothing else, so a restart mid-turn still stops the dome; no firmware
+  // fallback turns it (src/tasks/drive.cpp, #586, #598; operator 2026-12-07
+  // on #572, and 2026-12-08 on #601). The reason beside it is in
   // Configuration's words for the same case (data/configuration.js
   // paintDomeNeedsFeet()), so the two pages agree (#582).
-  const NOT_WIRED = "not wired";
+  const STOPS_ONLY = "stops only";
   const laneOffReason = (lane) => `${lane.name} not fitted`;
 
   const productPins = (product, model) => {
     const lane = product.lane ? loomRows(model).find((each) => each.key === product.lane) : null;
-    if (lane && !lane.on) return [NOT_WIRED, laneOffReason(lane)];
+    if (lane && !lane.on) return [STOPS_ONLY, laneOffReason(lane)];
     // A lane that shares its UART says so here in the drawing's own words,
     // so the pins beside a card never read as a link of the product's own.
     if (lane) return [lane.label, laneDetail(lane), lane.shared ? LANE_SHARED : ""].filter(Boolean);
@@ -804,9 +808,11 @@
   // A product on another family's lane - a SyRen 10 on packet serial, on the
   // Foot Drive's wire (#572) - gets such a row too, and there the lane does
   // report where it is routed: its label and its pins, as the lane's row
-  // says them. With the Foot Drive not fitted the lane is open to nobody, so
-  // the row reads not wired, with the reason, and has no wire to tick
-  // (`fitted: false`, as the lane's own row has then).
+  // says them. With the Foot Drive not fitted the lane carries dome stops,
+  // the SyRen's wake byte alone on its tick, then a stop every tick, and
+  // nothing else (#586, #598), so the row reads stops only, with the reason,
+  // and has no wire to tick (`fitted: false`, as the lane's own row has
+  // then).
   const ownsBoardCard = (product) => product.family === BOARD_FAMILY || Boolean(product.outputs);
 
   const linkRows = (model = {}) => {
@@ -833,14 +839,14 @@
         .filter((product) => !ownsBoardCard(product) && !laneRows.some((row) => row.product?.id === product.id))
         .map((product) => {
           const lane = lanes.find((each) => each.key === product.lane);
-          const unwired = Boolean(lane) && !lane.on;
+          const laneOff = Boolean(lane) && !lane.on;
           return {
             key: `product:${product.id}`,
             name: product.title || product.name,
             output: lane ? lane.label || `UART ${lane.uart}` : labelOf(toggles, product.lane),
-            note: unwired ? laneOffReason(lane) : "",
-            wire: !lane ? "" : unwired ? NOT_WIRED : `serial · ${laneDetail(lane)}`,
-            fitted: !unwired,
+            note: laneOff ? laneOffReason(lane) : "",
+            wire: !lane ? "" : laneOff ? STOPS_ONLY : `serial · ${laneDetail(lane)}`,
+            fitted: !laneOff,
             product: { id: product.id, name: product.name },
             route,
           };
@@ -872,10 +878,15 @@
       wired.map(({ id, output }) =>
         sheetRow([TICK_BOX, esc(partNames(parts, [id])[0]), `<b>${esc(output.name)}</b>`, esc(onTheWire(output))])).join("") +
       sheetRow(["", `<i>${esc(FREE)}</i>`, `<b>${esc(free.join(", ") || "none")}</b>`, ""]) +
+      // Paper has no detail line under the Output as the screen row does
+      // (data/parts_mapping.js), so a link's note rides in its wire cell, in
+      // the card Pins' own form: `stops only · Foot Drive not fitted` (#601),
+      // or a shared lane's wire then LANE_SHARED.
       (links.length
         ? group(words.links) +
           links.map((link) =>
-            sheetRow([link.fitted ? TICK_BOX : "", esc(link.name), `<b>${esc(link.output)}</b>`, esc(link.wire)])).join("")
+            sheetRow([link.fitted ? TICK_BOX : "", esc(link.name), `<b>${esc(link.output)}</b>`,
+              esc([link.wire, link.note].filter(Boolean).join(" · "))])).join("")
         : "") +
       `</tbody></table>`
     );
