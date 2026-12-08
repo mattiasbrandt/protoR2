@@ -38,11 +38,18 @@ starts with --marker). A trailing "//" signature is not that line. A later
 line that is not the token means the worker is not done. Or a JSON file
 --file with a boolean "ok".
 
-Given both, both must agree: ok only when the comment AND the file say ok,
-blocked as soon as either says blocked. The file alone is the gate's output,
-and a gate run made mid-slice writes it while the worker is still writing its
-report - on 2026-10-05 a --file watcher fired WORKER_DONE: ok on exactly
-that. The comment's token never misfired. Pass both when you have both.
+Given --issue and --file, the comment decides: its token alone says blocked,
+and ok needs the file to say ok too. The file can veto an ok but never starts
+or ends the wait on its own. A gate run made mid-slice writes the file while
+the worker is still working - on 2026-10-05 a --file watcher fired
+WORKER_DONE: ok on exactly that, and on #581 an ok:false fired blocked while
+the worker was still fixing the slice. The comment's token never misfired.
+Pass both when you have both. Without --issue the file is the only signal.
+
+On a blocked exit, stderr carries the status comment's "### Blocked because"
+section and, when --file or --gate names a gate JSON, every check row with
+"passed": false (label, detail, notes). A "### For the operator" section is
+printed on any worker exit. stdout stays the one line naming the event.
 
 A rework leaves the previous slice's done line and gate file in place, and a
 stale verdict ends a plain wait at once: ok and blocked alike. Three flags
@@ -52,6 +59,8 @@ make each signal fresh, and combine with the rule above:
                          trailing WORKER_DONE line (and a // signature after
                          it), so the comment's next token is the worker's new
                          one, given with or without a commit
+    --no-wait            with --clear-done: clear and exit 0 (or 2 when the
+                         edit failed), waiting for nothing
     --since <ISO-8601>   the comment counts only if GitHub's updated_at for it
                          is after that instant, and the file only if it was
                          modified after it
@@ -240,18 +249,26 @@ def _gate_pair(text: str) -> tuple[Path, Path]:
     return Path(worktree), Path(gate_json)
 
 
-def _combined(verdicts: list[str | None]) -> str | None:
-    """Blocked if any signal says blocked, ok only if every signal says ok."""
-    if "blocked" in verdicts:
-        return "blocked"
-    if verdicts and all(v == "ok" for v in verdicts):
-        return "ok"
-    return None
+def _combined(comment: str | None, file: str | None) -> str | None:
+    """The worker's verdict from the status comment's token and the gate file.
+
+    The comment's WORKER_DONE token alone decides blocked, and is what says ok.
+    A gate file can only veto an ok: a gate run made mid-slice writes ok:false
+    while the worker is still fixing the slice (#581, 2026-12-07), and that must
+    not end the wait. A comment that is not done yet holds the wait whatever
+    the file says.
+    """
+    if comment == "ok":
+        return file if file in ("ok", "blocked") else None
+    return comment
 
 
 def _worker_event(args, since, start_head) -> str | None:
-    """The worker's combined verdict this round, as the old single-event wait read it."""
-    verdicts = []
+    """The worker's verdict this round.
+
+    With --issue, the comment decides (see _combined). Without it the gate
+    file is the only signal and decides both ways.
+    """
     head = None
     if start_head is not None:
         try:
@@ -260,23 +277,97 @@ def _worker_event(args, since, start_head) -> str | None:
             print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); retrying",
                   file=sys.stderr)
     moved = head is not None and head != start_head
-    if args.issue is not None:
-        # One failed read is not a verdict: GitHub answers 5xx for minutes
-        # at a time (2026-10-07), and a crash here looked like a finished
-        # worker to whoever only read the exit of a pipeline. The deadline
-        # still bounds an outage that never ends.
+    file_verdict = None
+    if args.file is not None and not (start_head is not None and not moved):
+        file_verdict = _verdict_from_file(args.file, since, head if start_head is not None else None)
+    if args.issue is None:
+        return file_verdict
+    # One failed read is not a verdict: GitHub answers 5xx for minutes
+    # at a time (2026-10-07), and a crash here looked like a finished
+    # worker to whoever only read the exit of a pipeline. The deadline
+    # still bounds an outage that never ends.
+    try:
+        comment_verdict = _verdict_from_comment(args.issue, args.marker, since)
+    except subprocess.CalledProcessError as exc:
+        print(f"wait_worker: reading #{args.issue} failed ({exc.stderr.strip()[:200]}); retrying",
+              file=sys.stderr)
+        return None
+    if args.file is None:
+        return comment_verdict
+    return _combined(comment_verdict, file_verdict)
+
+
+def _section(body: str, heading: str) -> str | None:
+    """The text under a `### <heading>` line, up to the next heading, the
+    WORKER_DONE token or a // signature; None when there is no such section."""
+    lines = body.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip().lower() == f"### {heading}".lower():
+            out = []
+            for later in lines[i + 1:]:
+                text = later.strip()
+                if text.startswith("#") or text in ("WORKER_DONE: ok", "WORKER_DONE: blocked") \
+                        or _SIGNATURE.match(text):
+                    break
+                out.append(later.rstrip())
+            return "\n".join(out).strip() or None
+    return None
+
+
+def _status_body(issue: int, marker: str) -> str | None:
+    for body, _updated_at, _comment_id in _comment_bodies(issue):
+        if body.startswith(marker):
+            return body
+    return None
+
+
+def _failed_rows(path: Path) -> list[str]:
+    """One entry per check with "passed": false in a slice_verify --json file:
+    its label, detail and notes. Empty for a file that is not one."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    checks = data.get("checks") if isinstance(data, dict) else None
+    if not isinstance(checks, list):
+        return []
+    rows = []
+    for check in checks:
+        if not isinstance(check, dict) or check.get("passed") is not False or check.get("skipped"):
+            continue
+        row = f"{check.get('label', '?')}: {check.get('detail', '')}".rstrip(": ")
+        for note in check.get("notes") or []:
+            row += f"\n    {note}"
+        rows.append(row)
+    return rows
+
+
+def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None) -> None:
+    """On stderr, so stdout stays the one line naming the event: the worker's
+    `### Blocked because` and `### For the operator` sections, and the gate
+    rows that failed."""
+    if issue is not None and marker:
         try:
-            verdicts.append(_verdict_from_comment(args.issue, args.marker, since))
+            body = _status_body(issue, marker)
         except subprocess.CalledProcessError as exc:
-            print(f"wait_worker: reading #{args.issue} failed ({exc.stderr.strip()[:200]}); retrying",
+            print(f"wait_worker: reading #{issue} for the report failed ({exc.stderr.strip()[:200]})",
                   file=sys.stderr)
-            verdicts.append(None)
-    if args.file is not None:
-        if start_head is not None and not moved:
-            verdicts.append(None)
-        else:
-            verdicts.append(_verdict_from_file(args.file, since, head if start_head is not None else None))
-    return _combined(verdicts)
+            body = None
+        if body is not None:
+            if verdict == "blocked":
+                print("--- Blocked because ---", file=sys.stderr)
+                print(_section(body, "Blocked because")
+                      or "(the status comment has no `### Blocked because` section)",
+                      file=sys.stderr)
+            decisions = _section(body, "For the operator")
+            if decisions:
+                print("--- For the operator ---", file=sys.stderr)
+                print(decisions, file=sys.stderr)
+    if verdict == "blocked" and gate_file is not None:
+        rows = _failed_rows(gate_file)
+        print(f"--- Gate rows with passed: false ({gate_file}) ---", file=sys.stderr)
+        print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
+              file=sys.stderr)
 
 
 def _gate_event(worktree: Path, gate_json: Path, start_head: str,
@@ -305,6 +396,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="fires when FILE's last non-empty line is exactly REVIEW_DONE; repeatable")
     p.add_argument("--clear-done", action="store_true",
                    help="at start, drop the status comment's trailing WORKER_DONE line")
+    p.add_argument("--no-wait", action="store_true",
+                   help="with --clear-done: clear the token and exit, waiting for nothing "
+                        "(0 cleared or nothing to clear, 2 the edit failed)")
     p.add_argument("--since", metavar="ISO-8601",
                    help="the comment and every file count only if updated after this instant; "
                         "needs an offset, e.g. $(date -u +%%FT%%TZ)")
@@ -318,6 +412,10 @@ def main(argv: list[str] | None = None) -> int:
     if use_comment and (args.issue is None or not args.marker):
         p.error("--issue and --marker go together")
     use_worker = use_comment or args.file is not None
+    if args.no_wait and not args.clear_done:
+        p.error("--no-wait only goes with --clear-done")
+    if args.no_wait and (args.file is not None or args.gate or args.review):
+        p.error("--no-wait waits for nothing: drop --file, --gate and --review")
     if not use_worker and not args.gate and not args.review:
         p.error("pass --issue and --marker, --file, --gate or --review")
     if args.clear_done and not use_comment:
@@ -350,18 +448,22 @@ def main(argv: list[str] | None = None) -> int:
             # A token left in place would end the wait on the old verdict.
             print(f"wait_worker: --clear-done failed ({(exc.stderr or '').strip()[:200]})", file=sys.stderr)
             return 2
+        if args.no_wait:
+            return 0
     deadline = time.monotonic() + args.timeout
     while True:
         # The first event in argument order wins a round where several fire.
         if use_worker:
             verdict = _worker_event(args, since, start_head)
             if verdict is not None:
-                print(f"WORKER_DONE: {verdict}")
+                print(f"WORKER_DONE: {verdict}", flush=True)
+                _report(verdict, args.issue, args.marker, args.file)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
             verdict = _gate_event(worktree, gate_json, gate_start, since)
             if verdict is not None:
-                print(f"GATE_DONE: {verdict} {worktree}={gate_json}")
+                print(f"GATE_DONE: {verdict} {worktree}={gate_json}", flush=True)
+                _report(verdict, None, None, gate_json)
                 return 0 if verdict == "ok" else 1
         for review in args.review:
             if _review_done(review, since):
