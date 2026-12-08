@@ -174,8 +174,11 @@ def fences_cover(fences: list[str], path: str) -> bool:
     """True when one of the pathspecs covers `path`, read the way the gate's
     `git diff -- <fences>` reads them: the path itself, a directory above it,
     or a glob (`data/*.js`; git's `*` crosses `/`, and so does fnmatch's).
-    A leading `./` names the same path."""
+    A leading `./` names the same path, and `.` or `./` alone covers every
+    path, as it does for git."""
     for raw in fences:
+        if raw.rstrip("/") == ".":
+            return True
         spec = raw[2:] if raw.startswith("./") else raw
         spec = spec.rstrip("/")
         if not spec.strip("/"):

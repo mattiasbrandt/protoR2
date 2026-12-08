@@ -174,6 +174,29 @@ class NewSettingWarning(_StubbedPin):
         _, _, err = self.brief(_pin("543pwm", "--fenced data/"))
         self.assertNotIn("SETTING_WORDS", err)
 
+    def test_a_dot_slash_glob_fence_warns(self):
+        # The fence is read as the gate's `git diff -- <fences>` reads it.
+        self.body = "Adds a new Setting for the dome."
+        rc, brief, err = self.brief(_pin("543pwm", "--fenced ./data/*.js"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        self.assertIn("SETTING_WORDS", err)
+
+    def test_a_fence_that_cannot_cover_the_file_never_reads_the_body(self):
+        def unreachable(issue):
+            raise make_brief.PinError("reading the body failed: HTTP 502")
+        with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable) as body:
+            rc, brief, err = self.brief(_pin("543pwm", "--fenced src/"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        body.assert_not_called()
+        self.assertNotIn("warning", err)
+
+    def test_a_dot_fence_covers_every_path(self):
+        for spec in (".", "./"):
+            with self.subTest(spec=spec):
+                self.assertTrue(make_brief.fences_cover([spec], "data/web_api.js"))
+
 
 class ReviewBrief(unittest.TestCase):
     FOCUS = ("## What the slice does\nThe status frame carries {runningFootDrive}.\n\n"
