@@ -286,9 +286,9 @@ const BOARD_LABELS = {
   };
 
   // A Dome Rotation product on DE packet serial rides the Foot Drive's wire,
-  // and DriveTask, the wire's one writer, never opens it while the Foot Drive
-  // is not fitted: the dome then gets nothing and stays still, and no
-  // firmware fallback exists (#572, operator). Said where the two answers
+  // and DriveTask, the wire's one writer, sends it only stops while the Foot
+  // Drive is not fitted (#586): the dome then stays still, and no firmware
+  // fallback turns it (#572, operator). Said where the two answers
   // meet - Dome Rotation fitted with that product, the Foot Drive not - and
   // read off the picked product's protocol, never its id.
   const paintDomeNeedsFeet = () => {

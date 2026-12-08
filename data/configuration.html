@@ -222,10 +222,11 @@
         <div class="note note-info" role="note">
           <span id="label-desc-enable_dome_esc" class="component-label-desc">Wire it to <strong id="label-enable_dome_esc"></strong>.</span>
         </div>
-        <!-- A Dome Rotation product on the Foot Drive's wire gets nothing
+        <!-- A Dome Rotation product on the Foot Drive's wire gets only stops
              while the Foot Drive is not fitted: DriveTask, its one writer,
-             never opens the wire (#572, #580). data/configuration.js shows it
-             where the two answers meet. -->
+             sends it its wake byte, then a stop every tick, and nothing
+             else (#572, #580, #586). data/configuration.js shows it where
+             the two answers meet. -->
         <p class="note note-info hidden" id="dome-rotation-needs-feet" role="note"></p>
         <div class="feedback" data-pick-feedback="domerot" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_dome_esc">
