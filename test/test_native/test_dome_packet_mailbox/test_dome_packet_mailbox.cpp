@@ -159,6 +159,17 @@ void test_nonzero_slot_before_2s_goes_out_as_a_stop() {
         domePacketMailboxPut(mailbox, p, kDomeWakeEarliestMs + 20);
         TEST_ASSERT_EQUAL_INT16(p, takeAt(mailbox, reader, kDomeWakeEarliestMs + 20).power);
     }
+
+    // A word already stale before 2 s is not judged at all: the pre-wake tick
+    // is a stop without reading the age, so the stale latch stays clear.
+    DomePacketMailbox mailbox;
+    DomePacketReader reader = {};
+    domePacketMailboxRequestWake(mailbox);
+    domePacketMailboxPut(mailbox, 60, 0);
+    const DomePacketTick tick = takeAt(mailbox, reader, 1000);
+    TEST_ASSERT_TRUE(tick.sendDome);
+    TEST_ASSERT_EQUAL_INT16(0, tick.power);
+    TEST_ASSERT_FALSE(reader.staleLatched);
 }
 
 // The one order both SyRen paths share: Stop until 2 s, Wake once at 2 s, Sent
