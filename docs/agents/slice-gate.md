@@ -76,7 +76,9 @@ the deletion list in the block against the list it granted. It is for thinning
 ticket receipts out of a suite, never for making room for a failing test.
 
 **The boot heap figure (#468).** The `build budget` row prints `Boot heap N (+G
-vs B)` beside flash and RAM: static `.data` + `.bss` plus the stack and TCB of
+vs stamped baseline B (<sha>), not the merge base)` beside flash and RAM. The
+delta is against the figure stamped in `tools/build_budgets.json`, never this
+slice's base, so part or all of it can predate the slice (#592). The figure is static `.data` + `.bss` plus the stack and TCB of
 every task each boot creates - the `tools/task_stack_recipes.json` arms whose
 `created` is `always`, TCB size from that file's metadata. The row fails when
 the figure is more than `boot_heap_threshold_bytes` (512 B) past
@@ -93,6 +95,13 @@ task), request bodies and every transient allocation are outside it, and so is
 the allocator's per-block overhead; `make bench-auto`'s memory log stays the
 runtime truth. `make check-build-budgets` checks the same figure for every env,
 the ESP32-P4 included, with no ACK.
+
+**The summary.** Under the rows the block lists every `FAIL` note, every `ACK`
+(a waiver a passing row consumed) and every `NOTE`: what a row said, passing or
+failing, that is no waiver and never fails the gate. The `task stack chains`
+row carries `tools/check_task_stack_chains.py`'s `note:` lines this way (#592);
+its "re-derive the figure" drift note is written only for the ESP32-P4, which
+the gate does not walk, so on today's gate it does not appear.
 
 **The mutation stage (#405).** `tools/mutation_verify.py` owns its node
 processes: one `node --test` per test file, concurrency 1, 60 s each. Per patch
