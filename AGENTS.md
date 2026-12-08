@@ -494,11 +494,12 @@ already held, so nothing inside tries to take it again. A bare `pio` you type
 yourself is still outside the lock — one more reason the dual-target rule above
 routes through `make`; run `make build BUILD_ENV=<env>`, or
 `python3 tools/pio_lock.py pio run -e <env>` when you must call pio directly
-(it sets the env's `PLATFORMIO_CORE_DIR` when you have not). The two forms
-build in the same core only by default: the CLI form takes its core dirs from
-`tools/build_budgets.json` and does not read a `user.mk` override of
-`PIO_CORE_DIR_ARTOO` or `PIO_CORE_DIR_P4`, so with one set, export
-`PLATFORMIO_CORE_DIR` yourself.
+(it sets the env's `PLATFORMIO_CORE_DIR` when you have not, and refuses an
+`-e` it cannot read as pio does, such as `-se <env>` or `-ve<env>`: spell it
+`-e <env>` on its own). The two forms build in the same core only by default:
+the CLI form takes its core dirs from `tools/build_budgets.json` and does not
+read a `user.mk` override of `PIO_CORE_DIR_ARTOO` or `PIO_CORE_DIR_P4`, so
+with one set, export `PLATFORMIO_CORE_DIR` yourself.
 
 The lock file says who holds it. Every field is derived, never passed in — pid,
 worktree, branch, target, command, timestamp, plus optional
