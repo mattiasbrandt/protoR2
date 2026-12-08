@@ -859,7 +859,7 @@ entries:
   executor: domeRotationCmdQueue
 - name: dome.action.front-is-here
   display_name: Front Is Here
-  description: Say the dome points at the droid's front now, after turning it there by hand or by stick. Where the dome points is believed again from here. Refused while the estop is latched, asleep, with the dome motor off, or before its full turn is timed.
+  description: Say the dome points at the droid's front now, after turning it there by hand or by stick. Where the dome points is believed again from here. Refused while the estop is latched, while lost radio contact holds the dome, asleep, with the dome motor off, or before its full turn is timed.
   domain: dome
   type: action
   marcduino_cmd: null
