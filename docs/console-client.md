@@ -247,11 +247,11 @@ second, so the client leaves at least 0.15 s between one `http` step's
 connection and the next, and retries a reset once after 0.5 s (printed as
 `[HTTP-RETRY]`). A GET is retried on any reset or close before the droid
 answers. A POST is retried only on a reset while the request is still being
-sent, before the droid has all of it. Any later reset, or a close without an
-answer, is a failed step: the droid can reset a connection after its handler
-has acted, and sending a POST again could run a sequence twice. That costs a
-POST the accept limiter refused, which then fails visibly; with the pacing
-that is rare. A sheet needs no `listen` lines to space its `http` steps; a
+sent, before the droid has all of it. For a POST, any later reset, or a close
+without an answer, is a failed step: the droid can reset a connection after
+its handler has acted, and sending a POST again could run a sequence twice.
+That costs a POST the accept limiter refused, which then fails visibly; with
+the pacing that is rare. A sheet needs no `listen` lines to space its `http` steps; a
 second reset is a failed step.
 
 **What it prints.** The step's marker, the answer's status line, then the body
