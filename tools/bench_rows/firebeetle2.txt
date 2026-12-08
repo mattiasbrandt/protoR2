@@ -64,8 +64,11 @@ settle 0.5
 @row 413 before-the-flash-on-the-p4
 send system.status.health
 http GET /api/status > p4-before-flash-status.json
+listen 1
 http GET /api/config > p4-before-flash-config.json
+listen 1
 http GET /api/servo/outputs > p4-before-flash-servo-outputs.json
+listen 1
 http GET /api/seq/list > p4-before-flash-seq-list.json
 pause BEFORE flashing: keep a Maintenance -> Backup file from http://10.0.0.51, and every Learned Sequence named in p4-before-flash-seq-list.json (GET /api/seq?name=... each). Press Enter.
 pause Flash firebeetle2 firmware AND filesystem images, let it boot, re-attach, then press Enter
@@ -78,7 +81,9 @@ pause Flash firebeetle2 firmware AND filesystem images, let it boot, re-attach, 
 send system.status.health
 send servo.api.get-outputs
 http GET /api/status > p4-after-flash-status.json
+listen 1
 http GET /api/config > p4-after-flash-config.json
+listen 1
 http GET /api/servo/outputs > p4-after-flash-servo-outputs.json
 
 # #217 - first command + help over USB CDC with logs streaming; stack
@@ -420,6 +425,7 @@ http GET /api/config > p4-calibration-post-migration-config.json
 send system.status.health
 send system.status.logs
 http GET /api/status
+listen 1
 http GET /fs-version.json
 
 # #428 on the P4 - a requested restart runs on SafetyMonitor's stack here too
@@ -465,6 +471,7 @@ send system.status.health
 send dome.api.get-sequence-last-run
 send system.status.health
 http POST /api/console command=dome.api.get-sequence-last-run > p4-web-console-last-run.json
+listen 1
 http GET /api/status
 
 # =============================================================================
@@ -488,6 +495,7 @@ http GET /api/status
 @row 441 a-sequence-round-trips-on-the-p4
 pause At http://10.0.0.51/#seq save DM:BENCH as above, reload, reopen it and check the three settings, then press Enter
 http GET /api/seq/list > p4-seq-list-after-save.json
+listen 1
 http GET /api/seq?name=DM%3ABENCH > p4-seq-bench.json
 send dome.api.list-sequences
 
@@ -529,6 +537,7 @@ http GET /api/rc/map > p4-backup-rc-map-before.json
 send dome.api.list-sequences
 pause Memory Wipe DM:BENCH from the Sequences list (DM:BENCH_COPY stays). Then on Maintenance -> Backup restore Sequences and RC Map from that file. Keep the receipt text. Press Enter.
 http GET /api/seq/list > p4-backup-seq-list-after-restore.json
+listen 1
 http GET /api/rc/map > p4-backup-rc-map-after-restore.json
 send dome.api.list-sequences
 send rc.api.get-map
@@ -637,9 +646,11 @@ send system.status.health
 @row 457 several-servos-take-one-value-on-the-p4
 send servo.api.get-outputs
 http GET /api/config > p4-bulk-before-config.json
+listen 1
 http GET /api/servo/outputs > p4-bulk-before-servo-outputs.json
 pause On Servos (http://10.0.0.51/#servo) tick two or more Outputs, a calibrated one among them if the board has one. Set time to full throw to 800 ms on the ticked outputs, then at power-up to home and hold. Keep both answer lines. Press Enter.
 http GET /api/config > p4-bulk-after-set-config.json
+listen 1
 http GET /api/servo/outputs > p4-bulk-after-set-servo-outputs.json
 pause With the same ticks, set time to full throw to 5 ms and keep the refusal in the droid's words. Press Enter.
 http GET /api/servo/outputs > p4-bulk-after-refusal-servo-outputs.json
@@ -659,6 +670,7 @@ http GET /api/rc/map > p4-reaction-saved-rc-map.json
 send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 http GET /api/rc/map > p4-reaction-after-reboot-rc-map.json
+listen 1
 http GET /api/rc > p4-reaction-after-reboot-rc.json
 send rc.api.get-map
 pause On RC Left wheel speed still reads in the waiting family. Remove both Reactions and Save, then press Enter.
@@ -703,11 +715,17 @@ send rc.config.mode
 # was saved. A refusal writes nothing; the second GET must equal the first.
 @row 547 the-mk5-settings-refuse-out-of-range-on-the-p4
 http GET /api/config > mk5-config-before-refusals.json
+listen 1
 http POST /api/config footDrivePolePairs=0
+listen 1
 http POST /api/config footDrivePolePairs=65
+listen 1
 http POST /api/config footDriveEsc2CanId=256
+listen 1
 http POST /api/config footDriveProtocol=can
+listen 1
 http POST /api/config footDriveMember=no_such_drive
+listen 1
 http GET /api/config > mk5-config-after-refusals.json
 
 # #543 #541 - the Foot Drive member, the R/C PWM connection and the Foot Mixer
@@ -718,12 +736,15 @@ http GET /api/config > mk5-config-after-refusals.json
 @row 543 the-mk5-member-survives-a-reboot-on-the-p4
 send system.api.get-components
 http POST /api/config footDriveMember=flipsky_vesc footDriveProtocol=rc_pwm footReverseLeft=true footSwap=true
+listen 1
 http GET /api/config > mk5-member-saved-config.json
 send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 send system.api.get-components
 http GET /api/config > mk5-member-after-reboot-config.json
+listen 1
 http GET /api/identity/components > mk5-member-after-reboot-identity.json
+listen 1
 http GET /api/status > mk5-member-after-reboot-status.json
 send system.status.health
 send system.status.logs
@@ -739,7 +760,9 @@ pause Wait for the board to come back, re-attach, then press Enter
 listen 15
 send system.status.logs
 http GET /api/config > mk5-uart-after-reboot-config.json
+listen 1
 http GET /api/status > mk5-uart-after-reboot-status.json
+listen 1
 http GET /api/serial > mk5-uart-serial.json
 send system.status.health
 
@@ -753,6 +776,7 @@ send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 send system.api.get-components
 http GET /api/config > mk5-back-to-hoverboard-config.json
+listen 1
 http GET /api/status > mk5-back-to-hoverboard-status.json
 
 # =============================================================================
@@ -766,14 +790,18 @@ http GET /api/status > mk5-back-to-hoverboard-status.json
 # (operator, 2026-12-07: "Drop 2400 from the list"). A refusal writes nothing.
 @row 578 the-sabertooth-baud-refuses-2400-on-the-p4
 http GET /api/config > st-config-before-baud.json
+listen 1
 http POST /api/config footDriveBaud=2400
+listen 1
 http POST /api/config footDriveBaud=9600
+listen 1
 http GET /api/config > st-config-after-baud.json
 
 # #572 - the SyRen 10 on packet serial is refused while the Foot Drive is not
 # the Sabertooth, with the sentence that points to R/C mode on the dome pin.
 @row 572 the-syren-without-a-sabertooth-is-refused-on-the-p4
 http POST /api/config domeRotationMember=syren10
+listen 1
 http GET /api/config > syren-refused-config.json
 
 # #571 - the Sabertooth stored and bound across a real reboot: the status
@@ -786,6 +814,7 @@ pause Wait for the board to come back, re-attach, then press Enter
 listen 10
 send system.status.logs
 http GET /api/status > st-after-reboot-status.json
+listen 1
 http GET /api/identity/components > st-after-reboot-identity.json
 
 # #572 #574 - with the Sabertooth bound the SyRen is taken, and moving the
@@ -794,21 +823,27 @@ http GET /api/identity/components > st-after-reboot-identity.json
 # reports a non-zero sent share (DriveTask carries it).
 @row 572 the-syren-rides-the-sabertooth-on-the-p4
 http POST /api/config domeRotationMember=syren10 enableDomeRotation=true
+listen 1
 http POST /api/config footDriveMember=hoverboard
+listen 1
 http GET /api/config > syren-stored-config.json
 send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 listen 10
 send system.status.logs
 http POST /api/dome speed=0.5 durationMs=3000
+listen 1
 http GET /api/status > syren-turning-status.json
 
 # #585 - a SyRen cannot hear 115200: with the SyRen stored, 115200 is
 # refused with its sentence and writes nothing; 38400 is taken.
 @row 585 the-syren-refuses-115200-on-the-p4
 http POST /api/config footDriveBaud=115200
+listen 1
 http POST /api/config footDriveBaud=38400
+listen 1
 http GET /api/config > syren-baud-config.json
+listen 1
 http POST /api/config footDriveBaud=9600
 
 # #584 - Foot Drive off, SyRen still bound: nothing carries the dome's packet,
@@ -821,7 +856,9 @@ pause Wait for the board to come back, re-attach, then press Enter
 listen 10
 send system.status.logs
 http GET /api/status > syren-drive-off-before-status.json
+listen 1
 http POST /api/dome speed=0.5 durationMs=3000
+listen 1
 http GET /api/status > syren-drive-off-turning-status.json
 
 # #558 - back to the hoverboard and the ISDT ESC70, Foot Drive on: the
@@ -829,8 +866,10 @@ http GET /api/status > syren-drive-off-turning-status.json
 # sheet left.
 @row 558 the-hoverboard-and-esc70-come-back-on-the-p4
 http POST /api/config domeRotationMember=isdt_esc70
+listen 1
 http POST /api/config footDriveMember=hoverboard enableDrive=true
 send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 http GET /api/config > st-back-to-hoverboard-config.json
+listen 1
 http GET /api/status > st-back-to-hoverboard-status.json
