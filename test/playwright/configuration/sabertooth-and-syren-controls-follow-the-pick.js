@@ -63,8 +63,8 @@ const BAUDS = (() => {
   if (!match) throw new Error('include/sabertooth_baud.h: kSabertoothBauds not found');
   return match[1].split(',').map((rate) => rate.trim()).filter(Boolean);
 })();
-// The droid's own sentence for the SyRen refusal: the page says it in its
-// own words, so row g checks this is not what is shown.
+// The droid's own sentence for the SyRen refusal: the page shows it as the
+// droid said it (#587), so row g checks this is what is shown.
 const DOME_REFUSAL = 'The SyRen 10 rides the Sabertooth\'s wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode.';
 const FIREBEETLE_GATES = ['PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC', 'PA_CAP_DRIVE_BACKEND_SABERTOOTH'];
 const KEYED = { foot_drive: 'ftd_member', dome_rotation: 'drot_member' };
@@ -225,7 +225,7 @@ lib.runCheck({
       document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate.is-chosen')?.dataset.option);
     report.add('g', 'the SyRen beside another Foot Drive is refused with its sentence and the ESC70 stays',
       lib.verdict(refusal.error && refusal.onScreen && refusal.text.trim() !== ''
-        && refusal.text.replace(/\.$/, '') !== DOME_REFUSAL.replace(/\.$/, '') && chosen === 'isdt_esc70'),
+        && refusal.text.replace(/\.$/, '') === DOME_REFUSAL.replace(/\.$/, '') && chosen === 'isdt_esc70'),
       `line="${refusal.text}" onScreen=${refusal.onScreen} chosen=${chosen}`);
 
     await pick('foot_drive', 'sabertooth_2x32');
