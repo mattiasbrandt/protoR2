@@ -22,6 +22,7 @@
 
 #include "config.h"
 #include "config_cache.h"
+#include "dome_rotation_member.h"  // domeRotationActiveMember() - the SyRen's stops with the Foot Drive off
 #include "drive_arbiter.h"
 #include "drive.h"
 #include "drive_backend.h"
@@ -54,16 +55,41 @@ void driveTask(void* pvParameters) {
     esp_task_wdt_add(NULL);
     esp_task_wdt_reset();
 
-    // Feature toggle: when cfg_enable_drive is false, do not open the drive
-    // lane or send any frames. Task idles here feeding TWDT only.
-    // Mirrors the DomeLinkTask disabled path.
+    // Feature toggle: when cfg_enable_drive is false, send no foot frames.
+    // Task idles here feeding TWDT. Mirrors the DomeLinkTask disabled path.
+    //
+    // One exception, the SyRen 10 bound as Dome Rotation (#586): it has no
+    // serial timeout and holds its last command until it hears another, so a
+    // reboot mid-turn would leave the dome turning. The lane is opened TX only
+    // and carries the SyRen's wake byte, then a dome stop every tick, and
+    // nothing else: no foot packet, no command 14, and nothing from the dome
+    // packet mailbox, since with the Foot Drive off the dome never turns
+    // (#584). The lane is free for it: the SyRen binds only beside the
+    // Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
+    // ever attached to PIN_DRIVE_TX. With no SyRen bound nothing opens the
+    // lane and nothing reaches its pins.
     {
         ConfigSnapshot cfg = {};
         configCacheRead(&cfg);
         bool enabled = cfg.system.enable_drive;
         if (!enabled) {
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+            const bool syrenStops =
+                domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
+            if (syrenStops) {
+                const uint32_t baud = sabertoothSyrenStopsBegin(driveSerial);
+                PA_LOG_INFO(TAG, "Foot Drive off — %s stops only on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
+                            kSyren10DomeRotationBackend.id, (unsigned)UART_PORT_DRIVE,
+                            (unsigned long)baud, PIN_DRIVE_TX);
+            }
+#endif
             for (;;) {
                 esp_task_wdt_reset();
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+                if (syrenStops) {
+                    sabertoothSyrenStopsSend(driveSerial);
+                }
+#endif
                 vTaskDelay(pdMS_TO_TICKS(DRIVE_FRAME_PERIOD_MS));
             }
         }

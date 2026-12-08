@@ -37,6 +37,12 @@
 // 0xAA autobaud byte goes the same way. Every dome decision, estop and Sleep
 // included, is made above the dome's seam; this file only carries it.
 //
+// WITH THE FOOT DRIVE OFF (#586). The SyRen has no serial timeout and holds
+// its last command, so with the SyRen bound DriveTask's disabled path opens
+// this wire too, through sabertoothSyrenStopsBegin() and
+// sabertoothSyrenStopsSend(): the wake byte, then a dome stop every tick, and
+// nothing else. No foot packet, no command 14, no mailbox.
+//
 // The whole file is gated: every env compiles all of src/, and an image
 // without the Board Capability Gate links none of this.
 // =============================================================================
@@ -217,6 +223,42 @@ static void sabertoothSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
                              dome.power);
     }
     uart.write(frames, len);
+}
+
+// Whether the stops-only path below has sent the SyRen's wake byte. Its own,
+// not s_domeReader's: that path never reads the mailbox. DriveTask's alone.
+static bool s_syrenStopsWakeSent = false;
+
+uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart) {
+    s_syrenStopsWakeSent = false;
+    const uint32_t baud = configCacheSabertoothBaud();
+    uart.begin(baud, SERIAL_8N1, kNoRxPin, PIN_DRIVE_TX);
+    return baud;
+}
+
+// The wake goes alone on its tick, as the mailbox's take sends it, and then
+// the stops start on the next one. The same timing rule as the mailbox
+// (include/dome_packet_mailbox.h): no earlier than kDomeWakeEarliestMs after
+// boot, once, and no dome packet before it. One frame at most per tick, which
+// the FIFO and the slowest baud carry far inside the tick (the worst tick's
+// asserts above cover 16 bytes).
+void sabertoothSyrenStopsSend(HardwareSerial& uart) {
+    uint8_t frame[kSabertoothDomeLen];
+    size_t len = 0;
+    if (!s_syrenStopsWakeSent) {
+        if (millis() < kDomeWakeEarliestMs) {
+            return;
+        }
+        len = deEncodeWake(frame, sizeof(frame));
+        s_syrenStopsWakeSent = true;
+    } else {
+        len = deEncodeMotor(frame, sizeof(frame), kDeAddressDome, DeMotor::One, 0);
+    }
+    // Every encoder writes a whole frame or nothing (include/de_packet.h); a
+    // refusal is unreachable by construction here, and sends nothing.
+    if (len != 0) {
+        uart.write(frame, len);
+    }
 }
 
 // The profile declares no feedback, so DriveTask never calls this; it is
