@@ -701,10 +701,10 @@
   // on packet serial with the Foot Drive not fitted, the only product that
   // rides a lane not its own (fittedProducts() below) - hears stops only:
   // DriveTask, the wire's one writer, opens it TX only then and sends the
-  // SyRen its wake byte, then a stop every tick, and nothing else, so a
-  // restart mid-turn still stops the dome; no firmware fallback turns it
-  // (src/tasks/drive.cpp, #572, #586, operator 2026-12-07 and 2026-12-08 on
-  // #601). The reason beside it is in Configuration's words for the same case
+  // SyRen dome stops, the wake byte alone on its tick, then a stop every tick,
+  // and nothing else, so a restart mid-turn still stops the dome; no firmware
+  // fallback turns it (src/tasks/drive.cpp, #572, #586, #598, operator
+  // 2026-12-07 and 2026-12-08 on #601). The reason beside it is in Configuration's words for the same case
   // (data/configuration.js paintDomeNeedsFeet()), so the two pages agree
   // (#582).
   const STOPS_ONLY = "stops only";
@@ -808,10 +808,11 @@
   // A product on another family's lane - a SyRen 10 on packet serial, on the
   // Foot Drive's wire (#572) - gets such a row too, and there the lane does
   // report where it is routed: its label and its pins, as the lane's row
-  // says them. With the Foot Drive not fitted the lane carries the SyRen's
-  // stops and nothing else (#586), so the row reads stops only, with the
-  // reason, and has no wire to tick (`fitted: false`, as the lane's own row
-  // has then).
+  // says them. With the Foot Drive not fitted the lane carries dome stops,
+  // the SyRen's wake byte alone on its tick, then a stop every tick, and
+  // nothing else (#586, #598), so the row reads stops only, with the reason,
+  // and has no wire to tick (`fitted: false`, as the lane's own row has
+  // then).
   const ownsBoardCard = (product) => product.family === BOARD_FAMILY || Boolean(product.outputs);
 
   const linkRows = (model = {}) => {

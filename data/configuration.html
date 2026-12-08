@@ -224,9 +224,9 @@
         </div>
         <!-- A Dome Rotation product on the Foot Drive's wire gets only stops
              while the Foot Drive is not fitted: DriveTask, its one writer,
-             sends it its wake byte, then a stop every tick, and nothing
-             else (#572, #580, #586). data/configuration.js shows it where
-             the two answers meet. -->
+             sends it dome stops, the wake byte alone on its tick, then a
+             stop every tick, and nothing else (#572, #580, #586, #598).
+             data/configuration.js shows it where the two answers meet. -->
         <p class="note note-info hidden" id="dome-rotation-needs-feet" role="note"></p>
         <div class="feedback" data-pick-feedback="domerot" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="component-row component-toggle-backing" data-feature-entry="system.config.enable_dome_esc">
