@@ -209,6 +209,30 @@ class WaitWorker(unittest.TestCase):
         self.assertNotIn("native tests", err)
         self.assertNotIn("retrying", err)
 
+    def test_a_blocked_exit_names_a_gate_file_with_no_head_as_naming_none(self):
+        # No gate.head at all is not "another HEAD" (review r593c, N2).
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            commit = self._repo(tmp)
+            old = commit()
+            gate = Path(tmp) / "gate.json"
+            gate.write_text(json.dumps({"ok": True}))
+            calls = []
+
+            def head(wt, real=mod._head):
+                calls.append(1)
+                return old if len(calls) == 1 else real(wt)
+            mod._head = head
+            commit()
+            code, out, err = self._wait_with_stderr(
+                mod, ["--issue", "1", "--marker", marker, "--file", str(gate), "--new-head", tmp])
+        self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+        self.assertIn("(gate file is not fresh for this wait: a run that names no HEAD)", err)
+        self.assertNotIn("another HEAD", err)
+
     def test_a_vetoed_ok_that_quotes_an_earlier_blocked_line_names_the_veto(self):
         # The last line is the token that counts; a quoted earlier one is not
         # what the worker said, so this is a veto, not a blocker.

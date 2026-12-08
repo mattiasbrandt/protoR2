@@ -229,6 +229,9 @@ def _gate_file_state(path: Path, since: datetime | None,
     if not _modified_after(path, since):
         return None, "modified at or before --since"
     if not _gate_head_is(data, head):
+        gate = data.get("gate")
+        if not isinstance(gate, dict) or not gate.get("head"):
+            return None, "a run that names no HEAD"
         return None, f"a run on another HEAD than {head[:8]}"
     return ("ok" if data["ok"] else "blocked"), None
 
