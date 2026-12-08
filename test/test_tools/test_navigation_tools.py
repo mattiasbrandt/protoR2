@@ -209,6 +209,23 @@ class WaitWorker(unittest.TestCase):
         self.assertNotIn("native tests", err)
         self.assertNotIn("retrying", err)
 
+    def test_a_vetoed_ok_that_quotes_an_earlier_blocked_line_names_the_veto(self):
+        # The last line is the token that counts; a quoted earlier one is not
+        # what the worker said, so this is a veto, not a blocker.
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = (f"{marker}\nRework 1 ended with\nWORKER_DONE: blocked\n\nfixed since.\n\n"
+                "WORKER_DONE: ok\n")
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            self._gate(gate, False, "abc")
+            code, out, err = self._wait_with_stderr(
+                mod, ["--issue", "1", "--marker", marker, "--file", str(gate)])
+        self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+        self.assertIn(f"Worker said ok; gate file {gate} says ok:false", err)
+        self.assertNotIn("Blocked because", err)
+
     def test_a_blocked_comment_without_the_section_says_so(self):
         mod = self._mod()
         marker = "<!-- m -->"

@@ -416,7 +416,9 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
                   file=sys.stderr)
             body = None
         if body is not None:
-            said_blocked = any(line.strip() == "WORKER_DONE: blocked" for line in body.splitlines())
+            # The token that counts is the last line, as for the verdict: an
+            # earlier quoted "WORKER_DONE: blocked" is not what the worker said.
+            said_blocked = _verdict_from_text(body) == "blocked"
             if verdict == "blocked" and said_blocked:
                 print("--- Blocked because ---", file=sys.stderr)
                 print(_section(body, "Blocked because")
