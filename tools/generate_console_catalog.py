@@ -298,6 +298,16 @@ const char* consoleCatalogExclusionName(uint8_t exclusion);
 """
     return header
 
+def help_description(description):
+    """Return a registry description as its help-file field: escaped, still a str.
+
+    These are the bytes consoleEmitProseField() (src/console/console_module.cpp)
+    clamps into its description buffer, so tools/check_console_catalog_drift.py
+    measures this, not the raw registry text."""
+    description = description.replace('\\', '\\\\')  # escape backslashes first
+    description = description.replace('\n', '\\n')   # then newlines
+    return description.replace('|', '\\|')           # then pipes
+
 def render_help_text(entries):
     """Return (data/console_help.txt, offsets) - help text for LittleFS.
 
@@ -319,10 +329,7 @@ def render_help_text(entries):
         # Escape special characters per drift checker requirements: \n for newlines, \| for pipes
         # display_name: newlines -> space (display names shouldn't span lines)
         display_name = display_name.replace('\n', ' ').replace('|', '\\|').rstrip()
-        # description: escape newlines and pipes as per drift checker format
-        description = description.replace('\\', '\\\\')  # escape backslashes first
-        description = description.replace('\n', '\\n')   # then newlines
-        description = description.replace('|', '\\|')    # then pipes
+        description = help_description(description)
 
         # Build parameter list: param1:type1:required1|param2:type2:required2
         param_list = []
