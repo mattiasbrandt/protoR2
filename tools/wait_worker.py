@@ -397,10 +397,11 @@ def _status_body(issue: int, marker: str) -> str | None:
 
 def _failed_rows(path: Path) -> list[str]:
     """One entry per check with "passed": false in a slice_verify --json file:
-    its label, detail and notes. Empty for a file that is not one."""
+    its label, detail and notes. Empty for a file that is not one, including
+    one rewritten since the verdict read it (the same reads _gate_data takes)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return []
     checks = data.get("checks") if isinstance(data, dict) else None
     if not isinstance(checks, list):

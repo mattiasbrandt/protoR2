@@ -197,6 +197,15 @@ class WaitWorker(unittest.TestCase):
                                   "does not read as a gate run)", err)
                     self.assertNotIn("no gate file", err)
 
+    def test_failed_rows_of_a_file_that_is_not_utf8_are_empty_not_a_traceback(self):
+        # The report reads the file again after the verdict did; a rewrite in
+        # between must not crash the exit (a traceback's exit 1 reads as blocked).
+        mod = self._mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            gate.write_bytes(b'{"ok": false, "checks": []}\xff')
+            self.assertEqual(mod._failed_rows(gate), [])
+
     def test_a_blocked_exit_names_a_gate_file_from_another_head_as_not_fresh(self):
         mod = self._mod()
         marker = "<!-- m -->"
