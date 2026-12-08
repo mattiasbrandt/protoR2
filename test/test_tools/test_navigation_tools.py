@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import importlib.util
 
@@ -480,6 +481,48 @@ class WaitWorker(unittest.TestCase):
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")
             self.assertEqual(self._wait(mod, ["--file", str(gate)]), (1, "WORKER_DONE: blocked"))
+
+    def test_a_red_gate_replaced_by_a_green_one_before_the_ok_token_gives_ok(self):
+        # The worker reruns the gate green, then posts ok: the red run read
+        # before the comment must not veto the ok that follows it.
+        mod = self._mod()
+        marker = "<!-- worker-status-1-s -->"
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            self._gate(gate, False, "abc")
+
+            def bodies(issue):
+                self._gate(gate, True, "abc")
+                return [(f"{marker}\nWORKER_DONE: ok\n", "2026-12-08T12:00:00Z", 1)]
+            mod._comment_bodies = bodies
+            args = ["--issue", "1", "--marker", marker, "--file", str(gate)]
+            self.assertEqual(self._wait(mod, args), (0, "WORKER_DONE: ok"))
+
+    def test_a_gate_file_replaced_mid_read_is_not_judged_fresh_on_its_old_contents(self):
+        mod = self._mod()
+        since = mod._instant("2023-11-14T22:13:20Z")
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            self._gate(gate, False, "abc")
+            os.utime(gate, (1_700_000_000, 1_700_000_000))  # at --since: not fresh
+            replaced = []
+
+            def replace_after(read):
+                def wrapper(path, *a, **kw):
+                    old = read(path, *a, **kw)
+                    if path == gate and not replaced:
+                        replaced.append(path)
+                        new = Path(tmp) / "new.json"
+                        self._gate(new, True, "abc")
+                        os.replace(new, gate)
+                    return old
+                return wrapper
+            with mock.patch.object(Path, "read_bytes", replace_after(Path.read_bytes)), \
+                    mock.patch.object(Path, "read_text", replace_after(Path.read_text)):
+                verdict, _why_not = mod._gate_file_state(gate, since, None)
+            self.assertTrue(replaced)
+            self.assertIsNone(verdict)
+            self.assertEqual(mod._gate_file_state(gate, since, None), ("ok", None))
 
 class WaitWorkerEvents(unittest.TestCase):
     """--gate and --review: the coordinator's other waits, first to fire wins."""

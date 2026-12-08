@@ -88,6 +88,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -221,22 +222,32 @@ def _verdict_from_file(path: Path, since: datetime | None = None,
 # a freshness matter, so _gate_note reports it on its own line.
 _UNREADABLE = "does not read as a gate run"
 
+# _gate_file_state's why_not for a file that changed while it was read: its
+# contents and its mtime may come from two different writes, so neither
+# counts and the next round reads it again.
+_CHANGING = "changed while it was read"
+
 
 def _gate_file_state(path: Path, since: datetime | None,
                      head: str | None) -> tuple[str | None, str | None]:
     """(verdict, why_not): the verdict of a fresh gate file, else None and why
     it does not count - "missing" only when there is no file at the path, or
     the reason one that is there does not count (unreadable, not a gate run,
-    not fresh). The one freshness rule: the waits, and the blocked report's
-    gate rows, all decide by it."""
-    data = _gate_data(path)
-    if data is None:
+    not fresh, changing). The one freshness rule: the waits, and the blocked
+    report's gate rows, all decide by it."""
+    raw, st = _stable_read(path)
+    if raw is None:
+        if st is not None:
+            return None, _CHANGING
         if not path.exists():
             return None, "missing"
+        return None, _UNREADABLE
+    data = _gate_data(raw)
+    if data is None:
         # Half-written, not JSON, or no boolean "ok": a file is there, so
         # saying there is none would send the reader looking for the wrong fault.
         return None, _UNREADABLE
-    if not _modified_after(path, since):
+    if not _stamped_after(st, since):
         return None, "modified at or before --since"
     if not _gate_head_is(data, head):
         gate = data.get("gate")
@@ -246,13 +257,33 @@ def _gate_file_state(path: Path, since: datetime | None,
     return ("ok" if data["ok"] else "blocked"), None
 
 
-def _gate_data(path: Path) -> dict | None:
-    """The gate file as a JSON object with a boolean "ok", or None when there
-    is no such file or it cannot be read as one (absent, half-written, not
-    JSON, no boolean "ok")."""
+def _stable_read(path: Path) -> tuple[bytes | None, os.stat_result | None]:
+    """(contents, stat) from one stable snapshot: os.stat before and after the
+    read agree on size, mtime and inode, so the mtime is that of these bytes.
+    A file replaced mid-read would otherwise pair its old contents with the
+    new file's mtime and pass for fresh. (None, stat) when it changed during
+    the read; (None, None) when it could not be read at all."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        before = path.stat()
+        raw = path.read_bytes()
+        after = path.stat()
+    except OSError:
+        return None, None
+
+    def identity(st: os.stat_result) -> tuple[int, int, int]:
+        return st.st_size, st.st_mtime_ns, st.st_ino
+    if identity(before) != identity(after) or len(raw) != after.st_size:
+        return None, after
+    return raw, after
+
+
+def _gate_data(raw: bytes) -> dict | None:
+    """The gate file's contents as a JSON object with a boolean "ok", or None
+    when they cannot be read as one (half-written, not JSON, no boolean
+    "ok")."""
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict) or not isinstance(data.get("ok"), bool):
         return None
@@ -268,9 +299,13 @@ def _gate_head_is(data: dict, head: str | None) -> bool:
 
 
 def _modified_after(path: Path, since: datetime | None) -> bool:
+    return since is None or _stamped_after(path.stat(), since)
+
+
+def _stamped_after(st: os.stat_result, since: datetime | None) -> bool:
     if since is None:
         return True
-    return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc) > since
+    return datetime.fromtimestamp(st.st_mtime, tz=timezone.utc) > since
 
 
 def _review_done(path: Path, since: datetime | None = None) -> bool:
@@ -346,8 +381,8 @@ def _gate_note(args, since, start_head) -> str | None:
         return None
     if why_not == "missing":
         return f"(no gate file at {args.file})"
-    if why_not == _UNREADABLE:
-        return f"(gate file at {args.file} {_UNREADABLE})"
+    if why_not in (_UNREADABLE, _CHANGING):
+        return f"(gate file at {args.file} {why_not})"
     return f"(gate file is not fresh for this wait: {why_not})"
 
 
@@ -408,7 +443,8 @@ def _status_body(issue: int, marker: str) -> str | None:
 def _failed_rows(path: Path) -> list[str]:
     """One entry per check with "passed": false in a slice_verify --json file:
     its label, detail and notes. Empty for a file that is not one, including
-    one rewritten since the verdict read it (the same reads _gate_data takes)."""
+    one rewritten since the verdict read it (the errors _stable_read and
+    _gate_data catch)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
