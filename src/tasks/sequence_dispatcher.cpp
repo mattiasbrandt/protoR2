@@ -36,8 +36,10 @@
 #include "config_cache.h"
 #include "console_record.h"   // consoleReasonString() - the Availability Reason token
 #include "dome_bearing_act.h"  // domeBearingStepPlan() - what a bearing step does here
+#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen on the drive wire
 #include "dome_turn_calibration.h"  // domeTurnCalibrationOf() - is the full turn recorded
 #include "dome_link.h"
+#include "foot_kill_line.h"  // domeHeldByKillLine() - a lost radio holds the dome as the estop does
 #include "logging.h"
 #include "rc_puppet.h"   // rcPuppetTargetUs() - a take's sample lands where the string's target did
 #include "robot_state.h"
@@ -188,9 +190,10 @@ static bool dispatchBodyMove(const SeqAction& act, BodyMoveOutcome* outcome = nu
 // Resolved HERE, when the step runs, every time: the target's bearing from the
 // catalog table (a corrected `bearing_deg` reaches every saved step), and the
 // dome's belief and calibration as they are now. A step that cannot turn the
-// dome - the bearing unknown, the dome not calibrated, the Dome ESC off - is
-// REPORTED and the sequence carries on, the shape a Body Step's
-// part-not-assigned takes (domeBearingStepPlan(), include/dome_bearing_act.h).
+// dome - lost radio contact holding it, the bearing unknown, the dome not
+// calibrated, the Dome ESC off - is REPORTED and the sequence carries on, the
+// shape a Body Step's part-not-assigned takes (domeBearingStepPlan(),
+// include/dome_bearing_act.h).
 // Returning true is therefore correct; only a full queue is a retry.
 //
 // What goes out is the target, not a timed turn: DomeRotationTask plans the turn from
@@ -206,14 +209,26 @@ static bool __attribute__((noinline)) domeCalibratedNow() {
     return domeTurnCalibrated(domeTurnCalibrationOf(dome));
 }
 
+// Whether lost radio contact holds the dome now (domeHeldByKillLine(), #602).
+// Unlike the estop and Sleep Mode it does not end a run - the Run Takeover
+// (include/sequence_run_takeover.h) has no row for it - so a bearing step can
+// meet it, and DomeRotationTask would discard the turn; the step reports it
+// instead (#603). Out of line for the same reason as domeCalibratedNow().
+static bool __attribute__((noinline)) domeRadioHoldNow() {
+    taskENTER_CRITICAL(&robotStateMux);
+    const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+    taskEXIT_CRITICAL(&robotStateMux);
+    return domeHeldByKillLine(PA_CAP_FOOT_KILL_LINE != 0, domeRotationBoundIsSyren(), radioLost);
+}
+
 // Out of line on purpose: dispatchAction() sits on this task's deepest route
 // (drainBestEffort -> dispatchAction -> a queue-drop log line), and inlined
 // there this plan and its log call grew dispatchAction's frame to 352 B and the
 // measured chain by 336 B, past the stack's rule.
 static bool __attribute__((noinline)) dispatchDomeBearing(const SeqAction& act) {
     const DomeBearingStepPlan plan =
-        domeBearingStepPlan(act.payload, configCacheReadActiveDomeEnabled(), domeCalibratedNow(),
-                            domeBearingRead().believed);
+        domeBearingStepPlan(act.payload, domeRadioHoldNow(), configCacheReadActiveDomeEnabled(),
+                            domeCalibratedNow(), domeBearingRead().believed);
     if (!plan.turn) {
         PA_LOG_INFO(TAG, "dome not turned to %s - %s", act.payload,
                     consoleReasonString(plan.reason));
