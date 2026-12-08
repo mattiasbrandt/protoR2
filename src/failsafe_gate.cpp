@@ -187,6 +187,19 @@ bool failsafeIsActive() {
     return active;
 }
 
+bool failsafeIsActiveExceptWebTimeout() {
+    if (_mux == nullptr) {
+        return false;
+    }
+
+    const uint8_t webBit = 1 << (uint8_t)FailsafeLayer::WEB_TIMEOUT;
+    bool active;
+    taskENTER_CRITICAL(_mux);
+    active = (_activeMask & ~webBit) != 0;
+    taskEXIT_CRITICAL(_mux);
+    return active;
+}
+
 FailsafeLayer failsafeActiveReason() {
     if (_mux == nullptr) {
         return FailsafeLayer::SBUS_HW;

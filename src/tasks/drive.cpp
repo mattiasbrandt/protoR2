@@ -61,8 +61,8 @@ void driveTask(void* pvParameters) {
     // One exception, the SyRen 10 bound as Dome Rotation (#586): it has no
     // serial timeout and holds its last command until it hears another, so a
     // reboot mid-turn would leave the dome turning. The lane is opened TX only
-    // and carries the SyRen's wake byte, then a dome stop every tick, and
-    // nothing else: no foot packet, no command 14, and nothing from the dome
+    // and carries dome stops, the SyRen's wake byte alone on its tick, then a
+    // dome stop every tick, and nothing else: no foot packet, no command 14, and nothing from the dome
     // packet mailbox, since with the Foot Drive off the dome never turns
     // (#584). The lane is free for it: the SyRen binds only beside the
     // Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
@@ -129,6 +129,17 @@ void driveTask(void* pvParameters) {
     // The Foot Kill Line's "drive path up": false until this loop has sent its
     // first frame, so the line stays low through the first tick.
     bool killLineFrameSent = false;
+    // Whether the SyRen 10 shares the drive wire, which leaves the web drive
+    // timeout off the line (footKillLineFailsafe(), #599). Both members were
+    // bound in setup() and never move, so this is read once. The Dome Rotation
+    // member alone settles it: the SyRen binds only beside the Sabertooth as
+    // the Foot Drive (include/dome_rotation_member.h).
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    const bool killLineSyrenOnWire =
+        domeRotationActiveMember().profile == &kSyren10DomeRotationBackend;
+#else
+    const bool killLineSyrenOnWire = false;
+#endif
 #endif
     while (true) {
         // Feed TWDT  --  if this line is not reached within WATCHDOG_TIMEOUT_S, chip resets
@@ -158,6 +169,13 @@ void driveTask(void* pvParameters) {
 
         // Sync resolved web-timeout state into FailsafeGate once per 50 Hz tick.
         failsafeUpdateWebTimeout(driveOut.webTimedOut);
+#if PA_CAP_FOOT_KILL_LINE
+        // The gate without its web timeout layer, for the Foot Kill Line below.
+        // Read here, not in the section below: the gate takes robotStateMux
+        // itself. A latch or a radio loss landing after this read is still seen
+        // there, through the mirrors read under the lock.
+        const bool killLineGateExceptWeb = failsafeIsActiveExceptWebTimeout();
+#endif
 
         // Mirror resolved output to robotState for SSE status reporting.
         // Written here (post-resolve) so the values match what is actually sent
@@ -180,9 +198,14 @@ void driveTask(void* pvParameters) {
         // and the line is never written high over it. Only this loop ever writes the line high,
         // and only after a frame has gone out; the drive-disabled idle path
         // above never reaches here, so with drive disabled the line stays low.
+        // With a SyRen on the wire the web drive timeout is left out, and
+        // nothing else (footKillLineFailsafe()): the arbiter has zeroed the feet
+        // for it already, and on the line it held only the dome.
         footKillLineDrive(killLineFrameSent, robotState.estop,
-                          driveOut.failsafeActive || robotState.sbusSignalLost ||
-                              robotState.sbusHwFailsafe);
+                          footKillLineFailsafe(driveOut.failsafeActive, killLineGateExceptWeb,
+                                               robotState.sbusSignalLost ||
+                                                   robotState.sbusHwFailsafe,
+                                               killLineSyrenOnWire));
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 
