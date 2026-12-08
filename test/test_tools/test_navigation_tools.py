@@ -143,6 +143,26 @@ class WaitWorker(unittest.TestCase):
         self.assertNotIn("build: ok", err)
         self.assertNotIn("web tests", err)
 
+    def test_a_blocked_exit_does_not_print_rows_from_a_gate_file_older_than_the_wait(self):
+        # A rework: the comment blocks, and the file is the previous run's.
+        mod = self._mod()
+        marker = "<!-- m -->"
+        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
+        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            gate.write_text(json.dumps({"ok": False, "gate": {"head": "abc"}, "checks": [
+                {"label": "native tests", "detail": "3/4", "passed": False, "skipped": False,
+                 "notes": []}]}))
+            os.utime(gate, (1_700_000_000, 1_700_000_000))  # 2023, before --since
+            code, out, err = self._wait_with_stderr(
+                mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
+                      "--since", "2026-12-07T11:00:00Z"])
+        self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
+        self.assertIn("needs a decision", err)
+        self.assertIn("(gate file is older than this wait)", err)
+        self.assertNotIn("native tests", err)
+
     def test_a_blocked_comment_without_the_section_says_so(self):
         mod = self._mod()
         marker = "<!-- m -->"

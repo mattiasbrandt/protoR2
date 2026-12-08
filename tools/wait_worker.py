@@ -263,23 +263,32 @@ def _combined(comment: str | None, file: str | None) -> str | None:
     return comment
 
 
+def _file_verdict(args, since, start_head) -> str | None:
+    """--file's verdict, or None while it is not fresh: modified after --since
+    and, with --new-head, a run on a HEAD that moved past the start. The one
+    freshness rule both the verdict and the blocked report's gate rows use."""
+    if args.file is None:
+        return None
+    if start_head is None:
+        return _verdict_from_file(args.file, since)
+    try:
+        head = _head(args.new_head)
+    except subprocess.CalledProcessError as exc:
+        print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); retrying",
+              file=sys.stderr)
+        return None
+    if head == start_head:
+        return None
+    return _verdict_from_file(args.file, since, head)
+
+
 def _worker_event(args, since, start_head) -> str | None:
     """The worker's verdict this round.
 
     With --issue, the comment decides (see _combined). Without it the gate
     file is the only signal and decides both ways.
     """
-    head = None
-    if start_head is not None:
-        try:
-            head = _head(args.new_head)
-        except subprocess.CalledProcessError as exc:
-            print(f"wait_worker: reading HEAD of {args.new_head} failed ({exc.stderr.strip()[:200]}); retrying",
-                  file=sys.stderr)
-    moved = head is not None and head != start_head
-    file_verdict = None
-    if args.file is not None and not (start_head is not None and not moved):
-        file_verdict = _verdict_from_file(args.file, since, head if start_head is not None else None)
+    file_verdict = _file_verdict(args, since, start_head)
     if args.issue is None:
         return file_verdict
     # One failed read is not a verdict: GitHub answers 5xx for minutes
@@ -375,7 +384,7 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
     if verdict == "blocked" and gate_file is not None:
         print(f"--- Gate rows with passed: false ({gate_file}) ---", file=sys.stderr)
         if not gate_fresh:
-            print("(gate file not fresh this round; not shown)", file=sys.stderr)
+            print("(gate file is older than this wait)", file=sys.stderr)
         else:
             rows = _failed_rows(gate_file)
             print("\n".join(rows) if rows else "(none: the file has no failed check rows)",
@@ -470,13 +479,10 @@ def main(argv: list[str] | None = None) -> int:
             verdict = _worker_event(args, since, start_head)
             if verdict is not None:
                 print(f"WORKER_DONE: {verdict}", flush=True)
-                fresh = True
-                if args.file is not None:
-                    try:
-                        fresh_head = _head(args.new_head) if start_head is not None else None
-                    except subprocess.CalledProcessError:
-                        fresh_head = None
-                    fresh = _verdict_from_file(args.file, since, fresh_head) is not None
+                # With --issue the comment decided, so the file may be a
+                # previous run's: its rows are shown only if it passes the
+                # same freshness checks the verdict would have applied.
+                fresh = _file_verdict(args, since, start_head) is not None
                 _report(verdict, args.issue, args.marker, args.file, fresh)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
