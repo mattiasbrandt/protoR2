@@ -82,6 +82,8 @@ void domeSyrenStart() {
     // The start-up rule is the wake request and nothing else. DriveTask holds
     // the 2 s after boot DE requires before the bauding character (spec sheet
     // 6.4) and every dome packet until the byte has gone; nothing here waits.
+    // Beside it, the boot's one read of whether anything will carry a packet
+    // (s_driveOn above); it puts nothing on the wire.
     domePacketMailboxRequestWake(g_domePacketMailbox);
     s_driveOn = configCacheDriveEnabled();
 }
