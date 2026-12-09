@@ -271,13 +271,13 @@ class ChangelogStepJudgesTheMergeTest(unittest.TestCase):
         self.git("checkout", "-q", "--detach", base)
         self.git("merge", "-q", "--no-ff", "-m", f"Merge {head} into {base}", head)
 
-    def run_step(self, base_sha, head_sha, title):
+    def run_step(self, title):
         import os
         import subprocess
         (self.repo / "tools").symlink_to(ROOT / "tools")
         output = self.repo / "github_output"
         output.write_text("")
-        env = dict(os.environ, BASE=base_sha, HEAD=head_sha, TITLE=title,
+        env = dict(os.environ, TITLE=title,
                    GITHUB_OUTPUT=str(output))
         return subprocess.run(["bash", "-e", "-c", self.step["run"]], cwd=self.repo, env=env,
                               capture_output=True, text=True)
@@ -294,14 +294,14 @@ class ChangelogStepJudgesTheMergeTest(unittest.TestCase):
         main = self.commit("chore(release): v1.3.0", unreleased="")
         self.assertNotEqual(cut, main)
         self.pull_merge(main, head)
-        proc = self.run_step(main, head, "feat(drive): a new drive (#700)")
+        proc = self.run_step("feat(drive): a new drive (#700)")
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("[Unreleased]", proc.stdout + proc.stderr)
 
     def test_stale_base_with_already_released_feat_commits_passes_a_fix_only_pr(self):
         # base.sha predates a feat main has since released; the branch merged
         # that main in, then added a fix. Only the fix is this PR's.
-        stale = self.commit("docs(plan): open the section", unreleased="")
+        self.commit("docs(plan): open the section", unreleased="")
         self.git("checkout", "-q", "-b", "feature")
         self.git("checkout", "-q", "main")
         self.commit("feat(web): a released feature")
@@ -310,7 +310,7 @@ class ChangelogStepJudgesTheMergeTest(unittest.TestCase):
         self.git("merge", "-q", "--no-ff", "-m", "Merge branch 'main' into feature", "main")
         head = self.commit("fix(web): stop the thing")
         self.pull_merge(main, head)
-        proc = self.run_step(stale, head, "fix(web): stop the thing (#701)")
+        proc = self.run_step("fix(web): stop the thing (#701)")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_a_title_starting_with_a_dash_parses(self):
@@ -319,7 +319,7 @@ class ChangelogStepJudgesTheMergeTest(unittest.TestCase):
         self.git("checkout", "-q", "-b", "feature")
         head = self.commit("fix(web): stop the thing")
         self.pull_merge(main, head)
-        proc = self.run_step(main, head, "-x")
+        proc = self.run_step("-x")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 

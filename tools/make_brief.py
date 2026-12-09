@@ -240,16 +240,17 @@ def review_file(issue: int, slug: str) -> str:
     return f"/tmp/review-{issue}-{slug}.md"
 
 
-def pick_tests_first(body: str, tests_first: bool) -> str:
+def pick_tests_first(body: str, tests_first: bool, line_offset: int = 0) -> str:
     """Keep one part of each --tests-first block: the first with the flag,
     the second without. Read line by line rather than by pattern, because a
     pattern let a block missing one marker run on into the next block and
     drop the text between them in one of the two modes (#605 review F1).
     Raises ValueError naming the line of the first marker out of order; line
-    numbers count from the brief's first line, below the `---` rule."""
+    numbers count from the body's first line, below the `---` rule, plus
+    `line_offset` (the header's line count) so they match the template file."""
     out: list[str] = []
     part, opened = None, 0  # part: None outside a block, else "first" or "second"
-    for number, line in enumerate(body.splitlines(keepends=True), 1):
+    for number, line in enumerate(body.splitlines(keepends=True), 1 + line_offset):
         marker = line.rstrip("\n")
         if marker == IF_MARKER:
             if part is not None:
@@ -282,7 +283,8 @@ def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
     if RULE not in template:
         raise ValueError("template has no '---' rule separating the header from the brief")
     body = template.split(RULE, 1)[1].lstrip("\n")
-    body = pick_tests_first(body, tests_first)
+    header_lines = template[:template.index(body)].count("\n")
+    body = pick_tests_first(body, tests_first, header_lines)
     values = {
         "{ISSUE}": str(issue),
         "{WORKTREE}": worktree,
