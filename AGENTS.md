@@ -493,8 +493,18 @@ PROTOR2_PIO_LOCK_HELD=1 flock /tmp/protor2-pio.lock <commands>
 `PROTOR2_PIO_LOCK_HELD=1` tells everything underneath that the lock is
 already held, so nothing inside tries to take it again. A bare `pio` you type
 yourself is still outside the lock — one more reason the dual-target rule above
-routes through `make`; run `python3 tools/pio_lock.py pio run -e <env>` when you
-must call pio directly.
+routes through `make`; run `make build BUILD_ENV=<env>`, or
+`python3 tools/pio_lock.py pio run -e <env>` when you must call pio directly
+(it sets the env's `PLATFORMIO_CORE_DIR` when you have not). It reads `-e` for
+`pio run`, `pio test` and `pio check` only. There it refuses an `-e` it cannot
+read as pio does, such as `-se <env>` or `-ve<env>`: spell it `-e <env>` on
+its own. It also refuses any other pio subcommand with an `-e`-looking token:
+spell it as `pio run`/`test`/`check`, or export `PLATFORMIO_CORE_DIR` for that
+env's chip and run it outside the lock; with an option before the subcommand,
+drop the option. The two forms build in the same core only by default: the CLI
+form takes its core dirs from `tools/build_budgets.json` and does not read a
+`user.mk` override of `PIO_CORE_DIR_ARTOO` or `PIO_CORE_DIR_P4`, so with one
+set, export `PLATFORMIO_CORE_DIR` yourself.
 
 The lock file says who holds it. Every field is derived, never passed in — pid,
 worktree, branch, target, command, timestamp, plus optional
@@ -508,8 +518,12 @@ names the last holder, not necessarily a live process — check with `kill -0`.
 **Exit 5 is the toolchain, not your code.** Before it takes the lock,
 `tools/pio_lock.py` reads the PlatformIO Core version and the SCons pin in the
 build's own `<core>/penv` (the core dir comes from the build's env, not your
-shell). A penv that upgraded itself past 6.1.19 breaks every build with SCons
-errors, so the lock refuses it with exit 5 and prints the one fix line:
+shell), when the command names one core: an exported `PLATFORMIO_CORE_DIR`, or
+`-e` envs on one chip. Otherwise `pio run|test|check` prints `penv not
+checked` and goes on. Another pio subcommand or wrapped command prints
+nothing: `make check-build-budgets` checks the penv on each pio call it makes.
+A penv that upgraded itself past 6.1.19 breaks every build with SCons errors,
+so the lock refuses it with exit 5 and prints the one fix line:
 `<core>/penv/bin/uv pip install --python <core>/penv/bin/python --reinstall-package pioarduino pioarduino==6.1.19`
 (the penv is a `uv venv` with no pip, and the platform reads the `pioarduino`
 dist, #473). Run that line and nothing else, then re-run the build. Never `pacman -S scons`.

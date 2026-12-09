@@ -46,6 +46,9 @@ HEREDOC_MSG_PATTERN = re.compile(
     r"""(?:^|\s)(?:--message(?:=|\s+)|-[A-Za-z]*m(?:=|\s+))"?\$\(cat\s+<<'?(\w+)'?[ \t]*\n(.*?)\n[ \t]*\1[ \t]*\n[ \t]*\)""",
     re.DOTALL,
 )
+# The head of a message that has the type(scope) shape, whatever its words,
+# so a refusal can name the word that is not in the table.
+HEAD_PATTERN = re.compile(r"^(?P<type>[\w-]+)!?\((?P<scope>[^)]*)\)")
 NO_EDIT_PATTERN = re.compile(r"(?:^|\s)--no-edit(?:\s|$)")
 # -F/--file is never a message this hook can read. Git accepts the argument
 # attached (-Fmessage.txt) and as the last letter of a short cluster (-qF).
@@ -69,6 +72,26 @@ def _deny(reason: str) -> None:
         }
     }
     print(json.dumps(payload))
+
+
+def _format_refusal(message: str) -> str:
+    """The deny reason for a message that is not type(scope): summary.
+
+    It lists both tables: without them, 17 of 20 sessions on epic #558 went
+    to CONTRIBUTING.md to find the scope after a bare "invalid format" (#592).
+    """
+    head = HEAD_PATTERN.match(message)
+    which = ""
+    if head and not re.fullmatch(ALLOWED_TYPES, head["type"]):
+        which = f" Type '{head['type']}' is not allowed."
+    elif head and not re.fullmatch(ALLOWED_SCOPES, head["scope"]):
+        which = f" Scope '{head['scope']}' is not in CONTRIBUTING.md's scope table."
+    return (
+        "Commit blocked: invalid commit message format. Expected "
+        f"type(scope): summary.{which} "
+        f"Allowed types: {ALLOWED_TYPES}. "
+        f"Allowed scopes: {ALLOWED_SCOPES}."
+    )
 
 
 def _extract_message(cmd: str) -> str | None:
@@ -244,11 +267,7 @@ def main() -> int:
         return 0
 
     if not SCOPE_PATTERN.match(message):
-        _deny(
-            "Commit blocked: invalid commit message format. Expected "
-            "type(scope): summary (scope from CONTRIBUTING). "
-            "Allowed types: feat|fix|docs|refactor|chore|test|style|perf."
-        )
+        _deny(_format_refusal(message))
         return 0
 
     return 0

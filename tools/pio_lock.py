@@ -13,7 +13,16 @@ Two entry points, one mechanism:
 
   * CLI  — `python3 tools/pio_lock.py pio run -e protoR2` takes the lock and
            then *execs* the command, so the exec'd process holds the lock for
-           its whole life and no wrapper lingers between make and pio.
+           its whole life and no wrapper lingers between make and pio. The
+           command gets PLATFORMIO_CORE_DIR set to its env's core dir when
+           the caller left it unset and every -e env builds in one core. That
+           core dir is the build_budgets.json registry's: unlike `make build`,
+           this form does not read a user.mk override of PIO_CORE_DIR_ARTOO
+           or PIO_CORE_DIR_P4. It reads -e for `pio run|test|check` only. One
+           of those whose -e it cannot read the way pio's parser does (`-se`,
+           `-vefoo`, `-a -efoo`) is refused with exit 2 before the lock
+           (ambiguous_env_token), and so is any other pio subcommand with an
+           -e-looking token (unread_env_token).
   * API  — `with pio_lock.build_lock(): ...`, used by tools/slice_verify.py to
            hold the lock across its pio phases only, so the web suite and the
            mutation stage do not block other agents.
@@ -75,9 +84,12 @@ to say so. The record now names the pool and its sdkconfig's mtime, says when
 this build is expected to rebuild it, and the next holder reports when the
 pool changed since the previous record was written.
 
-Exit codes for the CLI form: the command's own, or 3 for a refused nest, 4 for
-a lock-wait timeout, 5 for a penv on the wrong PlatformIO Core, 127 when the
-command cannot be executed.
+Exit codes for the CLI form: the command's own, or 2 for a `pio run|test|check`
+whose -e spelling is ambiguous (ambiguous_env_token: `-se`, `-vefoo`, an -e
+right after a value-taking option) or another pio subcommand with an
+-e-looking token (unread_env_token), refused before the lock with nothing
+run, 3 for a refused nest, 4 for a lock-wait timeout, 5 for a penv on the
+wrong PlatformIO Core, 127 when the command cannot be executed.
 
 Environment:
   PROTOR2_PIO_LOCK       lock file path (default /tmp/protor2-pio.lock)
@@ -113,6 +125,7 @@ GIT_TIMEOUT = 10
 DEFAULT_WAIT_SECONDS = 3600.0
 POLL_SECONDS = 0.25
 
+EXIT_AMBIGUOUS_ENV = 2
 EXIT_NESTED = 3
 EXIT_TIMEOUT = 4
 EXIT_PENV = 5
@@ -183,21 +196,187 @@ def _git(args: list[str]) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def is_pio_command(command: list[str] | None) -> bool:
+    """Whether the wrapped command is pio itself, by its program name."""
+    return bool(command) and Path(command[0]).name in ("pio", "platformio")
+
+
+# The pio subcommands whose options PIO_VALUE_*_OPTIONS below declare, and so
+# the only ones whose -e this module reads. Another subcommand has its own
+# options: `pio pkg install -fe firebeetle2` is --force then -e to click, while
+# the table reads -f as taking `e` as its value (#592, fail closed).
+PIO_ENV_SUBCOMMANDS = ("run", "test", "check")
+
+
+def reads_env_options(command: list[str] | None) -> bool:
+    """Whether the command is `pio run|test|check`, whose -e this module reads.
+
+    The subcommand is the word right after pio. A root option before it (`pio
+    --no-ansi run`) makes the command another subcommand to this module, which
+    fails closed (unread_env_token) rather than parse pio's root options.
+    """
+    return is_pio_command(command) and len(command) > 1 and command[1] in PIO_ENV_SUBCOMMANDS
+
+
+def unread_env_token(command: list[str] | None) -> str | None:
+    """The first -e-looking token of a pio command outside run/test/check, or None.
+
+    -e, any --environment... token, and any single-dash cluster with an `e` in
+    it count: this module does not know that subcommand's options, so it cannot
+    tell `-fe` (a flag, then -e) from `-f e` (an option and its value). main()
+    refuses such a command rather than guess which core its env builds in. A
+    command with no such token names no env here, so it runs with no core set.
+    """
+    if not is_pio_command(command) or reads_env_options(command):
+        return None
+    for token in (command or [])[1:]:
+        if token.startswith("--environment"):
+            return token
+        if token.startswith("-") and not token.startswith("--") and "e" in token[1:]:
+            return token
+    return None
+
+
+# The options of `pio run`, `pio test` and `pio check` (PIO_ENV_SUBCOMMANDS)
+# that take a value, as click declares them in PlatformIO Core 6.1.19:
+# platformio/run/cli.py (-e, -t, --upload-port, --monitor-port, -d, -c, -j,
+# -a), platformio/test/cli.py (-e, -f, -i, --upload-port, --test-port, -d, -c,
+# --monitor-rts, --monitor-dtr, -a, --json-output-path, --junit-output-path)
+# and platformio/check/cli.py (-e, -d, -c, --pattern, -f/--src-filters,
+# --flags, --severity, --fail-on-defect; `make check` sends `pio check` through
+# this CLI). Every other option of each is a flag (-s, -v, --disable-auto-clean,
+# ...). One table for all three: a letter only one of them knows makes the
+# others fail in their own parsers anyway. It holds for these three only, so
+# nothing reads it for another subcommand.
+PIO_VALUE_SHORT_OPTIONS = frozenset("etdcjafi")
+PIO_VALUE_LONG_OPTIONS = frozenset((
+    "--environment", "--target", "--upload-port", "--monitor-port",
+    "--project-dir", "--project-conf", "--jobs", "--program-arg", "--filter",
+    "--ignore", "--test-port", "--monitor-rts", "--monitor-dtr",
+    "--json-output-path", "--junit-output-path",
+    "--src-filters", "--pattern", "--flags", "--severity", "--fail-on-defect",
+))
+
+
+def _short_option_letters(token: str) -> str:
+    """The option letters of a single-dash token, up to the first one that
+    takes a value: click reads the rest of the token as that value
+    (`-vefoo` is -v, then -e with `foo`; `-ftest_engine` is -f alone)."""
+    letters = ""
+    for letter in token[1:]:
+        letters += letter
+        if letter in PIO_VALUE_SHORT_OPTIONS:
+            break
+    return letters
+
+
+def _wants_next_token(token: str) -> bool:
+    """Whether click takes the token after this one as this option's value."""
+    if token.startswith("--"):
+        return token in PIO_VALUE_LONG_OPTIONS
+    if token.startswith("-") and len(token) > 1:
+        letters = _short_option_letters(token)
+        # A value-taking letter that ends the token has no attached value.
+        return letters[-1] in PIO_VALUE_SHORT_OPTIONS and len(letters) == len(token) - 1
+    return False
+
+
+def ambiguous_env_token(command: list[str] | None) -> str | None:
+    """The first token of a `pio run|test|check` command whose env this module
+    cannot read the way pio does, or None. Another pio subcommand is
+    unread_env_token()'s.
+
+    explicit_envs() reads -e only in the forms `-e <env>`, `-e<env>`,
+    `--environment <env>` and `--environment=<env>`. click reads more: `-se
+    firebeetle2` and `-vefirebeetle2` are flags combined with -e, and pio builds
+    firebeetle2 while explicit_envs() saw no env, left the core unset and let a
+    P4 build land in the artoo pool. And `-a -eartoo_esp32` is -a's value, no
+    env at all. Rather than reimplement click, the CLI refuses both shapes
+    (operator, 2026-12-08: "Refuse unclear spellings"):
+
+      * a single-dash token of two or more option letters with `e` in a
+        non-first position (`-ve...`, `-se`, `-sefoo`);
+      * an -e or --environment token right after an option that takes its
+        value from the next token, which click hands that option.
+    """
+    if not reads_env_options(command):
+        return None
+    previous = ""
+    for token in (command or [])[1:]:
+        if _wants_next_token(previous):
+            if token.startswith("-e") or token.startswith("--environment"):
+                return token
+            # The token is a value: none of its letters are options.
+            previous = ""
+            continue
+        if token.startswith("-") and not token.startswith("--"):
+            letters = _short_option_letters(token)
+            if len(letters) >= 2 and "e" in letters[1:]:
+                return token
+        previous = token
+    return None
+
+
+def explicit_envs(command: list[str] | None) -> list[str]:
+    """Every env a pio command names with -e/--environment, in order.
+
+    Only what pio itself reads. BUILD_ENV is a Makefile variable that pio never
+    sees, and platformio.ini has no default_envs, so a `pio run` with no -e
+    builds every env whatever BUILD_ENV says. Every reader of "which env, which
+    core" in this module starts here, so none of them can name a core the
+    build is not using (#592).
+
+    Only `pio run|test|check` (PIO_ENV_SUBCOMMANDS) names an env here: another
+    pio subcommand's options are not in the table its readers rely on, and
+    main() refuses one with an -e-looking token (unread_env_token). A command
+    that is not pio names no env, whatever its arguments: `-e` is
+    another program's flag there, and `sh -ec '...'` would otherwise read env
+    `c`. A wrapped tool that builds (`tools/check_build_budgets.py`) runs each
+    of its pio calls through build_lock, which reads that call's own -e.
+
+    It reads -e in four spellings only: `-e <env>`, `-e<env>`, `--environment
+    <env>`, `--environment=<env>`. main() refuses a pio command that spells it
+    any other way (ambiguous_env_token) before anything here is read.
+    """
+    if not reads_env_options(command):
+        return []
+    envs = []
+    for index, arg in enumerate(command or []):
+        if arg in ("-e", "--environment") and index + 1 < len(command):
+            envs.append(command[index + 1])
+        elif arg.startswith("--environment="):
+            envs.append(arg.split("=", 1)[1])
+        elif arg.startswith("-e") and len(arg) > 2:
+            # pio's short option takes its value attached too: -efirebeetle2.
+            envs.append(arg[2:])
+    return envs
+
+
 def build_target(command: list[str] | None) -> str:
-    """The PlatformIO env the command is about to build.
+    """The first PlatformIO env the command names with -e, or "-".
+
+    The env whose framework pool pool_fields resolves for the record. `pio run
+    -t clean` names no env, and "-" is honest about it. An exported BUILD_ENV
+    is not read: pio never sees it (explicit_envs).
+    """
+    envs = explicit_envs(command)
+    return envs[0] if envs else "-"
+
+
+def record_target(command: list[str] | None) -> str:
+    """The record's `target` field: every -e env, and an exported BUILD_ENV
+    only labelled as the caller's export, never as what the build builds.
 
     The most useful field in the record: it names which shared framework pool
     the holder is touching, which is the context the pristine-libs fault needs.
     """
-    if command:
-        for index, arg in enumerate(command):
-            if arg in ("-e", "--environment") and index + 1 < len(command):
-                return command[index + 1]
-            if arg.startswith("--environment="):
-                return arg.split("=", 1)[1]
-    # `pio run -t clean` names no env; BUILD_ENV only shows up here when the
-    # caller exported it, and "-" is honest about the rest.
-    return os.environ.get("BUILD_ENV") or "-"
+    envs = explicit_envs(command)
+    if envs:
+        return ",".join(envs)
+    exported = os.environ.get("BUILD_ENV")
+    if exported:
+        return f"- (BUILD_ENV={exported} exported, not passed to pio)"
+    return "-"
 
 
 def ownership_record(
@@ -209,7 +388,7 @@ def ownership_record(
         ("acquired", datetime.now().astimezone().isoformat(timespec="seconds")),
         ("worktree", _git(["rev-parse", "--show-toplevel"]) or os.getcwd()),
         ("branch", _git(["rev-parse", "--abbrev-ref", "HEAD"]) or "-"),
-        ("target", build_target(command)),
+        ("target", record_target(command)),
         ("command", shlex.join(command) if command else "-"),
     ]
     owner = os.environ.get(OWNER_ENV)
@@ -267,9 +446,16 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
     callers (tools/slice_verify.py, tools/check_build_budgets.py) hand the core
     dir to the child that way, not through ours, so a different core exported
     in the caller's shell must not decide which penv is checked. With no `env`
-    it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of every pio
-    command, so for the CLI form that is the truth. Neither set: the platforms
-    registry in build_budgets.json, where the Makefile gets it from.
+    it is ours: the Makefile sets PLATFORMIO_CORE_DIR in front of its $(PIO)
+    targets only, and the CLI form sets it from here when the caller did not
+    (pin_core_dir) - which is where `make test` and `make check`, bare
+    `$(FLOCK) pio` commands, get theirs. Neither set: the platforms registry
+    in build_budgets.json, where the Makefile gets P4_ENVS from.
+
+    The registry's core dirs only: a `user.mk` override of PIO_CORE_DIR_ARTOO
+    or PIO_CORE_DIR_P4 reaches the $(PIO) targets and never this function, so
+    with one set the CLI form builds in the registry's core, not the
+    override's. Export PLATFORMIO_CORE_DIR to use another core.
     """
     exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
     if exported:
@@ -284,6 +470,24 @@ def core_dir_for(target: str, env: dict[str, str] | None = None) -> Path:
             core = spec.get("core_dir", core)
             break
     return Path(os.path.expanduser(core))
+
+
+def build_core(
+    command: list[str] | None, env: dict[str, str] | None = None
+) -> Path | None:
+    """The one core dir this command builds in, or None when none can be named.
+
+    An exported PLATFORMIO_CORE_DIR in the environment the build gets is where
+    pio runs, whatever the command. Otherwise the -e envs decide, by the same
+    rule pin_core_dir sets the CLI's core with: one core only when every -e
+    env maps to it. No -e (a `pio run` that builds every env) or envs on two
+    cores: None, and each caller says so rather than guess a pool.
+    """
+    exported = (os.environ if env is None else env).get("PLATFORMIO_CORE_DIR")
+    if exported:
+        return Path(os.path.expanduser(exported))
+    cores = {core_dir_for(target, env) for target in explicit_envs(command)}
+    return cores.pop() if len(cores) == 1 else None
 
 
 def _penv_site_packages(penv: Path) -> list[Path]:
@@ -366,28 +570,48 @@ def refuse_bad_penv(core: Path, problem: str) -> None:
 
 
 def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> None:
-    core = core_dir_for(build_target(command), env)
+    core = build_core(command, env)
+    if core is None:
+        # Only `pio run|test|check` builds here and names its core with -e.
+        # Another pio subcommand (`pio pkg list`) names no core this module
+        # reads, and another wrapped command that builds checks the penv on
+        # each pio call it makes, so a note would be noise for either.
+        if reads_env_options(command):
+            note("penv not checked: no PLATFORMIO_CORE_DIR is exported and the"
+                 " command names no single core with -e")
+        return
     problem = penv_problem(core)
     if problem:
         refuse_bad_penv(core, problem)
 
 
-def pool_fields(command: list[str] | None) -> list[tuple[str, str]]:
+def pool_fields(
+    command: list[str] | None, env: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
     """The shared framework pool this build links, for the record.
 
-    Empty for a target that declares no custom_sdkconfig (native, a typo, a
-    command with no -e): pioarduino only rebuilds the pool for one that does.
+    The pool is under the core dir the build runs in - build_core(command,
+    env), the one check_penv reads - not the registry's guess, so the record
+    and the rebuild warning name the pool the build actually touches.
+
+    Empty for a target that declares no custom_sdkconfig (native, a typo),
+    for a command with no -e, and for one whose -e envs name no single core:
+    pioarduino only rebuilds the pool for a declared target, and a pool on a
+    core the build may not use is a claim the record must not make.
     Never raises - a record field is not worth failing a build over.
     """
     target = build_target(command)
     if target == "-":
+        return []
+    core = build_core(command, env)
+    if core is None:
         return []
     try:
         import check_framework_envelope as envelope
 
         if not envelope.declared_overrides(envelope.read_ini(), target):
             return []
-        sdkconfig = envelope.resolved_sdkconfig_path(target)
+        sdkconfig = envelope.resolved_sdkconfig_path(target, core)
     except Exception as err:  # noqa: BLE001 - see docstring; the note says what broke
         note(f"could not resolve the framework pool for {target}: {err}")
         return []
@@ -479,7 +703,9 @@ def refuse_nested(path: Path) -> None:
     raise SystemExit(EXIT_NESTED)
 
 
-def held_pool_fields(path: Path, command: list[str] | None) -> list[tuple[str, str]]:
+def held_pool_fields(
+    path: Path, command: list[str] | None, env: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
     """Pool fields for a record about to replace the one at `path`.
 
     Only for the pio lock: the web-test lock never builds firmware.
@@ -488,7 +714,7 @@ def held_pool_fields(path: Path, command: list[str] | None) -> list[tuple[str, s
     changed = pool_change_since(read_record(path))
     if changed:
         fields.append(changed)
-    return fields + pool_fields(command)
+    return fields + pool_fields(command, env)
 
 
 def acquire(
@@ -496,6 +722,7 @@ def acquire(
     timeout: float,
     command: list[str] | None = None,
     pool: bool = False,
+    env: dict[str, str] | None = None,
 ) -> int:
     """Take the lock, waiting up to `timeout` seconds; return the held fd.
 
@@ -534,7 +761,7 @@ def acquire(
             continue
         # Immediately after acquiring, so the window in which the file is
         # blank or still names the previous holder is as small as it can be.
-        write_record(path, command, held_pool_fields(path, command) if pool else None)
+        write_record(path, command, held_pool_fields(path, command, env) if pool else None)
         return fd
 
 
@@ -553,7 +780,7 @@ def build_lock(
     said so.
 
     `env` is the environment the command will run with, when it is not ours:
-    the penv check reads the core dir from it.
+    the penv check and the pool record read the core dir from it.
 
     `lock_path` takes a different lock file with the same mechanism; the
     default is the pio lock. It is a separate lock, not a nested one: its held
@@ -570,12 +797,14 @@ def build_lock(
         # The outer holder is usually a hand-typed `flock(1)`, which cannot
         # write a record of its own; ours names the worktree and target that
         # are actually building inside its window.
-        write_record(path, command, held_pool_fields(path, command) if is_pio_lock else None)
+        write_record(
+            path, command, held_pool_fields(path, command, env) if is_pio_lock else None
+        )
         yield
         return
     if inherited_lock_fd(path) is not None:
         refuse_nested(path)
-    fd = acquire(path, wait_seconds(), command, pool=is_pio_lock)
+    fd = acquire(path, wait_seconds(), command, pool=is_pio_lock, env=env)
     previous = os.environ.get(held_env)
     # Everything spawned under us is inside the lock; saying so keeps a nested
     # `make` or gate run from queueing behind the lock we are already holding.
@@ -590,10 +819,79 @@ def build_lock(
         os.close(fd)  # closing the last descriptor releases the flock(2) lock
 
 
+def pin_core_dir(argv: list[str]) -> None:
+    """Give the command the core dir its env builds in, when the caller did not.
+
+    The Makefile sets PLATFORMIO_CORE_DIR in front of its $(PIO) targets only;
+    `make test` and `make check` run `$(FLOCK) pio` bare and get it here. A
+    hand-typed `pio_lock.py pio run -e firebeetle2` used to set nothing, so the
+    penv check read the P4 core while pio built in ~/.platformio and installed
+    the P4 framework into the artoo-esp32 pool (#592). Setting it here, before
+    the lock, makes the penv check, the pool record and the exec'd command
+    agree on one core. An exported value wins: it is the caller's statement of
+    where the build runs.
+
+    The core comes from build_core(), the rule check_penv and the pool record
+    read too: only from the envs the command names with -e, and only when they
+    all build in one core. A command with no -e builds every env, and
+    envs on two cores cannot share one: either way any single core puts some
+    env's framework into another chip's pool, so the core is left unset and a
+    note says why (for `pio run|test|check` only: another pio subcommand does
+    not build every env without -e, and another wrapped command that builds
+    runs each pio call through build_lock). An exported BUILD_ENV does not
+    count - pio never reads it.
+    """
+    if os.environ.get("PLATFORMIO_CORE_DIR"):
+        return
+    envs = explicit_envs(argv)
+    if not envs:
+        # Any command can be wrapped (`$(FLOCK) python3 tools/...`), and only
+        # `pio run|test|check` builds every env without -e: another pio
+        # subcommand (`pio pkg list`) or another command gets no core and no
+        # note.
+        if reads_env_options(argv):
+            note("the command names no env with -e (a pio command without one"
+                 " builds every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV"
+                 " is not read, pio never sees it")
+        return
+    core = build_core(argv)
+    if core is None:
+        names = ", ".join(sorted({str(core_dir_for(target)) for target in envs}))
+        note(f"envs {', '.join(envs)} build in different core dirs ({names}):"
+             " PLATFORMIO_CORE_DIR left unset; run one chip per command")
+        return
+    os.environ["PLATFORMIO_CORE_DIR"] = str(core)
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         note("usage: pio_lock.py <command> [args...]")
         return 2
+    unread = unread_env_token(argv)
+    if unread is not None:
+        # The same fail-closed refusal for a subcommand whose options this
+        # module does not know: its -e could be any env, or none. The advice
+        # never sends the command outside the lock with no core: there a
+        # firebeetle2 env builds in ~/.platformio, the artoo pool. A root
+        # option in front (`pio --no-ansi run`) is what made run/test/check
+        # unreadable, so the advice is to drop it.
+        if argv[1].startswith("-"):
+            advice = "put no option before the subcommand"
+        else:
+            advice = ("spell it as pio run/test/check, or export"
+                      " PLATFORMIO_CORE_DIR for that env's chip and run it"
+                      " outside pio_lock")
+        print(f"pio_lock: reads -e only for pio run/test/check; {advice}"
+              f" ('{unread}')", file=sys.stderr, flush=True)
+        return EXIT_AMBIGUOUS_ENV
+    ambiguous = ambiguous_env_token(argv)
+    if ambiguous is not None:
+        # Before the lock and before any core is chosen: a guessed pool is the
+        # corruption this module exists to stop, so a refusal runs nothing.
+        print(f"pio_lock: spell the env as -e <env> on its own; '{ambiguous}'"
+              " is ambiguous", file=sys.stderr, flush=True)
+        return EXIT_AMBIGUOUS_ENV
+    pin_core_dir(argv)
     with build_lock(argv):
         try:
             os.execvp(argv[0], argv)

@@ -17,7 +17,9 @@ comma-separated, on a line of its own, repeatable, and a bare `--fenced` for a
 slice with no fences. The pathspecs go into the brief's gate command as
 `--fenced '<a>,<b>'` ({FENCED}), so the gate rejects an edit to a fenced path
 rather than a prose fence the worker may not read (#543's pin had a
-"### Fences" paragraph and its gate ran with none).
+"### Fences" paragraph and its gate ran with none). When those fences cover
+data/web_api.js and the issue body declares a new Setting, it warns: the
+Setting's SETTING_WORDS line lives there (#579 was blocked on it).
 
 Why: briefs were made by copying the previous one and running sed over the old
 dispatch's spellings; one missed spelling sends a worker to another slice's pin
@@ -42,12 +44,15 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fnmatch
 import json
 import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+import setting_declarations
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / ".claude" / "skills" / "coordinate-epic"
@@ -56,7 +61,9 @@ REVIEW_TEMPLATE = SKILL_DIR / "reviewer-brief.md"
 # The --focus file's two headings, in this order; each fills one placeholder.
 FOCUS_SECTIONS = (("what the slice does", "{SLICE_DOES}"),
                   ("check specifically", "{CHECK_SPECIFICALLY}"))
-FOCUS_HEADING_RE = re.compile(r"^(#+)\s*(.+?)\s*$")
+# Markdown needs a space after the hashes: "#584: with ..." is a sentence
+# that opens with an issue number, not a heading (#592).
+FOCUS_HEADING_RE = re.compile(r"^(#+)\s+(.+?)\s*$")
 
 # A slug lands inside an HTML comment and inside a --jq string literal, so
 # quotes, whitespace and "--" are refused rather than escaped.
@@ -85,6 +92,16 @@ def gate_json(slug: str) -> str:
 # A pin line carrying slice_verify's flag: "--fenced", "--fenced a,b" or
 # "--fenced=a,b", optionally inside one pair of backticks.
 FENCED_LINE_RE = re.compile(r"^--fenced(?:[ =](.*))?$")
+
+
+# A ticket that declares a Setting says so in words, in any case. The macro
+# half of the match is setting_declarations.setting_macros(), read when needed.
+# A plural and one word between count too: "two new Settings", "a new droid
+# Setting".
+NEW_SETTING_WORDS_RE = re.compile(r"\b(?:new|member)\s+(?:\w+\s+)?settings?\b",
+                                  re.IGNORECASE)
+# Where a Setting's operator words live (tools/check_setting_words.py).
+SETTING_WORDS_FILE = "data/web_api.js"
 
 
 class PinError(Exception):
@@ -143,6 +160,58 @@ def pin_fences(issue: int, slug: str) -> list[str]:
         return fences_from_pin(pins[0])
     except PinError as err:
         raise PinError(f"#{issue} {marker}: {err}. Fix: give the pin {line}") from err
+
+
+def _issue_body(issue: int) -> str:
+    """The issue's body, for the checks that read what the ticket declares."""
+    proc = subprocess.run(
+        ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{issue}", "--jq", ".body"],
+        capture_output=True, text=True, cwd=ROOT,
+    )
+    if proc.returncode != 0:
+        raise PinError(f"reading the body of #{issue} failed: {proc.stderr.strip()[:300]}")
+    return proc.stdout
+
+
+def fences_cover(fences: list[str], path: str) -> bool:
+    """True when one of the pathspecs covers `path`, read the way the gate's
+    `git diff -- <fences>` reads them: the path itself, a directory above it,
+    or a glob (`data/*.js`; git's `*` crosses `/`, and so does fnmatch's).
+    A leading `./` names the same path, and `.` or `./` alone covers every
+    path, as it does for git."""
+    for raw in fences:
+        if raw.rstrip("/") == ".":
+            return True
+        spec = raw[2:] if raw.startswith("./") else raw
+        spec = spec.rstrip("/")
+        if not spec.strip("/"):
+            continue
+        if path == spec or path.startswith(spec + "/") or fnmatch.fnmatchcase(path, spec):
+            return True
+    return False
+
+
+def declares_setting(body: str) -> bool:
+    """True when the body names a Setting helper (droid or audio, every one
+    tools/setting_declarations.py reads from src/config_settings.cpp) or says
+    "new Setting" / "member Setting"."""
+    macros = "|".join(map(re.escape, setting_declarations.setting_macros()))
+    return bool(NEW_SETTING_WORDS_RE.search(body)
+                or (macros and re.search(rf"\bPA_(?:{macros})\(", body)))
+
+
+def setting_words_warning(issue: int, body: str, fences: list[str]) -> str | None:
+    """Why the brief may block its worker, or None.
+
+    A new Setting needs its SETTING_WORDS line in data/web_api.js, or
+    tools/check_setting_words.py fails the gate; a pin that fences that file
+    leaves the worker no way through. That is what blocked #579.
+    """
+    if not fences_cover(fences, SETTING_WORDS_FILE) or not declares_setting(body):
+        return None
+    return (f"#{issue} declares a new Setting and the pin fences {SETTING_WORDS_FILE}: a Setting"
+            f" needs its SETTING_WORDS line there (tools/check_setting_words.py), so unfence it"
+            " or take the Setting out of the slice")
 
 
 def fenced_args(fences: list[str]) -> str:
@@ -250,6 +319,16 @@ def main(argv: list[str] | None = None) -> int:
         except PinError as err:
             print(f"make_brief: refusing to write; {err}", file=sys.stderr)
             return 1
+        # A warning, not a refusal: the coordinator may mean the fence. The body
+        # is read only when the fence covers the file, so a gh failure never
+        # reports "could not check" for a check that could not apply.
+        if fences_cover(fences, SETTING_WORDS_FILE):
+            try:
+                warning = setting_words_warning(args.issue, _issue_body(args.issue), fences)
+            except (PinError, OSError) as err:
+                warning = f"could not check the ticket for a new Setting; {err}"
+            if warning:
+                print(f"make_brief: warning: {warning}", file=sys.stderr)
 
     template = args.template or (REVIEW_TEMPLATE if args.review else TEMPLATE)
     brief = render(template.read_text(encoding="utf-8"), issue=args.issue,

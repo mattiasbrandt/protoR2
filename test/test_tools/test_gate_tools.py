@@ -72,6 +72,26 @@ class NativeSummaryParsing(unittest.TestCase):
         self.assertIsNone(slice_verify.parse_native_summary("no summary here"))
 
 
+class StackChainNotes(unittest.TestCase):
+    """A passing stack walk's drift note reaches the gate's summary (#592)."""
+
+    def test_a_passing_command_keeps_its_note_lines_as_advisories(self):
+        out = ("  WebEvents  3056  within X=3072\n\n"
+               "  note: DriveTask: walked 2120 B against the recorded X = 2104 B (+16 B)\n")
+        result = slice_verify.check_command_exit(
+            "task stack chains", [sys.executable, "-c", f"print({out!r}, end='')"],
+            advisory_re=slice_verify.STACK_NOTE_RE)
+        self.assertTrue(result.passed)
+        self.assertEqual(result.notes, [])
+        self.assertEqual(result.advisories,
+                         ["DriveTask: walked 2120 B against the recorded X = 2104 B (+16 B)"])
+
+    def test_a_row_without_the_pattern_collects_nothing(self):
+        result = slice_verify.check_command_exit(
+            "drift", [sys.executable, "-c", "print('  note: not asked for')"])
+        self.assertEqual(result.advisories, [])
+
+
 class VersionJsonPattern(unittest.TestCase):
     def test_matches_stamp_files(self):
         for path in ("data/fw-version.json", "data/fs-version.json"):

@@ -47,6 +47,28 @@ def _fixture_page(script: Path) -> str | None:
     return None
 
 
+def _fixture_scripts(folder: Path) -> list[tuple[Path, str]]:
+    """(script, page) for every script in `folder` that names a fixture page."""
+    return [(script, page) for script in sorted(folder.glob("*.js"))
+            if (page := _fixture_page(script))]
+
+
+def _fixture_folders() -> list[str]:
+    """The folders under test/playwright that hold a fixture script: the valid --dir values."""
+    return sorted(folder.name for folder in PLAYWRIGHT.iterdir()
+                  if folder.is_dir() and _fixture_scripts(folder))
+
+
+def _folder_name(arg: str) -> str:
+    """--dir as a folder name: `test/playwright/configuration` and `configuration/`
+    both mean `configuration`, the form a pin is likely to write (#592)."""
+    name = arg.strip().rstrip("/")
+    for prefix in ("./", "test/playwright/"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    return name
+
+
 def _node_env(base: str, page: str) -> dict[str, str]:
     env = dict(os.environ)
     env["FIXTURE"] = "1"
@@ -60,19 +82,17 @@ def _node_env(base: str, page: str) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", required=True, help="folder under test/playwright, for example seq")
+    p.add_argument("--dir", required=True,
+                   help="folder under test/playwright, for example seq (a leading"
+                        " test/playwright/ is accepted)")
     args = p.parse_args(argv)
+    args.dir = _folder_name(args.dir)
     folder = PLAYWRIGHT / args.dir
-    if not folder.is_dir():
-        print(f"no such folder: {folder}", file=sys.stderr)
-        return 2
-    scripts = []
-    for script in sorted(folder.glob("*.js")):
-        page = _fixture_page(script)
-        if page:
-            scripts.append((script, page))
+    scripts = _fixture_scripts(folder) if folder.is_dir() else []
     if not scripts:
-        print(f"no fixture scripts in {folder}", file=sys.stderr)
+        why = "no fixture scripts in" if folder.is_dir() else "no such folder:"
+        print(f"{why} {folder}", file=sys.stderr)
+        print(f"folders with fixture scripts: {', '.join(_fixture_folders())}", file=sys.stderr)
         return 2
 
     port = _free_port()

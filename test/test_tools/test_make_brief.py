@@ -20,13 +20,16 @@ def _pin(slug, *lines):
 
 
 class _StubbedPin(unittest.TestCase):
-    """make_brief reads the pin with gh; these tests hand it the comments."""
+    """make_brief reads the pin and the issue body with gh; these tests hand them over."""
     comments = [_pin("355rr", "--fenced")]
+    body = "A ticket."
 
     def setUp(self):
-        patcher = mock.patch.object(make_brief, "_comment_bodies", lambda issue: list(self.comments))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (("_comment_bodies", lambda issue: list(self.comments)),
+                            ("_issue_body", lambda issue: self.body)):
+            patcher = mock.patch.object(make_brief, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
 
 class RenderTemplate(_StubbedPin):
@@ -137,6 +140,74 @@ class PinFences(_StubbedPin):
         self.assertIn("HTTP 502", err.getvalue())
 
 
+class NewSettingWarning(_StubbedPin):
+    """A new Setting with data/web_api.js fenced is warned about, not refused (#592)."""
+    brief = PinFences.brief
+
+    def test_a_setting_macro_with_data_fenced_warns_and_still_writes(self):
+        self.body = 'PA_MEMBER("domeRotationMember", "components.domeRotation.member", ...)'
+        rc, brief, err = self.brief(_pin("543pwm", "--fenced src/a.cpp,data/"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        self.assertIn("declares a new Setting", err)
+        self.assertIn("SETTING_WORDS", err)
+
+    def test_an_audio_setting_macro_and_lowercase_words_warn(self):
+        for body in ('PA_OPTIONAL_TRACK("chirp", "snd_chirp", Immediate, snd_chirp),',
+                     'PA_AUDIO("x", "k", Immediate, m, 0, 9, 0, AudioTracks)',
+                     "adds a new setting for the dome", "a member setting for the dome",
+                     "adds two new Settings", "adds a new droid Setting"):
+            with self.subTest(body=body):
+                self.body = body
+                _, _, err = self.brief(_pin("543pwm", "--fenced data/"))
+                self.assertIn("SETTING_WORDS", err)
+
+    def test_the_words_with_the_file_itself_fenced_warn(self):
+        self.body = "Adds a new Setting for the dome."
+        _, _, err = self.brief(_pin("543pwm", "--fenced data/web_api.js"))
+        self.assertIn("SETTING_WORDS", err)
+
+    def test_no_warning_when_data_is_open_or_no_setting_is_declared(self):
+        self.body = "Adds a new Setting for the dome."
+        _, _, err = self.brief(_pin("543pwm", "--fenced src/,data/web_api_other.js"))
+        self.assertNotIn("SETTING_WORDS", err)
+        self.body = "Changes the dome task."
+        _, _, err = self.brief(_pin("543pwm", "--fenced data/"))
+        self.assertNotIn("SETTING_WORDS", err)
+
+    def test_a_dot_slash_glob_fence_warns(self):
+        # The fence is read as the gate's `git diff -- <fences>` reads it.
+        self.body = "Adds a new Setting for the dome."
+        rc, brief, err = self.brief(_pin("543pwm", "--fenced ./data/*.js"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        self.assertIn("SETTING_WORDS", err)
+
+    def test_a_fence_that_cannot_cover_the_file_never_reads_the_body(self):
+        def unreachable(issue):
+            raise make_brief.PinError("reading the body failed: HTTP 502")
+        with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable) as body:
+            rc, brief, err = self.brief(_pin("543pwm", "--fenced src/"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        body.assert_not_called()
+        self.assertNotIn("warning", err)
+
+    def test_a_failed_body_read_warns_and_still_writes(self):
+        def unreachable(issue):
+            raise make_brief.PinError("reading the body failed: HTTP 502")
+        with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable):
+            rc, brief, err = self.brief(_pin("543pwm", "--fenced data/"))
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(brief)
+        self.assertIn("could not check", err)
+
+    def test_a_dot_fence_covers_every_path(self):
+        for spec in (".", "./"):
+            with self.subTest(spec=spec):
+                self.assertTrue(make_brief.fences_cover([spec], "data/web_api.js"))
+
+
 class ReviewBrief(unittest.TestCase):
     FOCUS = ("## What the slice does\nThe status frame carries {runningFootDrive}.\n\n"
              "## Check specifically\n- `src/tasks/drive.cpp`: no heap on Core 1.\n")
@@ -179,6 +250,13 @@ class ReviewBrief(unittest.TestCase):
         self.assertEqual(sections["{CHECK_SPECIFICALLY}"],
                          "Inspect the change.\n### Safety\nDo not bypass estop.")
         self.assertEqual(sections["{SLICE_DOES}"], "Changes the gate.")
+
+    def test_a_line_opening_with_an_issue_number_is_not_a_heading(self):
+        sections = make_brief.focus_sections(
+            "## What the slice does\nAdds the row.\n\n## Check specifically\n"
+            "#584: with the row added, the gate still passes.\n")
+        self.assertEqual(sections["{CHECK_SPECIFICALLY}"],
+                         "#584: with the row added, the gate still passes.")
 
     def test_a_focus_missing_a_section_is_refused(self):
         rc, brief, err = self.render("## What the slice does\nSomething.\n\n## Check specifically\n\n")
