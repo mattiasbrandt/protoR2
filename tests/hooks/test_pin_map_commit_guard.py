@@ -99,6 +99,16 @@ class PinMapCommitGuard(unittest.TestCase):
         git(self.repo, "add", "README.md")
         self.assertIsNone(self.decide('git commit -m "docs(plan): say what -a stages"'))
 
+    def test_a_git_add_between_two_commits_on_one_line_is_counted(self):
+        # The second commit is not checked on its own, so what the `git add`
+        # before it stages counts here.
+        self.edit("docs/pin_map.md")
+        (self.repo / "DRIFT").write_text("")
+        self.edit("README.md")
+        git(self.repo, "add", "README.md")
+        out = self.decide('git commit -m "docs(plan): a" && git add -A && git commit -m "fix(hw): b"')
+        self.assertEqual(out["permissionDecision"], "deny")
+
     def test_an_unresolved_directory_denies_only_when_a_pin_path_may_be_in_it(self):
         self.edit("README.md")
         git(self.repo, "add", "README.md")

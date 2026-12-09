@@ -11,8 +11,8 @@ Which files the commit carries: the index, from `git diff --cached
 --name-only` in the directory the commit runs in. The hook runs before the
 whole Bash call, though, so `git add docs/pin_map.md && git commit -m ...` -
 the explicit per-file add the slice workflow teaches - has not staged anything
-yet when it looks. So when the command also stages (a `git add` before the
-commit, `commit -a`/`--all`, or either path named in the command), the files
+yet when it looks. So when the command also stages (a `git add` anywhere in the
+line, `commit -a`/`--all`, or either path named in the command), the files
 that differ from HEAD in the working tree count too. The commit's message is
 words, not options: `-a` or a pin path inside it stages nothing, so every
 `-m`/`--message` text is blanked before the rest of the command line is read.
@@ -34,8 +34,9 @@ Every subprocess has a timeout, and their worst case sits under the 60 s
 .claude/settings.json gives this hook, since a hook that times out does not
 block and the commit would go through unchecked: two 5 s git calls in
 commit_message_guard._targets_other_repo(), at most three 5 s git calls here
-(GIT_TIMEOUT_S) and the 25 s make (MAKE_TIMEOUT_S), 50 s in all. Each
-timeout denies.
+(GIT_TIMEOUT_S) and the 25 s make (MAKE_TIMEOUT_S), 50 s in all. A timeout
+here denies; one in _targets_other_repo() only means the commit is checked as
+this repository's.
 """
 
 import json
@@ -115,9 +116,11 @@ def _after_commit(cmd: str, commit: re.Match) -> str:
 def _stages_in_command(cmd: str, commit: re.Match) -> bool:
     """True when this command line can stage files before its commit runs."""
     before = cmd[: commit.start()]
-    if GIT_ADD_PATTERN.search(before):
-        return True
     after = _after_commit(cmd, commit)
+    # A `git add` after this commit stages for a later one on the same line,
+    # which is not checked on its own.
+    if GIT_ADD_PATTERN.search(before) or GIT_ADD_PATTERN.search(after):
+        return True
     if COMMIT_ALL_PATTERN.search(after):
         return True
     return any(path in before or path in after for path in PIN_FILES)
