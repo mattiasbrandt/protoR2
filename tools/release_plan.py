@@ -30,6 +30,13 @@ verified <sha>    May main's tip be tagged on the strength of a green
                   Verification run of <sha>? Only when <sha> is on main and
                   every commit after it is release machinery: a bot commit
                   touching only the version JSON or CHANGELOG.md (#473).
+changelog         Does a pull request into main carry the CHANGELOG words
+                  its merge would publish? A minor or major bump with an
+                  empty `## [Unreleased]` at the head fails, before the merge
+                  rather than in the release after it (#605). The bump is
+                  judged from the branch's commits (a merge commit brings
+                  them to main) and the pull request's title (a squash merge
+                  makes it the one commit main sees).
 
 Every subcommand is safe to run standalone against a checkout:
 
@@ -37,6 +44,7 @@ Every subcommand is safe to run standalone against a checkout:
     python3 tools/release_plan.py tier v1.2.1
     python3 tools/release_plan.py notes v1.2.1
     python3 tools/release_plan.py verified 1a2b3c4
+    python3 tools/release_plan.py changelog --base origin/main --head HEAD --title "feat(x): y"
 
 Tag vocabulary matches tools/extract_version.py: only `v[0-9]*` names a
 release. The repo's other tags (safepoint markers, sync-conflict leftovers)
@@ -49,6 +57,8 @@ import os
 import re
 import subprocess
 import sys
+
+from promote_changelog import PromoteError, unreleased_body
 
 # Tags that name a release. Must stay in step with tools/extract_version.py's
 # RELEASE_TAG_GLOB -- the two scripts have to agree on what a version is.
@@ -528,6 +538,29 @@ def _cmd_verified(args):
     return 0
 
 
+def _cmd_changelog(args):
+    """Exit 1 when the merge would cut a minor or major release and the
+    head's `[Unreleased]` is empty; 0 otherwise, saying why."""
+    commits = commits_in(args.repo, args.base, args.head)
+    judged = commits + [{"subject": args.title, "body": ""}]
+    bump = bump_for(judged)
+    if bump not in ("minor", "major"):
+        print(f"release_plan.py: this merge cuts {'a ' + bump if bump else 'no'} release; "
+              "CHANGELOG.md needs no entry for it.")
+        return 0
+    bumping = [c["subject"] for c in judged if bump_for([c]) == bump]
+    content = _git(args.repo, "show", f"{args.head}:CHANGELOG.md", strip=False)
+    try:
+        unreleased_body(content, f"the {bump} release this pull request cuts")
+    except PromoteError as exc:
+        print(f"release_plan.py: {exc} The {bump} bump comes from: "
+              + "; ".join(bumping), file=sys.stderr)
+        return 1
+    print(f"release_plan.py: this merge cuts a {bump} release and CHANGELOG.md's "
+          "[Unreleased] has its words.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument(
@@ -562,6 +595,17 @@ def main(argv=None):
     verified.add_argument("sha", help="the commit the Verification run checked")
     verified.add_argument("--to", default="HEAD", help="the tip to tag (default: HEAD)")
     verified.set_defaults(func=_cmd_verified)
+
+    changelog = sub.add_parser(
+        "changelog", help="does a pull request carry the CHANGELOG words its release needs?"
+    )
+    changelog.add_argument("--base", required=True, help="the pull request's base commit")
+    changelog.add_argument("--head", required=True, help="the pull request's head commit")
+    changelog.add_argument(
+        "--title", required=True,
+        help="the pull request's title: a squash merge's subject on main",
+    )
+    changelog.set_defaults(func=_cmd_changelog)
 
     args = parser.parse_args(argv)
     try:

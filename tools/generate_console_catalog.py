@@ -301,12 +301,29 @@ const char* consoleCatalogExclusionName(uint8_t exclusion);
 def help_description(description):
     """Return a registry description as its help-file field: escaped, still a str.
 
-    These are the bytes consoleEmitProseField() (src/console/console_module.cpp)
-    clamps into its description buffer, so tools/check_console_catalog_drift.py
-    measures this, not the raw registry text."""
+    The description of help_prose_fields() below, which says why its bytes,
+    not the raw registry text, are what the drift check measures."""
     description = description.replace('\\', '\\\\')  # escape backslashes first
     description = description.replace('\n', '\\n')   # then newlines
     return description.replace('|', '\\|')           # then pipes
+
+def help_prose_fields(entry):
+    """Return a row's three prose fields as the help file writes them: a dict
+    of display_name, description and executor, each a str.
+
+    These are the bytes consoleEmitProseField() (src/console/console_module.cpp)
+    clamps into its displayName, description and executor buffers, so
+    tools/check_console_catalog_drift.py measures this, not the raw registry
+    text. The three are written differently: display_name falls back to the
+    row's name and turns newlines into spaces (a display name does not span
+    lines), the description escapes newlines, and the executor is written as
+    the registry has it."""
+    display_name = entry.get('display_name', entry['name'])
+    return {
+        'display_name': display_name.replace('\n', ' ').replace('|', '\\|').rstrip(),
+        'description': help_description(entry.get('description', '')),
+        'executor': entry.get('executor', 'none'),
+    }
 
 def render_help_text(entries):
     """Return (data/console_help.txt, offsets) - help text for LittleFS.
@@ -322,14 +339,11 @@ def render_help_text(entries):
 
     for entry in entries:
         name = entry['name']
-        display_name = entry.get('display_name', name)
-        description = entry.get('description', '')
-        executor = entry.get('executor', 'none')
-
-        # Escape special characters per drift checker requirements: \n for newlines, \| for pipes
-        # display_name: newlines -> space (display names shouldn't span lines)
-        display_name = display_name.replace('\n', ' ').replace('|', '\\|').rstrip()
-        description = help_description(description)
+        # Escaped per drift checker requirements: \n for newlines, \| for pipes
+        prose = help_prose_fields(entry)
+        display_name = prose['display_name']
+        description = prose['description']
+        executor = prose['executor']
 
         # Build parameter list: param1:type1:required1|param2:type2:required2
         param_list = []

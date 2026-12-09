@@ -92,6 +92,11 @@ class CommitMessageGuard(unittest.TestCase):
         self.assertEqual(self.decide(f'cd {self.other} && git commit -m "{BAD}"'), "allow")
         self.assertEqual(self.decide(f'(cd ../other; git commit -m "{BAD}")'), "allow")
 
+    def test_a_cd_after_a_newline_counts(self):
+        # A multi-line command (a heredoc, then `cd`) is commands split by
+        # newlines; the cd was skipped and the commit judged in the wrong repo (#605).
+        self.assertEqual(self.decide(f'echo x\ncd {self.other}\ngit commit -m "{BAD}"'), "allow")
+
     def test_other_repo_by_git_dash_c_is_not_held_to_this_format(self):
         self.assertEqual(self.decide(f'git -C {self.other} commit -m "{BAD}"'), "allow")
         self.assertEqual(self.decide(f'git -C ../other commit -m "{BAD}"'), "allow")
