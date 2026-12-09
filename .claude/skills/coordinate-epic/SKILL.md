@@ -523,18 +523,21 @@ one tab in your own workspace. Then it merges `--no-ff` (aborting a failed
 merge), checks `is-ancestor`, pushes `<base>` (the epic's standing approval;
 `--no-push` without one), ticks only the `--met` criteria (numbered from 1
 under the Acceptance heading; it prints the list), posts the comment, appends
-the merge to the pin's attempt log, removes `in-progress`, closes the worker's
+the merge to the pin's attempt log, removes `in-progress` once no criterion is
+left open (another slice may still run), closes the worker's
 and the reviewer's tabs, and removes the slice's worktree after restoring the
 version stamps. Each step prints OK, FAIL or SKIP; nothing after a failed merge
 runs, and a failed later step does not stop the others. Exit 1 lists what is
-left; a re-run repeats nothing that already happened. Never tick with a blanket
+left; a re-run repeats nothing that already happened (drop `--tabs` once the
+tabs are closed: a label naming no tab is refused). Never tick with a blanket
 `sed` over the body: #572 got a box it never met that way.
 
 Then, by hand: the suites on `<base>` (above), and the ticket is closed
 (`gh issue close <n>`) once they are green and every slice of the ticket has
-merged. The tool closes the panes at the merge, so a red suite goes to the
-open ticket and a fresh worker, started with the same `--brief` (critic
-step 7 routes it). Close only tabs you created; another session may be in a
+merged. The tool closes the panes and removes the worktree at the merge, so a
+red suite goes to the open ticket (critic step 7 routes it) and a new worker:
+a new worktree from `epic_worktree.py` and a brief rendered again with
+`make_brief.py`. Close only tabs you created; another session may be in a
 neighbouring workspace, which is why `--tabs` looks in yours alone.
 
 **A merge that reverses or replaces an earlier decision updates the closure
