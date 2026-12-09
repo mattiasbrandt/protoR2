@@ -436,17 +436,44 @@ class AmbiguousEnvSpelling(unittest.TestCase):
                 self.assertEqual(proc.returncode, 2, proc.stderr)
                 self.assertEqual(
                     proc.stderr.strip(),
-                    "pio_lock: reads -e only for pio run/test/check; run 'pio pkg'"
-                    f" through make or without pio_lock ('{token}')",
+                    "pio_lock: reads -e only for pio run/test/check; spell it as pio"
+                    " run/test/check, or export PLATFORMIO_CORE_DIR for that env's"
+                    f" chip and run it outside pio_lock ('{token}')",
                 )
                 self.assertFalse(self.ran.exists(), "the refused command ran")
                 self.assertFalse(self.lock.exists(), "the lock was taken")
+
+    def test_a_root_option_before_the_subcommand_is_told_to_drop_it(self):
+        # `--no-ansi` makes `run` unreadable here; outside the lock with no
+        # core is never the advice (a firebeetle2 env would build in the artoo
+        # pool).
+        proc = self.run_cli(["--no-ansi", "run", "-e", "firebeetle2"])
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertEqual(
+            proc.stderr.strip(),
+            "pio_lock: reads -e only for pio run/test/check; put no option"
+            " before the subcommand ('-e')",
+        )
+        self.assertFalse(self.ran.exists(), "the refused command ran")
 
     def test_another_subcommand_without_e_runs_with_no_core(self):
         proc = self.run_cli(["pkg", "list"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout.strip(), "unset")
         self.assertTrue(self.ran.exists(), "pkg list did not run")
+
+    def test_the_no_env_notes_are_for_run_test_check_only(self):
+        # `pio pkg list` neither builds every env nor names a core; `pio run`
+        # with no -e does both.
+        for args, notes in ((["pkg", "list"], False), (["run"], True)):
+            with self.subTest(args=args):
+                proc = self.run_cli(args)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for text in ("names no env with -e", "penv not checked"):
+                    if notes:
+                        self.assertIn(text, proc.stderr)
+                    else:
+                        self.assertNotIn(text, proc.stderr)
 
     def test_the_accepted_spellings_pick_their_core(self):
         for args, core in self.ACCEPTED:

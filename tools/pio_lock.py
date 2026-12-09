@@ -572,9 +572,11 @@ def refuse_bad_penv(core: Path, problem: str) -> None:
 def check_penv(command: list[str] | None, env: dict[str, str] | None = None) -> None:
     core = build_core(command, env)
     if core is None:
-        # Only a pio command builds here. Another wrapped command that builds
-        # checks the penv on each pio call it makes, so a note would be noise.
-        if is_pio_command(command):
+        # Only `pio run|test|check` builds here and names its core with -e.
+        # Another pio subcommand (`pio pkg list`) names no core this module
+        # reads, and another wrapped command that builds checks the penv on
+        # each pio call it makes, so a note would be noise for either.
+        if reads_env_options(command):
             note("penv not checked: no PLATFORMIO_CORE_DIR is exported and the"
                  " command names no single core with -e")
         return
@@ -834,16 +836,20 @@ def pin_core_dir(argv: list[str]) -> None:
     all build in one core. A command with no -e builds every env, and
     envs on two cores cannot share one: either way any single core puts some
     env's framework into another chip's pool, so the core is left unset and a
-    note says why. An exported BUILD_ENV does not count - pio never reads it.
+    note says why (for `pio run|test|check` only: another pio subcommand does
+    not build every env without -e, and another wrapped command that builds
+    runs each pio call through build_lock). An exported BUILD_ENV does not
+    count - pio never reads it.
     """
     if os.environ.get("PLATFORMIO_CORE_DIR"):
         return
     envs = explicit_envs(argv)
     if not envs:
-        # Any command can be wrapped (`$(FLOCK) python3 tools/...`), and only a
-        # pio one builds every env without -e: another command gets no core
-        # and no note.
-        if is_pio_command(argv):
+        # Any command can be wrapped (`$(FLOCK) python3 tools/...`), and only
+        # `pio run|test|check` builds every env without -e: another pio
+        # subcommand (`pio pkg list`) or another command gets no core and no
+        # note.
+        if reads_env_options(argv):
             note("the command names no env with -e (a pio command without one"
                  " builds every env): PLATFORMIO_CORE_DIR left unset; BUILD_ENV"
                  " is not read, pio never sees it")
@@ -864,12 +870,19 @@ def main(argv: list[str]) -> int:
     unread = unread_env_token(argv)
     if unread is not None:
         # The same fail-closed refusal for a subcommand whose options this
-        # module does not know: its -e could be any env, or none.
-        # A root option in front (`pio -c x pkg ...`) leaves no word to name.
-        shown = f"'pio {argv[1]}'" if not argv[1].startswith("-") else "it"
-        print(f"pio_lock: reads -e only for pio run/test/check; run {shown}"
-              f" through make or without pio_lock ('{unread}')",
-              file=sys.stderr, flush=True)
+        # module does not know: its -e could be any env, or none. The advice
+        # never sends the command outside the lock with no core: there a
+        # firebeetle2 env builds in ~/.platformio, the artoo pool. A root
+        # option in front (`pio --no-ansi run`) is what made run/test/check
+        # unreadable, so the advice is to drop it.
+        if argv[1].startswith("-"):
+            advice = "put no option before the subcommand"
+        else:
+            advice = ("spell it as pio run/test/check, or export"
+                      " PLATFORMIO_CORE_DIR for that env's chip and run it"
+                      " outside pio_lock")
+        print(f"pio_lock: reads -e only for pio run/test/check; {advice}"
+              f" ('{unread}')", file=sys.stderr, flush=True)
         return EXIT_AMBIGUOUS_ENV
     ambiguous = ambiguous_env_token(argv)
     if ambiguous is not None:
