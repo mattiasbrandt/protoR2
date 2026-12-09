@@ -5,7 +5,7 @@ Render the slice reviewer's prompt from this template, never by hand:
     python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <branch> --focus <file>
 
 It fills {ISSUE}, {WORKTREE} (made absolute: the reviewer starts inside it),
-{BASE}, {PIN_MARKER}, {STATUS_MARKER} and {REVIEW_FILE} (`/tmp/review-<n>.md`)
+{BASE}, {PIN_MARKER}, {STATUS_MARKER} and {REVIEW_FILE} (`/tmp/review-<n>-<s>.md`)
 in the part below the rule, refuses a leftover `{...}` placeholder, then puts
 the two sections of the --focus file in place of {SLICE_DOES} and
 {CHECK_SPECIFICALLY}, and writes `/tmp/brief-review-<s>.md`. The focus file is
@@ -77,6 +77,12 @@ THE BAR
   makes, no deleted or degraded comment, no scope past the ticket.
 - Do not judge test naming or structure. A web test that transcribes the
   acceptance list (copy, heading words, order, timing constants) is a finding.
+
+RE-REVIEWS
+You stay this ticket's reviewer until it merges (#605: one reviewer per
+ticket). A re-review arrives as a prompt naming the new head: review that
+head's diff the same way, and write the review again as below, through a new
+.draft renamed over the old file.
 
 OUTPUT
 Write {REVIEW_FILE}.draft first, and rename it to {REVIEW_FILE} only when it
