@@ -47,7 +47,7 @@ refusal above covers it.
 
 renders the slice reviewer's prompt from reviewer-brief.md instead: the
 read-only rules, the reading list, the diff command, the spec and the bar are
-fixed, {REVIEW_FILE} is `/tmp/review-<n>.md`, and the --focus file's two
+fixed, {REVIEW_FILE} is `/tmp/review-<n>-<s>.md`, and the --focus file's two
 sections ("## What the slice does", "## Check specifically") fill
 {SLICE_DOES} and {CHECK_SPECIFICALLY}. Default --out /tmp/brief-review-<s>.md.
 Reviewer briefs used to be copied from the previous one by hand.
@@ -234,8 +234,10 @@ def fenced_args(fences: list[str]) -> str:
     return f" --fenced {shlex.quote(','.join(fences))}" if fences else ""
 
 
-def review_file(issue: int) -> str:
-    return f"/tmp/review-{issue}.md"
+def review_file(issue: int, slug: str) -> str:
+    """The review a slice's reviewer writes: one per slice, because two slices
+    of one issue shared /tmp/review-<n>.md and #605's were renamed by hand."""
+    return f"/tmp/review-{issue}-{slug}.md"
 
 
 def pick_tests_first(body: str, tests_first: bool) -> str:
@@ -288,7 +290,7 @@ def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
         "{PIN_MARKER}": pin_marker(slug),
         "{STATUS_MARKER}": status_marker(issue, slug),
         "{GATE_JSON}": gate_json(slug),
-        "{REVIEW_FILE}": review_file(issue),
+        "{REVIEW_FILE}": review_file(issue, slug),
         "{FENCED}": fenced_args(fences or []),
     }
     for key, value in values.items():
