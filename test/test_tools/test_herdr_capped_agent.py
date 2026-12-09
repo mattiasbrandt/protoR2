@@ -224,6 +224,15 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         self.assertEqual([a["name"] for a in json.loads(self.record.read_text())["agents"]],
                          ["w605t2"])
 
+    def test_a_reused_name_drops_its_record_in_any_dispatch(self):
+        # w605t2 once worked #604 and closed; the name now starts on #605.
+        # Its #604 record would read as open while the new agent lives (L1).
+        self.seed("w605t2", 604)
+        self.live = set()
+        self.assertEqual(self.start(), 0)
+        agents = json.loads(self.record.read_text())["agents"]
+        self.assertEqual([(a["name"], a["issue"]) for a in agents], [("w605t2", 605)])
+
     def test_an_agent_for_a_different_issue_does_not_block_a_start(self):
         self.seed("w604t", 604)
         self.assertEqual(self.start(), 0)

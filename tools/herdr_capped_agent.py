@@ -80,8 +80,12 @@ addresses in the app). It lives in /tmp beside the build lock's record
 (/tmp/protor2-pio.lock) for the same reason: one machine-wide file every
 worktree's coordinator reads, outside every worktree, and an agent does not
 outlive a reboot, so neither need its record. A start drops its dispatch's
-records of agents the check found closed, the one it --replaces and any under
-its own name (a restart), so a closed record never stands beside a live one.
+records of agents the check found closed and the one it --replaces, and every
+record under its own name in any dispatch (a restart, or a reused name), so a
+closed record never stands beside a live one. What is left: a closed record
+of another dispatch stays until that dispatch starts again, and in the Herdr
+app it would read as open if hc reassigned its address to a new terminal,
+which is unverified (address reuse has not been seen).
 Nothing asks Herdr after the agent exists, so a Herdr fault then cannot leave
 it unrecorded (#605 review F2, N1). The file is replaced whole (a temp file and os.replace()), under a lock
 held on a separate file, /tmp/protor2-agents.json.lock, which the check's read
@@ -311,16 +315,19 @@ def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> list[
 def record_start(dispatch: Dispatch, name: str, herdr: str, address: str, brief: str,
                  replaces: str | None, dead: list[dict] = ()) -> None:
     """Record the agent just started for `dispatch`: drop the dispatch's
-    records that check_dispatch() found closed (`dead`), the one it replaces
-    and any under its own name (a restart), append its own and log a
-    hand-over. Asks Herdr nothing: the agent exists, and a failed query must
+    records that check_dispatch() found closed (`dead`) and the one it
+    replaces, and any record of any dispatch under its own name (a restart or
+    a reused name), append its own and log a hand-over. Asks Herdr nothing: the agent exists, and a failed query must
     not leave it out."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with _record_lock():
         record = _read_record()
+        # Its own name goes from every dispatch: Herdr names are unique, so
+        # a record under it elsewhere is a closed agent whose name was reused.
         record["agents"] = [e for e in record["agents"]
-                            if not (_key(e) == dispatch
-                                    and (e in dead or e["name"] in (replaces, name)))]
+                            if e["name"] != name
+                            and not (_key(e) == dispatch
+                                     and (e in dead or e["name"] == replaces))]
         record["agents"].append({"name": name, "issue": dispatch.issue, "slug": dispatch.slug,
                                  "role": dispatch.role, "herdr": herdr, "address": address,
                                  "brief": brief, "started": now})
