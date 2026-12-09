@@ -174,6 +174,8 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         env = dict(_env_without_herdr(), HERDR_ENV="1")
         with mock.patch.dict("os.environ", env, clear=True), \
                 mock.patch.object(herdr_capped_agent, "AGENT_RECORD", self.record), \
+                mock.patch.object(herdr_capped_agent, "AGENT_RECORD_LOCK",
+                                  self.record.with_suffix(".lock")), \
                 mock.patch.object(herdr_capped_agent, "agent_is_live", lambda entry: True), \
                 mock.patch.object(herdr_capped_agent, "run", self.fake_run), \
                 mock.patch.object(herdr_capped_agent, "wait_for_prompt", lambda pane, t: None), \
@@ -204,6 +206,13 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         handover = record["handovers"][-1]
         self.assertEqual((handover["old"], handover["new"], handover["issue"], handover["slug"]),
                          ("w605t", "w605t2", 605, "tools"))
+
+    def test_an_agent_for_a_different_issue_does_not_block_a_start(self):
+        self.seed("w604t", 604)
+        self.assertEqual(self.start(), 0)
+        self.assertEqual(self.started, ["w605t2"])
+        record = json.loads(self.record.read_text())
+        self.assertEqual(sorted(a["name"] for a in record["agents"]), ["w604t", "w605t2"])
 
     def test_another_slice_of_the_same_issue_does_not_block_a_start(self):
         # #605 itself runs two workers in parallel, slices `skill` and `tools`.

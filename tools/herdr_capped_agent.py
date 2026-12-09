@@ -79,10 +79,16 @@ agent is still open (`herdr agent list` names in the TUI, `hc ls --json`
 addresses in the app). It lives in /tmp beside the build lock's record
 (/tmp/protor2-pio.lock) for the same reason: one machine-wide file every
 worktree's coordinator reads, outside every worktree, and an agent does not
-outlive a reboot, so neither need its record. Records of agents no longer
-open are dropped when their dispatch starts again; hand-overs are kept. The
-check and the write are separate moments: two coordinators starting the same
-dispatch within one agent's start-up can both pass.
+outlive a reboot, so neither need its record. A start drops only the record
+of the agent it --replaces; a record of an agent that has since closed stays
+until /tmp is cleared, and the check skips it. Nothing asks Herdr after the
+agent exists, so a Herdr fault then cannot leave it unrecorded (#605 review
+F2). The file is replaced whole (a temp file and os.replace()), under a lock
+held on a separate file, /tmp/protor2-agents.json.lock, which the check's read
+takes too: a reader never sees half a record, and a crash mid-write never
+loses the hand-over log. The check and the write are separate moments: two
+coordinators starting the same dispatch within one agent's start-up can both
+pass.
 
 Usage:
   python3 tools/herdr_capped_agent.py --pane w8:p82 --name w411w --brief /tmp/brief-411.md
@@ -105,7 +111,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -116,6 +124,8 @@ from pane_run import which_herdr  # noqa: E402
 
 PROMPT_MARK = "❯"  # the zsh prompt glyph this machine's shells print
 AGENT_RECORD = Path("/tmp/protor2-agents.json")
+# Locked instead of the record itself, which os.replace() swaps for a new inode.
+AGENT_RECORD_LOCK = Path("/tmp/protor2-agents.json.lock")
 # make_brief.status_marker()'s shape; a match is checked against it below.
 STATUS_MARKER_RE = re.compile(r"<!-- worker-status-(\d+)-([a-z0-9]+(?:-[a-z0-9]+)*) -->")
 
@@ -236,6 +246,13 @@ def agent_is_live(entry: dict) -> bool:
     return entry.get("name") in _live_tui_names()
 
 
+@contextmanager
+def _record_lock():
+    with AGENT_RECORD_LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def _read_record() -> dict:
     """The agent record; a missing file is an empty one, an unreadable one is
     refused rather than overwritten (it holds the hand-over log)."""
@@ -246,7 +263,6 @@ def _read_record() -> dict:
     except OSError as err:
         raise SystemExit(f"[capped-agent] cannot read {AGENT_RECORD}: {err}") from err
     if not text.strip():
-        # Missing, or just created by record_start()'s touch.
         return {"agents": [], "handovers": []}
     try:
         record = json.loads(text)
@@ -265,8 +281,9 @@ def _key(entry: dict) -> Dispatch:
 def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> None:
     """Refuse a start while another agent for `dispatch` is open, unless
     --replaces names exactly the open one."""
-    open_names = [e["name"] for e in _read_record()["agents"]
-                  if _key(e) == dispatch and agent_is_live(e)]
+    with _record_lock():
+        recorded = [e for e in _read_record()["agents"] if _key(e) == dispatch]
+    open_names = [e["name"] for e in recorded if agent_is_live(e)]
     if replaces is not None:
         if replaces == name:
             raise SystemExit("[capped-agent] --replaces names the agent being replaced; give "
@@ -287,28 +304,33 @@ def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> None:
 
 def record_start(dispatch: Dispatch, name: str, herdr: str, address: str, brief: str,
                  replaces: str | None) -> None:
-    """Record the agent just started for `dispatch`, under a lock: drop the
-    dispatch's records of agents no longer open and the one replaced, and log
-    a hand-over."""
+    """Record the agent just started for `dispatch`: drop the record of the
+    agent it replaces, append its own and log a hand-over. Asks Herdr
+    nothing: the agent exists, and a failed query must not leave it out."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    AGENT_RECORD.touch()
-    with AGENT_RECORD.open("r+", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with _record_lock():
         record = _read_record()
         record["agents"] = [e for e in record["agents"]
-                            if _key(e) != dispatch
-                            or (e["name"] != replaces and agent_is_live(e))]
+                            if not (_key(e) == dispatch and e["name"] == replaces)]
         record["agents"].append({"name": name, "issue": dispatch.issue, "slug": dispatch.slug,
                                  "role": dispatch.role, "herdr": herdr, "address": address,
                                  "brief": brief, "started": now})
         if replaces is not None:
             record["handovers"].append({"at": now, "issue": dispatch.issue, "slug": dispatch.slug,
                                         "role": dispatch.role, "old": replaces, "new": name})
-            print(f"[capped-agent] {name} replaces {replaces} for {dispatch.describe()}; "
-                  f"logged in {AGENT_RECORD}")
-        handle.seek(0)
-        handle.truncate()
-        handle.write(json.dumps(record, indent=1) + "\n")
+        fd, tmp = tempfile.mkstemp(prefix=AGENT_RECORD.name + ".", dir=AGENT_RECORD.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(json.dumps(record, indent=1) + "\n")
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, AGENT_RECORD)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    if replaces is not None:
+        print(f"[capped-agent] {name} replaces {replaces} for {dispatch.describe()}; "
+              f"logged in {AGENT_RECORD}")
 
 
 def scope_props(unit: str) -> dict[str, str]:
@@ -451,11 +473,22 @@ def main(argv: list[str]) -> int:
         else:
             check_dispatch(dispatch, args.name, args.replaces)
 
+    unrecorded: list[str] = []
+
     def on_started(herdr: str, address: str) -> None:
         # Recorded the moment the agent exists, before its prompt is confirmed:
-        # a stalled prompt still leaves a live agent holding the dispatch.
-        if dispatch is not None:
+        # a stalled prompt still leaves a live agent holding the dispatch. A
+        # record that cannot be written is said loudly and fails the exit
+        # status, but the agent still gets its brief: it exists either way.
+        if dispatch is None:
+            return
+        try:
             record_start(dispatch, args.name, herdr, address, brief, args.replaces)
+        except (OSError, SystemExit) as err:
+            unrecorded.append(str(err))
+            print(f"[capped-agent] {args.name} started but is NOT recorded for "
+                  f"{dispatch.describe()}: {err}. Until it is, a second start for that "
+                  "dispatch is not refused.", file=sys.stderr)
 
     kind = which_herdr(dict(os.environ))
     if kind is None:
@@ -464,7 +497,8 @@ def main(argv: list[str]) -> int:
     unit = f"pa-agent-{args.name}-{int(time.time())}.scope"
     if kind == "app":
         args.cwd = args.cwd or "."
-        return start_in_app(args, unit, prompt, lambda address: on_started("app", address))
+        rc = start_in_app(args, unit, prompt, lambda address: on_started("app", address))
+        return rc or int(bool(unrecorded))
     if not args.pane and not args.cwd:
         raise SystemExit("[capped-agent] --pane is required in the Herdr TUI, or --cwd for a new tab")
     if not args.pane:
@@ -494,9 +528,8 @@ def main(argv: list[str]) -> int:
     status = result.get("result", {}).get("agent", {}).get("agent_status")
     print(f"[capped-agent] {args.name} started in {args.pane}: {status}")
     on_started("tui", args.pane)
-    if prompt is not None:
-        return submit_prompt(args.name, prompt, args.prompt_timeout_ms)
-    return 0
+    rc = submit_prompt(args.name, prompt, args.prompt_timeout_ms) if prompt is not None else 0
+    return rc or int(bool(unrecorded))
 
 
 if __name__ == "__main__":
