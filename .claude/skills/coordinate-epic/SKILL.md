@@ -218,6 +218,13 @@ from the epic's coordination section rather than from memory.
   In the Herdr app (`HC_TERMINAL_ID`), with no pane to make first:
   `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`
   (a new tab; `--place right` puts it beside you; the worker outlives you).
+  A `--brief` start is refused while another agent for the same issue is
+  open; `--replaces <old-name>` overrides it and logs the hand-over (#605:
+  six cold workers on one PR).
+  A `git commit` that stages `docs/pin_map.md` or `include/config.h` first
+  runs `make check-pin-drift check-board-label-drift` (a PreToolUse hook) and
+  is denied when they fail (#605: a coordinator docs commit broke the pin-map
+  join key on #589).
   Exit 0 means Herdr saw the agent go `working` on the brief. On a stall it prints the agent's
   screen and does not re-send: read it first, the prompt may have landed.
   **Every follow-up to a running agent** - a rework, a fold-in, "merge `<base>`
