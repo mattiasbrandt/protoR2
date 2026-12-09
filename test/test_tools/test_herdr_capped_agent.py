@@ -141,5 +141,76 @@ class FollowUp(unittest.TestCase):
             herdr_capped_agent.main(["--name", "w", "--prompt", "x"])
         self.assertIn("need the Herdr TUI", str(raised.exception))
 
+
+class OneLiveAgentPerDispatch(unittest.TestCase):
+    """--brief refuses a second live agent for the brief's dispatch (#605
+    fix 4); --replaces overrides it for the named live agent and logs it."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        self.record = tmp / "agents.json"
+        self.brief = tmp / "brief-tools.md"
+        self.brief.write_text("You are implementing sub-issue #605.\n"
+                              "<!-- coordinator-pin-tools -->\n<!-- worker-status-605-tools -->\n")
+        self.started = []
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def seed(self, name, issue, slug="tools", role="worker"):
+        self.record.write_text(json.dumps({"agents": [
+            {"name": name, "issue": issue, "slug": slug, "role": role, "herdr": "tui",
+             "address": "wD:p1", "brief": "/tmp/old.md", "started": "2026-12-09T10:00:00Z"}],
+            "handovers": []}))
+
+    def fake_run(self, cmd):
+        if cmd[:3] == ["herdr", "agent", "start"]:
+            self.started.append(cmd[3])
+            return json.dumps({"result": {"agent": {"agent_status": "idle"}}})
+        return ""
+
+    def start(self, *extra):
+        env = dict(_env_without_herdr(), HERDR_ENV="1")
+        with mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(herdr_capped_agent, "AGENT_RECORD", self.record), \
+                mock.patch.object(herdr_capped_agent, "agent_is_live", lambda entry: True), \
+                mock.patch.object(herdr_capped_agent, "run", self.fake_run), \
+                mock.patch.object(herdr_capped_agent, "wait_for_prompt", lambda pane, t: None), \
+                mock.patch.object(herdr_capped_agent, "scope_ok",
+                                  lambda unit, mem: {"MemoryMax": "1", "MemorySwapMax": "0"}), \
+                mock.patch.object(herdr_capped_agent.time, "sleep", lambda s: None), \
+                mock.patch.object(herdr_capped_agent, "submit_prompt", lambda n, t, ms: 0), \
+                mock.patch("sys.stdout"):
+            return herdr_capped_agent.main(["--pane", "wD:p9", "--name", "w605t2",
+                                            "--brief", str(self.brief), *extra])
+
+    def test_a_second_agent_for_the_same_dispatch_is_refused(self):
+        self.seed("w605t", 605)
+        with self.assertRaises(SystemExit) as raised:
+            self.start()
+        message = str(raised.exception)
+        self.assertIn("w605t", message)
+        self.assertIn("--name w605t --prompt-file", message)
+        self.assertIn("--replaces w605t", message)
+        self.assertEqual(self.started, [])
+
+    def test_replaces_starts_it_and_logs_the_hand_over(self):
+        self.seed("w605t", 605)
+        self.assertEqual(self.start("--replaces", "w605t"), 0)
+        self.assertEqual(self.started, ["w605t2"])
+        record = json.loads(self.record.read_text())
+        self.assertEqual([a["name"] for a in record["agents"]], ["w605t2"])
+        handover = record["handovers"][-1]
+        self.assertEqual((handover["old"], handover["new"], handover["issue"], handover["slug"]),
+                         ("w605t", "w605t2", 605, "tools"))
+
+    def test_an_agent_for_a_different_issue_does_not_block_a_start(self):
+        self.seed("w604t", 604)
+        self.assertEqual(self.start(), 0)
+        self.assertEqual(self.started, ["w605t2"])
+        record = json.loads(self.record.read_text())
+        self.assertEqual(sorted(a["name"] for a in record["agents"]), ["w604t", "w605t2"])
+
 if __name__ == "__main__":
     unittest.main()
