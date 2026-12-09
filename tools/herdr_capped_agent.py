@@ -76,7 +76,8 @@ The record behind it is /tmp/protor2-agents.json: Herdr knows agent names,
 not issues, so each start under --brief writes {name, issue, slug, role,
 herdr, address, brief, started}, and the check asks Herdr whether a recorded
 agent is still open (`herdr agent list` names in the TUI, `hc ls --json`
-addresses in the app). It lives in /tmp beside the build lock's record
+addresses in the app), once per product. A listing of any other shape
+refuses the start: read as empty, it would let a second agent in. It lives in /tmp beside the build lock's record
 (/tmp/protor2-pio.lock) for the same reason: one machine-wide file every
 worktree's coordinator reads, outside every worktree, and an agent does not
 outlive a reboot, so neither need its record. A start drops its dispatch's
@@ -233,21 +234,61 @@ def brief_dispatch(text: str) -> Dispatch | None:
     return Dispatch(issue, slug, "reviewer" if review_file(issue, slug) in text else "worker")
 
 
-def _live_tui_names() -> set[str]:
-    agents = json.loads(run(["herdr", "agent", "list"])).get("result", {}).get("agents", [])
+def _listing_refused(command: str, out: str, why: str) -> SystemExit:
+    return SystemExit(f"[capped-agent] cannot read `{command}`: {why}, so which agents are "
+                      f"open is unknown and nothing starts. It printed: {out[:200]!r}")
+
+
+def _listing_entries(command: str, out: str, path: tuple[str, ...]) -> list[dict]:
+    """The list of objects at `path` in a Herdr listing. Any other shape
+    refuses rather than read as "none open": an empty answer would let a
+    second agent start for a dispatch (#605 review of PR #608, finding 2)."""
+    try:
+        node = json.loads(out)
+    except ValueError:
+        raise _listing_refused(command, out, "it is not JSON") from None
+    for i, key in enumerate(path):
+        if not isinstance(node, dict) or key not in node:
+            raise _listing_refused(command, out, f"no {'.'.join(path[:i + 1])}")
+        node = node[key]
+    if not isinstance(node, list) or not all(isinstance(e, dict) for e in node):
+        raise _listing_refused(command, out, f"{'.'.join(path)} is not a list of objects")
+    return node
+
+
+def tui_agent_names(out: str) -> set[str]:
+    """The names of the agents in `herdr agent list`. An agent started
+    without a name (the coordinator's own pane) has no `name` key, and is
+    no agent this record holds (fixtures/herdr_agent_list.json, measured
+    2026-12-09)."""
+    agents = _listing_entries("herdr agent list", out, ("result", "agents"))
     return {a["name"] for a in agents if a.get("name")}
 
 
-def _live_app_addresses() -> set[str]:
-    terminals = json.loads(run(["hc", "ls", "--json"])).get("terminals", [])
-    return {t["address"] for t in terminals if t.get("state") == "live"}
+def app_live_addresses(out: str) -> set[str]:
+    """The addresses of the live terminals in `hc ls --json`
+    (fixtures/hc_ls.json, measured 2026-12-09)."""
+    terminals = _listing_entries("hc ls --json", out, ("terminals",))
+    return {t["address"] for t in terminals if t.get("state") == "live" and t.get("address")}
 
 
-def agent_is_live(entry: dict) -> bool:
+def _product(entry: dict) -> str:
+    return "app" if entry.get("herdr") == "app" else "tui"
+
+
+def open_agents(products: set[str]) -> dict[str, set[str]]:
+    """Each Herdr product's open agents, asked once per product in
+    `products`: TUI names, app addresses."""
+    listings = {"tui": (["herdr", "agent", "list"], tui_agent_names),
+                "app": (["hc", "ls", "--json"], app_live_addresses)}
+    return {product: parse(run(cmd))
+            for product, (cmd, parse) in listings.items() if product in products}
+
+
+def agent_is_live(entry: dict, open_now: dict[str, set[str]]) -> bool:
     """Is the recorded agent still open, by the Herdr product that started it?"""
-    if entry.get("herdr") == "app":
-        return entry.get("address") in _live_app_addresses()
-    return entry.get("name") in _live_tui_names()
+    product = _product(entry)
+    return entry.get("address" if product == "app" else "name") in open_now[product]
 
 
 @contextmanager
@@ -289,7 +330,9 @@ def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> list[
     Herdr is asked, before anything starts."""
     with _record_lock():
         recorded = [e for e in _read_record()["agents"] if _key(e) == dispatch]
-    live = [agent_is_live(e) for e in recorded]
+    # One listing per Herdr product the records name, none without records.
+    open_now = open_agents({_product(e) for e in recorded})
+    live = [agent_is_live(e, open_now) for e in recorded]
     dead = [e for e, is_live in zip(recorded, live) if not is_live]
     # A set: one name recorded twice must not survive a --replaces of it.
     open_names = {e["name"] for e, is_live in zip(recorded, live) if is_live}
