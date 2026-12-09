@@ -14,7 +14,9 @@ escape is ASCII text, so it passes: that is the way to write such a
 character where the code needs one.
 
 Bytes are read, not decoded, so a file that is not UTF-8 is reported rather
-than raising. Exit 0 clean, 1 with findings, 2 when git fails (#594).
+than raising. An untracked file that is binary (git's diff shows no lines
+for a tracked binary) or is not a regular file is skipped and named. Exit 0
+clean, 1 with findings, 2 when git fails or a file cannot be read (#594).
 """
 
 from __future__ import annotations
@@ -31,6 +33,10 @@ HUNK_RE = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 class GitError(RuntimeError):
+    pass
+
+
+class ReadError(RuntimeError):
     pass
 
 
@@ -52,7 +58,8 @@ def added_lines(diff: bytes):
         if raw.startswith(b"diff --git "):
             path, in_hunk = None, False
         elif not in_hunk and raw.startswith(b"+++ "):
-            name = raw[4:]
+            # git ends the name with a TAB when the path holds a space.
+            name = raw[4:].rstrip(b"\t")
             path = None if name == b"/dev/null" else name[2:].decode("utf-8", "replace")
         elif m := HUNK_RE.match(raw):
             line_no, in_hunk = int(m.group(1)), True
@@ -63,11 +70,28 @@ def added_lines(diff: bytes):
         # `-` lines and "\ No newline at end of file" do not move the new side.
 
 
-def untracked_lines(repo: Path):
+def untracked_lines(repo: Path, skipped: list[str]):
+    """Every line of each untracked, not-ignored file under PATHS.
+
+    A symlink or anything else that is not a regular file has no source
+    lines to read, and a NUL in the first 8000 bytes (git's own binary test)
+    makes it binary, which git's diff would show no lines for if it were
+    tracked. Each such file is appended to `skipped` so the caller names it.
+    An unreadable file raises ReadError rather than passing unread."""
     out = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", *PATHS)
     for name in filter(None, out.split(b"\0")):
         path = name.decode("utf-8", "replace")
-        data = (repo / path).read_bytes()
+        full = repo / path
+        if full.is_symlink() or not full.is_file():
+            skipped.append(f"{path} (not a regular file)")
+            continue
+        try:
+            data = full.read_bytes()
+        except OSError as e:
+            raise ReadError(f"cannot read {path}: {e.strerror or e}") from None
+        if b"\0" in data[:8000]:
+            skipped.append(f"{path} (binary)")
+            continue
         for i, line in enumerate(data.split(b"\n"), 1):
             yield path, i, line
 
@@ -99,10 +123,13 @@ def main(argv: list[str] | None = None) -> int:
         fork = git(repo, "merge-base", a.base, "HEAD").decode().strip()
         diff = git(repo, "diff", "-U0", "-M", "--no-color", "--no-ext-diff",
                    "--src-prefix=a/", "--dst-prefix=b/", fork, "--", *PATHS)
-        lines = list(added_lines(diff)) + list(untracked_lines(repo))
-    except GitError as e:
+        skipped: list[str] = []
+        lines = list(added_lines(diff)) + list(untracked_lines(repo, skipped))
+    except (GitError, ReadError) as e:
         print(f"check_ascii: {e}", file=sys.stderr)
         return 2
+    for what in skipped:
+        print(f"check_ascii: skipped untracked {what}")
     bad = 0
     for path, line_no, line in lines:
         for what in offenders(line):

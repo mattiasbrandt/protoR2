@@ -69,6 +69,18 @@ class AddedLines(unittest.TestCase):
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
 
+    def test_untracked_binary_and_non_regular_files_are_skipped_and_named(self):
+        # git skips a tracked binary ("Binary files differ"); an untracked one
+        # must not be read line by line either, and a broken symlink must not
+        # crash the read. Both are named, never dropped silently.
+        (self.repo / "src/blob.bin").write_bytes(b"\xff\x00\xfe")
+        (self.repo / "src/dangling").symlink_to(self.repo / "nowhere")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("0xFF", out)
+        self.assertIn("src/blob.bin", out)
+        self.assertIn("src/dangling", out)
+
 
 if __name__ == "__main__":
     unittest.main()
