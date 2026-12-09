@@ -108,6 +108,16 @@ criterion only as they state it. 2026-12-05: three minted criteria were false -
 against ADR 0029/0042, #542 a refusal against battery-sense code that does not
 exist.
 
+**One builder-level question per product, before the build slices are
+minted.** For each product the epic adds, ask the operator: "a builder who
+owns only X picks X. What happens?" Ask it especially for a product whose
+support depends on another. Record the answer on the epic before any slice
+that would refuse a combination. **Why:** #558 shipped "SyRen 10 needs a
+Sabertooth" without anyone asking him. #565 decided the wire and #572 a
+refusal; each answer was sound on its own terms, and their sum was first
+shown to him on the page, where he rejected it (#576; #606 and #607 fixed
+it).
+
 **Your own text is read against the code before it is sent**, the same way:
 every pin sentence, rework instruction and ride-along you add. Each of these
 cost a full round on 2026-12-08/09 (#605): a ride-along rejected as a HIGH
