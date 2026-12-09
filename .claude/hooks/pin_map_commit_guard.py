@@ -19,8 +19,9 @@ working tree, not the index, so that is also what they check.
 A failure of the make call is never swallowed: a drift failure denies with the
 checks' own output, and a make that cannot run (no such target, no make, a
 timeout) denies with that error. A commit whose directory cannot be worked out
-(a `cd $VAR`) is denied only when the command names a pin path or the session
-directory's index holds one; otherwise it passes. A commit that
+(a `cd $VAR`) is denied only when the command names a pin path, the session
+directory's index holds one, or git fails there for any reason but "not a git
+repository"; otherwise it passes. A commit that
 provably lands in another repository is left alone, the rule
 commit_message_guard.py applies to the commit format.
 
@@ -104,13 +105,18 @@ def _unresolved_may_carry_pins(cmd: str, session_cwd: str) -> bool:
     a pin path, or does the session directory's index hold one? Otherwise it
     passes, as commit_message_guard.py lets such a commit through (#605
     review F5). A session directory outside any repository has no index to
-    hold one."""
+    hold one; any other git failure is not "nothing staged" and raises
+    GitError (review N2). Asked with rev-parse first, because outside a
+    repository `git diff --cached` answers with a usage error instead."""
     if any(path in cmd for path in PIN_FILES):
         return True
     try:
-        staged = _git([], session_cwd, "diff", "--cached", "--name-only").splitlines()
-    except GitError:
-        return False
+        _git([], session_cwd, "rev-parse", "--git-dir")
+    except GitError as err:
+        if "not a git repository" in str(err):
+            return False
+        raise
+    staged = _git([], session_cwd, "diff", "--cached", "--name-only").splitlines()
     return any(path in staged for path in PIN_FILES)
 
 
@@ -135,7 +141,14 @@ def main() -> int:
         return 0
     located = _git_args_and_cwd(cmd, commit, session_cwd)
     if located is None:
-        if _unresolved_may_carry_pins(cmd, session_cwd):
+        try:
+            may_carry = _unresolved_may_carry_pins(cmd, session_cwd)
+        except GitError as err:
+            _deny("Commit blocked: the pin map guard could not work out the directory this "
+                  "commit runs in, and could not read the session directory's index either: "
+                  f"{err}")
+            return 0
+        if may_carry:
             _deny("Commit blocked: the pin map guard could not work out the directory this "
                   "commit runs in (a `cd` or `-C` with an unresolved variable), and "
                   f"{' or '.join(PIN_FILES)} may be in it. Commit from a literal path.")

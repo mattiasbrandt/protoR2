@@ -50,9 +50,10 @@ class PinMapCommitGuard(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def decide(self, command):
+    def decide(self, command, cwd=None):
         env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.repo))
-        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.repo)}
+        payload = {"tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": str(cwd or self.repo)}
         proc = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
                               capture_output=True, env=env, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -97,6 +98,17 @@ class PinMapCommitGuard(unittest.TestCase):
         git(self.repo, "add", "docs/pin_map.md")
         out = self.decide('cd "$NO_SUCH_VAR_605" && git commit -m "fix(hw): x"')
         self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_an_unresolved_directory_passes_outside_a_repo_and_denies_a_git_failure(self):
+        cmd = 'cd "$NO_SUCH_VAR_605" && git commit -m "docs(plan): x"'
+        with tempfile.TemporaryDirectory() as outside:
+            self.assertIsNone(self.decide(cmd, cwd=outside))
+        # Inside a repository, a git that fails (here, an unreadable index)
+        # is not "nothing staged": it denies with git's error line (review N2).
+        (self.repo / ".git" / "index").write_bytes(b"not an index")
+        out = self.decide(cmd)
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("index", out["permissionDecisionReason"])
 
     def test_checks_that_cannot_run_deny_with_the_error(self):
         (self.repo / "Makefile").write_text("other:\n\t@true\n")
