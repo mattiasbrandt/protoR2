@@ -2168,7 +2168,7 @@ Updates supported config fields and persists to NVS.
   While the Dome Rotation product is `syren10` - the one this request sent,
   else the saved one - anything but `sabertooth_2x32` is `400` with `field`
   `footDriveMember` and `reason` `conflict` (#572):
-  `{"ok":false,"error":"The SyRen 10 on the dome shares one wire with the Sabertooth, so the Foot Drive stays a Sabertooth. Pick another dome product first."}`.
+  `{"ok":false,"error":"The SyRen 10 on the dome rides the Sabertooth's wire. Pick another dome product first."}`.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.
@@ -2181,10 +2181,8 @@ Updates supported config fields and persists to NVS.
   `400` `{"ok":false,"error":"domeRotationMember is not a dome rotation product this firmware can drive"}`.
   `syren10` beside a Foot Drive that is not `sabertooth_2x32` - the one this
   request sent, else the saved one - is `400` with `field` `domeRotationMember`
-  and `reason` `conflict`. The rule reads the Foot Drive product, never
-  `enableDrive`: a `sabertooth_2x32` that is not fitted is taken, and its lane
-  then carries the SyRen's stops only (#586, #606):
-  `{"ok":false,"error":"A SyRen 10 on packet serial shares one wire with a Sabertooth. Pick the Sabertooth as the Foot Drive first; it can stay not fitted. Without one, wire the SyRen to the dome pin in R/C mode."}`.
+  and `reason` `conflict`:
+  `{"ok":false,"error":"The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode."}`.
   `syren10` beside a `footDriveBaud` above `38400` - sent, else saved - is
   `400` with `field` `domeRotationMember` and `reason` `conflict` (#585):
   `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.

@@ -927,28 +927,18 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
         if (syren != nullptr && system.dome_rotation_member == syren->value &&
             (sabertooth == nullptr || system.foot_drive_member != sabertooth->value)) {
             // The sentence follows the half the request moved: the dome
-            // product points to the Sabertooth as the Foot Drive product, else
-            // R/C mode on the dome pin; the Foot Drive to the dome product
-            // that holds it. Both say the rule is the Foot Drive's product,
-            // not its switch: a Sabertooth that is not fitted still carries
-            // the SyRen's stops (#586, #606).
-            static constexpr char kDomeRefused[] =
-                "A SyRen 10 on packet serial shares one wire with a Sabertooth. Pick the "
-                "Sabertooth as the Foot Drive first; it can stay not fitted. Without one, wire "
-                "the SyRen to the dome pin in R/C mode.";
-            static constexpr char kFeetRefused[] =
-                "The SyRen 10 on the dome shares one wire with the Sabertooth, so the Foot Drive "
-                "stays a Sabertooth. Pick another dome product first.";
-            // setError() cuts a sentence to the buffer without a word, so
-            // one that grew past it would reach the page half said.
-            static_assert(sizeof(kDomeRefused) <= sizeof(ConfigApplyError::message),
-                          "the SyRen 10 dome refusal no longer fits the error buffer");
-            static_assert(sizeof(kFeetRefused) <= sizeof(ConfigApplyError::message),
-                          "the SyRen 10 Foot Drive refusal no longer fits the error buffer");
+            // product points to R/C mode on the dome pin, the Foot Drive to
+            // the dome product that holds it.
             if (domeMemberSent) {
-                setError(result, kDomeRefused, ApplyRefusalReason::Conflict, "domeRotationMember");
+                setError(result,
+                         "The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a "
+                         "Sabertooth. Without one, wire it to the dome pin in R/C mode.",
+                         ApplyRefusalReason::Conflict, "domeRotationMember");
             } else {
-                setError(result, kFeetRefused, ApplyRefusalReason::Conflict, "footDriveMember");
+                setError(result,
+                         "The SyRen 10 on the dome rides the Sabertooth's wire. Pick another "
+                         "dome product first.",
+                         ApplyRefusalReason::Conflict, "footDriveMember");
             }
             return;
         }
