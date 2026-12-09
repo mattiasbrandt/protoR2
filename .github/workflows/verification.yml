@@ -675,8 +675,7 @@ jobs:
       # main's emptied section (#605). Its first parent is main as it is now,
       # so HEAD^1..HEAD is the pull request's own commits, never a released
       # `feat` a stale base.sha would pull in. History for that range, no
-      # blobs beyond the merge's tree. A conflicted pull request has no merge
-      # ref and this checkout fails; it cannot merge either.
+      # blobs beyond the merge's tree.
       - name: ⬇️ Checkout the merge with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
