@@ -1193,7 +1193,6 @@ products:
         - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
         - { item: "DIP 4", setting: "down", note: "address 129, the dome", when: "de_packet_serial" }
         - { item: "DIP 5, 6", setting: "up", when: "de_packet_serial" }
-        - { item: "DIP 4, 5, 6", setting: "UNKNOWN", note: "the spec sheet does not cover them on the dome pin", when: "rc_pwm" }
       wires:
         - { from: "S1", to: "the board's dome ESC pin", note: "its own signal wire", when: "rc_pwm" }
         - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX", when: "de_packet_serial" }
@@ -1227,8 +1226,11 @@ products:
         Built wherever the Sabertooth is (PA_CAP_DRIVE_BACKEND_SABERTOOTH), both
         boards since #574. Neither has a second wire for it: artoo-esp32 has no
         spare UART, and firebeetle2 no free pin (#559, #560).
-      The DIP switches 4-6 on the dome pin are R/C-mode options the spec sheet does
-      not cover, so the wiring card says UNKNOWN for them.
+      On the dome pin the card shows only what the spec sheet documents for R/C
+      mode, DIP 1 down and DIP 2 up, plus DIP 3, the battery switch, which the
+      spec sheet (4.4) gives for every mode. What DIP 4-6 do in R/C mode is
+      UNKNOWN: the SyRen 10 manual has not yet been read for them, so the card
+      leaves them off rather than guess (operator, 2026-12-09).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).
