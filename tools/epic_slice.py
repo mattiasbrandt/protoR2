@@ -3,7 +3,7 @@
 
     python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
                                 --met <i,j,...|all> --comment-file <file>
-                                [--tabs <label,...>] [--message <merge subject>]
+                                [--tabs <label,...>] [--message <merge subject>] [--no-push]
 
 WHY THIS EXISTS
 ---------------
@@ -40,7 +40,9 @@ prerequisite failed prints SKIP:
   verify    `git merge-base --is-ancestor <branch> <base>`
   -- every step below needs merge and verify; they are independent of each
      other, so one failing does not stop the rest --
-  push      `git push origin <base>` (the epic's standing approval)
+  push      `git push origin <base>`, under the epic's standing push
+            approval (AGENTS.md "Push and remote policy"); --no-push for an
+            epic without one, and the pin line then says NOT pushed
   tick      ticks only the --met criteria, then reads the body back
   comment   posts the comment file on the issue
   pin       appends "- <date> <slice head>: merged into <base> as <merge>,
@@ -252,6 +254,7 @@ class Plan:
     comment: str
     tabs: list[tuple[str, str]]
     message: str
+    push: bool
 
 
 def dirty_tracked(wt: Path) -> list[str]:
@@ -339,6 +342,7 @@ def preflight(args: argparse.Namespace) -> Plan:
         branch_sha=branch_sha, slice_wt=slice_wt, met=met, count=len(boxes),
         labels=[label["name"] for label in view["labels"]], comment=comment, tabs=tabs,
         message=args.message or f"Merge #{args.issue}: {args.branch} into {args.base}",
+        push=args.push,
     )
 
 
@@ -475,7 +479,11 @@ def close(plan: Plan) -> int:
         for step in later:
             steps.skip(step, "no verified merge")
     else:
-        pushed = steps.attempt("push", lambda: do_push(plan))
+        if plan.push:
+            pushed = steps.attempt("push", lambda: do_push(plan))
+        else:
+            pushed = False
+            steps.ok("push", f"not pushed (--no-push); {plan.base} is ahead of origin")
         steps.attempt("tick", lambda: do_tick(plan))
         steps.attempt("comment", lambda: do_comment(plan))
         merge_sha = run(["git", "rev-parse", "--short=8", "HEAD"], cwd=plan.base_wt)
@@ -514,6 +522,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--comment-file", required=True, help="the close comment, ending in a // signature")
     p.add_argument("--tabs", help="comma-separated Herdr tab labels to close (the worker's, the reviewer's)")
     p.add_argument("--message", help="merge commit subject (default: Merge #<n>: <branch> into <base>)")
+    p.add_argument("--no-push", dest="push", action="store_false",
+                   help="leave <base> unpushed: the epic has no standing push approval")
     return parser
 
 
