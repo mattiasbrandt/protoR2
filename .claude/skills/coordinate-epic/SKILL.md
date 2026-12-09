@@ -744,9 +744,11 @@ committing is then seen at once:
 
 **Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
 #531 coordinator wrote 14 of them in one session). It waits for the first of
-its events, prints one line naming what fired, and exits 0 ok, 1 blocked, 3
-timeout. A gate run on a worktree's next commit (repeat `--gate` for the first
-of several worktrees):
+its events, prints one line naming what fired, and exits 0 ok, 1 blocked, 2
+a failed `--clear-done` or a usage error, 3 timeout. `--clear-done --no-wait`
+only drops the old done line and exits (0, or 2 when the edit failed). A gate
+run on a worktree's next commit (repeat `--gate` for the first of several
+worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
 A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
 to the same path from firing on the last one:
