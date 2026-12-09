@@ -10,10 +10,11 @@ name: Claude Implement
 #   - workflow_dispatch with `issue`: sent by triage when it labels a ticket
 #     ready-for-agent, and by failure filing for a factory-failure issue;
 #   - the `ready-for-agent` label, set by the operator.
-# The gate refuses a sub-issue of an epic (the coordinator builds those), a
-# ticket filed without write access, one with an agent PR already open, and
-# a third attempt (then ready-for-human). Swapping ready-for-agent for
-# in-progress is the claim.
+# The gate refuses a sub-issue of an epic or a ticket labelled
+# `built-locally` (the coordinator builds those; to hand one to the factory,
+# remove `built-locally`, then add `triage`), a ticket filed without write
+# access, one with an agent PR already open, and a third attempt (then
+# ready-for-human). Swapping ready-for-agent for in-progress is the claim.
 #
 # After the run, implement-check needs a PR from the run's branch: none, or
 # one that touches firmware, labels ready-for-human.
