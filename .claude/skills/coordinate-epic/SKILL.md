@@ -488,6 +488,13 @@ as a worker still holding the slice, and the next wave's tab lands beside a
 ghost. Close only panes and tabs you created; another session may be in a
 neighbouring workspace.
 
+**A merge that reverses or replaces an earlier decision updates the closure
+text in the same pass.** Re-read the closure PR's body and the Closing
+Ticket's criteria, and rewrite what the merged slice changed. **Why:** #606
+and #607 replaced #572's refusal, yet #589's body still said "SyRen alone ->
+refused" and a #576 criterion still asserted the refusal. The factory review
+caught the PR body; nothing caught the criterion.
+
 **A web slice's worker may also have left a browser open.** Playwright runs
 HEADED here, so a visual check leaves a real window on the operator's desktop.
 Check before you close the pane:
