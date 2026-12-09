@@ -701,6 +701,14 @@ A wait with `--new-head` or `--gate` reads the worktree's HEAD when it starts,
 so it starts before the dispatch: record `since`, start the wait in the
 background, then send the brief or the rework.
 
+**Read every factory review newer than your last triage, not only the last
+one.** Each run of `claude-review.yml` posts its own comment, first line
+`<!-- factory:review sha=<head> ...`, and on a PR whose head moves they pile up:
+#595 had 8 and #596 had 8. List them with
+`gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[] | select(.body | startswith("<!-- factory:review")) | "\(.created_at) \(.html_url)"'`
+and triage each one created after your last pass. Every fresh read of a
+changed head found something new.
+
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 
 **Record first, escalate second, and escalate only the residue.** A finding is
