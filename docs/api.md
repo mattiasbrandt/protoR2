@@ -252,8 +252,7 @@ this one runs to roughly 5.5 KB; it is sent chunked.
       Drive's, where it has a member setting, is the one DriveTask has run
       since the last boot (`components.footDrive.member`). Dome Rotation's is
       the product the Dome Rotation task has run since the last boot
-      (`components.domeRotation.member`): the ISDT ESC70 where a SyRen 10 was
-      stored without the Sabertooth as the Foot Drive. For the Radio
+      (`components.domeRotation.member`), whichever way it is wired. For the Radio
       Controller there is no boot latch, and it is the saved choice.
   - `parts`: one entry per product, each carrying
     - `id`, `name`: the stable token and the operator-visible product name
@@ -514,8 +513,9 @@ nothing.
 - Errors, each with its one clause in `error`:
 - `409` `Estop latched. Clear it first.`
 - `409` `No radio contact, so the dome holds.` - on FireBeetle 2 with
-  the SyRen 10 bound, while lost radio contact holds the dome as the estop
-  does (#602, #603)
+  the SyRen 10 bound sharing the Sabertooth's wire, while lost radio contact
+  holds the dome as the estop does (#602, #603). A SyRen 10 on the dome pin is
+  not held (#607)
 - `423` `The droid is asleep. Wake it first.`, `"hint":"POST /api/wake"`
 - `409` `Dome ESC is switched off in Configuration.`
 - `409` `Time the dome's full turn first.` - the full-turn time, its speed or
@@ -2074,9 +2074,16 @@ Returns current config snapshot.
 - `components.domeRotation.member` and `components.domeRotation.activeMember`:
   the Dome Rotation product (#572), on both boards - the saved choice
   (`isdt_esc70`, the default, or `syren10`) and the one the Dome Rotation task
-  has run since the last boot. They differ while a change waits for a restart,
-  and where a `syren10` is stored beside a Foot Drive that is not the
-  Sabertooth, which boots `isdt_esc70`.
+  has run since the last boot. They differ while a change waits for a restart.
+- `components.domeRotation.protocol` and `components.domeRotation.activeProtocol`:
+  how the product is wired (#607) - the saved way (`de_packet_serial`, the
+  default, sharing the Sabertooth's wire, or `rc_pwm`, on the dome pin), which
+  only the SyRen 10 reads, and the protocol of what the Dome Rotation task has
+  run since the last boot: `rc_pwm` for the ISDT ESC70 and for a SyRen 10 on the
+  dome pin, `de_packet_serial` for a SyRen 10 sharing the Sabertooth's wire. A
+  SyRen 10 saved on the shared wire beside a Foot Drive that is not the
+  Sabertooth boots on the dome pin, and reads `rc_pwm` here. `activeProtocol`
+  is a reading, ignored when a GET answer is posted back.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2165,30 +2172,43 @@ Updates supported config fields and persists to NVS.
   `firebeetle2` only; on `artoo_esp32` the choice is the hoverboard or the
   Sabertooth. Anything else is `400`
   `{"ok":false,"error":"footDriveMember is not a foot drive this firmware can drive"}`.
-  While the Dome Rotation product is `syren10` - the one this request sent,
-  else the saved one - anything but `sabertooth_2x32` is `400` with `field`
-  `footDriveMember` and `reason` `conflict` (#572):
-  `{"ok":false,"error":"The SyRen 10 on the dome rides the Sabertooth's wire. Pick another dome product first."}`.
+  While a `syren10` shares the Sabertooth's wire (`domeRotationProtocol`
+  `de_packet_serial`, saved), anything but `sabertooth_2x32` is saved and
+  moves it to the dome pin: the same request stores `domeRotationProtocol`
+  `rc_pwm` (#607). Nothing is refused, and the builder rewires the SyRen.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.
 - components (Component Member): `domeRotationMember` — the Dome Rotation
   product (#572), a Component Registry part id from the `dome_rotation`
   category: `isdt_esc70` (the default; a Dome ESC, the R/C pulse on the dome
-  pin, which a SyRen in R/C mode also takes) or `syren10` (a SyRen 10 in packet
-  serial at address 129, on the Sabertooth's wire), on both boards. Any other
-  value is
+  pin) or `syren10` (a SyRen 10, wired as `domeRotationProtocol` says), on both
+  boards. Any other value is
   `400` `{"ok":false,"error":"domeRotationMember is not a dome rotation product this firmware can drive"}`.
-  `syren10` beside a Foot Drive that is not `sabertooth_2x32` - the one this
-  request sent, else the saved one - is `400` with `field` `domeRotationMember`
-  and `reason` `conflict`:
-  `{"ok":false,"error":"The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a Sabertooth. Without one, wire it to the dome pin in R/C mode."}`.
-  `syren10` beside a `footDriveBaud` above `38400` - sent, else saved - is
-  `400` with `field` `domeRotationMember` and `reason` `conflict` (#585):
-  `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   Saved immediately, **takes effect at the next reboot**: the Dome Rotation
   task runs one product for the whole boot, and a stored value an image cannot
-  drive, or a `syren10` without the Sabertooth bound, boots the ISDT ESC70.
+  drive boots the ISDT ESC70.
+- components: `domeRotationProtocol(de_packet_serial|rc_pwm)` — how the SyRen
+  10 is wired (#607): `de_packet_serial` (the default) shares the Sabertooth's
+  wire, packet serial at address 129; `rc_pwm` is its own signal wire on the
+  dome pin, R/C mode, which runs the ISDT ESC70's R/C pulse and its pulse
+  calibration under the SyRen's name, with any Foot Drive. A droid that stored
+  `syren10` before this Setting existed reads `de_packet_serial`. The ISDT
+  ESC70 ignores it. Declared on both boards, like `domeRotationMember`.
+  A request that sends `domeRotationMember` or `domeRotationProtocol` and
+  leaves a `syren10` on `de_packet_serial` beside a Foot Drive that is not
+  `sabertooth_2x32` - each sent, else saved - is `400` with `field`
+  `domeRotationProtocol` (else `domeRotationMember`, whichever was sent) and
+  `reason` `conflict`:
+  `{"ok":false,"error":"The SyRen 10 can share the Sabertooth's wire only when the Foot Drive is a Sabertooth. Wire it to the dome pin instead."}`.
+  The same sharing pair beside a `footDriveBaud` above `38400` - sent, else
+  saved - is `400` with `field` `domeRotationMember` and `reason` `conflict`
+  (#585):
+  `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
+  A SyRen 10 on the dome pin hears no baud and is never refused for one.
+  Saved immediately, **takes effect at the next reboot**. A `syren10` saved on
+  `de_packet_serial` beside a Foot Drive this image cannot carry it with boots
+  on the dome pin.
 - components: `footDriveProtocol(rc_pwm|vesc_uart)` — how a Flipsky Mini V6 MK5
   Foot Drive is driven (#544): `rc_pwm` (the default), one R/C pulse per foot
   on the drive lane's two pins, or `vesc_uart`, VESC UART at 115200 baud to the
@@ -2224,7 +2244,7 @@ Updates supported config fields and persists to NVS.
   controller's DIP switches or tool. `2400` is not offered, because it cannot
   carry a 50 Hz drive tick; it is refused like any value off the list, `400`
   with `field` `footDriveBaud` and `reason` `out-of-range`. Above `38400`
-  while the Dome Rotation product is `syren10` - sent, else saved - is `400`
+  while a `syren10` shares the Sabertooth's wire - sent, else saved - is `400`
   with `field` `footDriveBaud` and `reason` `conflict` (#585):
   `{"ok":false,"error":"A SyRen 10 on the dome cannot hear faster than 38400 baud. Pick 38400 or slower, or another dome product first."}`.
   The other Foot Drives ignore it. Declared on both boards, like
@@ -2410,7 +2430,7 @@ Updates supported config fields and persists to NVS.
   (`"field":"sbusTimeoutMs"`) whichever door it came in by. A key GET carries
   that is a reading rather than a setting - `wifi`, `activeToggles`,
   `drive.speedPreset`, `rc.activeInputMode`, `servo.cadenceFloorSource`, a
-  `label`, `activeMember`, `guidedSetup.recorded` - is ignored, so a whole GET answer can be posted back
+  `label`, `activeMember`, `activeProtocol`, `guidedSetup.recorded` - is ignored, so a whole GET answer can be posted back
   as it stands. A number or a boolean may arrive as JSON or as the text a form
   would carry; an object or list where one value belongs is refused. When a
   field arrives both on the form and in the body, the form's value wins.
