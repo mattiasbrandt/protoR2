@@ -665,6 +665,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      reason: ${{ steps.check.outputs.reason }}
     steps:
       # The merge GitHub builds for the pull request, `refs/pull/<n>/merge`,
       # which is checkout's default ref for this event. main receives the
@@ -683,18 +685,26 @@ jobs:
           filter: blob:none
 
       # The title goes through env, and as `--title=`, so a title starting
-      # with `-` is a value, not an option. A HEAD that is not a merge fails
-      # rather than judge a single commit's range.
+      # with `-` is a value, not an option. The check's last lines reach the
+      # run summary and the pull request comment as `reason`; its status is
+      # the job's. A HEAD that is not a merge fails rather than judge a
+      # single commit's range.
       - name: 📝 CHANGELOG entry for the release this merge cuts
+        id: check
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          if ! git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            echo "HEAD is not the pull request's merge commit, so its [Unreleased] is not what main receives." >&2
-            exit 1
+          rc=0
+          if git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            out=$(python3 tools/release_plan.py changelog --base "$(git rev-parse 'HEAD^1')" \
+              --head HEAD --title="$TITLE" 2>&1) || rc=$?
+          else
+            out="HEAD is not the pull request's merge commit, so its [Unreleased] is not what main receives."
+            rc=1
           fi
-          python3 tools/release_plan.py changelog --base "$(git rev-parse 'HEAD^1')" \
-            --head HEAD --title="$TITLE"
+          printf '%s\n' "$out"
+          { echo 'reason<<REASON_EOF'; printf '%s\n' "$out" | tail -n 5; echo 'REASON_EOF'; } >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # ── Gate ───────────────────────────────────────────────────────────────────
 
@@ -719,6 +729,7 @@ jobs:
           FIREBEETLE2_RESULT: ${{ needs.firebeetle2.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           CHANGELOG_RESULT: ${{ needs.changelog.result }}
+          CHANGELOG_REASON: ${{ needs.changelog.outputs.reason }}
           ARTOO_ROWS: ${{ needs.artoo.outputs.rows }}
           FIREBEETLE2_ROWS: ${{ needs.firebeetle2.outputs.rows }}
           CHECKS_ROWS: ${{ needs.checks.outputs.rows }}
@@ -755,6 +766,10 @@ jobs:
             job firebeetle2 "$FIREBEETLE2_RESULT"
             job checks "$CHECKS_RESULT"
             job changelog "$CHANGELOG_RESULT"
+            if [ "$CHANGELOG_RESULT" != success ] && [ -n "$CHANGELOG_REASON" ]; then
+              echo ""
+              printf '%s\n' "$CHANGELOG_REASON" | sed 's/^/> /'
+            fi
             echo ""
             echo "| | Check | Command | Class | Status |"
             echo "|---|---|---|---|---|"
