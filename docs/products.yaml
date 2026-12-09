@@ -1184,40 +1184,53 @@ products:
       supply: "its own battery, 6-24 V. None from the board"
       draw: "UNKNOWN. Rated 10 A, 8 A at 24 V, 15 A peak"
       logic: "UNKNOWN"
+      # Each `when` line is for one way of wiring it (#607): `rc_pwm` on the
+      # dome pin, `de_packet_serial` sharing the Sabertooth's wire. Wiring
+      # shows the lines of the way Configuration holds.
       setup:
-        - { item: "DIP 1, 2", setting: "both down", note: "packet serial, on the Sabertooth's wire" }
-        - { item: "DIP 1, 2", setting: "1 down, 2 up", note: "R/C mode instead, on the dome pin, when there is no Sabertooth" }
+        - { item: "DIP 1, 2", setting: "1 down, 2 up", note: "on the dome pin", when: "rc_pwm" }
+        - { item: "DIP 1, 2", setting: "both down", note: "sharing the Sabertooth's wire", when: "de_packet_serial" }
         - { item: "DIP 3", setting: "down on lithium, up on SLA, NiMH or a power supply", note: "down stops the dome before a lithium pack runs flat" }
-        - { item: "DIP 4", setting: "down", note: "packet serial: address 129, the dome" }
-        - { item: "DIP 5, 6", setting: "up", note: "packet serial" }
+        - { item: "DIP 4", setting: "down", note: "address 129, the dome", when: "de_packet_serial" }
+        - { item: "DIP 5, 6", setting: "up", when: "de_packet_serial" }
       wires:
-        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX" }
-        - { from: "S1 and 0V", to: "a 10k resistor across them", note: "keeps the wire quiet while the board starts" }
+        - { from: "S1", to: "the board's dome ESC pin", note: "its own signal wire", when: "rc_pwm" }
+        - { from: "S1", to: "the board's Foot Drive TX", note: "the Sabertooth's wire: the SyRen and the Sabertooth on one TX", when: "de_packet_serial" }
+        - { from: "S1 and 0V", to: "a 10k resistor across them", note: "keeps the wire quiet while the board starts", when: "de_packet_serial" }
         - { from: "0V", to: "the board's ground" }
-        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, packet serial only, pull-down to 0V here. Never to a Sabertooth 2x32's serial output" }
+        - { from: "S2", to: "the board's Foot Drive kill line", note: "optional, pull-down to 0V here. Never to a Sabertooth 2x32's serial output", when: "de_packet_serial" }
         - { from: "5V", to: "nothing", note: "it cannot power the board" }
       hazards:
         - "Built from the spec. Not yet run on a droid."
-        - "Power it together with the board. A SyRen switched on by itself stays deaf until the droid restarts."
-        - "No serial timeout is known for it. If the board stops talking, the dome may keep turning."
+        - "On the Sabertooth's wire, power it together with the board. Switched on by itself, it stays deaf until the droid restarts."
+        - "No timeout is known for it. If the board stops sending, the dome may keep turning."
         - "Its 5V terminal gives 100 mA, and only 10 mA above 12.6 V. Never power the board from it."
       source: "4.2, 4.4, 5.1, 5.2, 6.4, 7.1, 7.2, 7.3"
     notes: |
-      Two ways onto the Dome Rotation lane (#309, #565):
-      - R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo pulse, the shape
-        PIN_DOME_ESC already puts out for the ISDT ESC70 on both boards. A SyRen in
-        R/C mode is a Dome ESC (GLOSSARY.md "Dome ESC"): the builder picks the ISDT
-        ESC70's row, and no SyRen code runs. Not tried on this project's hardware.
-        This is the way with any Foot Drive.
-      - Packet serial is this row (#572). It shares the Foot Drive wire, and only
-        when the Foot Drive is a Sabertooth on that wire (SyRen at 129, Sabertooth
-        at 128): the dome's power rides DriveTask's tick through the dome packet
-        mailbox (include/dome_packet_mailbox.h, #577). Storing it with any other
-        Foot Drive is refused, and a droid that boots with one anyway runs the ISDT
-        ESC70's row, the R/C pulse on the dome pin. Built wherever the Sabertooth
-        is (PA_CAP_DRIVE_BACKEND_SABERTOOTH), both boards since #574. Neither has a
-        second wire for it: artoo-esp32 has no spare UART, and firebeetle2 no free
-        pin (#559, #560).
+      Two ways onto the Dome Rotation lane (#309, #565), both this row: the builder
+      picks the SyRen 10 and says how it is wired, the components.domeRotation.protocol
+      Setting (#607, operator 2026-12-09):
+      - On the dome pin: R/C mode (SW1 down, SW2 up) takes a 1000-2000 us servo
+        pulse, the shape PIN_DOME_ESC already puts out for the ISDT ESC70 on both
+        boards. A SyRen in R/C mode is a Dome ESC (GLOSSARY.md "Dome ESC"): it runs
+        the ESC70's R/C pulse path, its pulse Settings and calibration, under the
+        SyRen 10's own name. Not tried on this project's hardware. This is the way
+        with any Foot Drive, and the one a pick of the SyRen offers first.
+      - Sharing the Sabertooth's wire: packet serial (#572), offered only when the
+        Foot Drive is a Sabertooth on that wire (SyRen at 129, Sabertooth at 128):
+        the dome's power rides DriveTask's tick through the dome packet mailbox
+        (include/dome_packet_mailbox.h, #577). A Foot Drive moved off the Sabertooth
+        moves the SyRen to the dome pin, and Configuration tells the builder to
+        rewire it; a droid that boots that pair anyway runs it on the dome pin. A
+        droid that stored the SyRen before the choice existed reads as this way.
+        Built wherever the Sabertooth is (PA_CAP_DRIVE_BACKEND_SABERTOOTH), both
+        boards since #574. Neither has a second wire for it: artoo-esp32 has no
+        spare UART, and firebeetle2 no free pin (#559, #560).
+      On the dome pin the card shows only what the spec sheet documents for R/C
+      mode, DIP 1 down and DIP 2 up, plus DIP 3, the battery switch, which the
+      spec sheet (4.4) gives for every mode. What DIP 4-6 do in R/C mode is
+      UNKNOWN: the SyRen 10 manual has not yet been read for them, so the card
+      leaves them off rather than guess (operator, 2026-12-09).
 
       The SyRen 25 and SyRen 50 speak the same packet-serial commands 0-3 (the
       SyRen 10/25 and SyRen 50 manuals), so this row covers them too (#561).

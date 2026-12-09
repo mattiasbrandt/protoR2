@@ -1,8 +1,9 @@
 // bench-auto: fixture configuration.html
 // Configuration on a firebeetle2 that carries the Sabertooth and the SyRen 10
 // (#580): which Foot Drive controls show follows the Foot Drive picked, the
-// Dome Rotation choice offers both dome products and shows a refusal, and a
-// SyRen beside a Foot Drive that is not fitted says so.
+// Dome Rotation choice offers both dome products and the SyRen 10 its ways of
+// being wired (#607), and a SyRen sharing the wire of a Foot Drive that is not
+// fitted says so.
 //
 // THE DROID. The shared fixture droid is an artoo-esp32, which builds both
 // products since #574 but not the Flipsky Mini V6 MK5, so this script answers
@@ -13,16 +14,18 @@
 //     included and the Foot Drive and Dome Rotation families keyed, as
 //     componentRegistryJson() reports them there.
 //   - GET /api/config is the fixture's config with components.footDrive and
-//     components.domeRotation's member as docs/api.md "GET /api/config" has
-//     them on firebeetle2 (the Flipsky's protocol, ESC 2's id, pole pairs).
+//     components.domeRotation's member and protocol as docs/api.md "GET
+//     /api/config" has them on firebeetle2 (the Flipsky's protocol, ESC 2's
+//     id, pole pairs).
 //   - POST /api/config takes the Component Toggles, the two members, the
-//     Foot Drive's Settings and guided Setup's visit record, answers the
-//     config, and refuses as configApply() does (src/web/api_config_apply.cpp,
-//     docs/api.md): a footDriveBaud off kSabertoothBauds
-//     (include/sabertooth_baud.h, read here) with out-of-range, the SyRen 10
-//     beside a Foot Drive that is not the Sabertooth with conflict on
-//     domeRotationMember, and the Foot Drive moved off the Sabertooth while
-//     the SyRen 10 is stored with conflict on footDriveMember.
+//     SyRen's way of being wired, the Foot Drive's Settings and guided
+//     Setup's visit record, answers the config, and answers as configApply()
+//     does (src/web/api_config_apply.cpp, docs/api.md): a footDriveBaud off
+//     kSabertoothBauds (include/sabertooth_baud.h, read here) is refused with
+//     out-of-range; a request that puts the SyRen 10 on the shared wire
+//     without the Sabertooth is refused with conflict; and the Foot Drive
+//     moved off the Sabertooth while the SyRen shares its wire is saved and
+//     moves the SyRen to the dome pin (#607).
 // Nothing reaches a droid: the fixture answers everything else.
 //
 // WHAT IT PROVES, by pressing the picker's cards and the rows' controls:
@@ -37,13 +40,20 @@
 //      row does not, and the Swap hint shown is the ESC one.
 //   f  The Dome Rotation picker offers the ISDT ESC70 and the SyRen 10.
 //   g  The SyRen picked beside a Foot Drive that is not the Sabertooth is
-//      refused: the Dome Rotation step's own line is an error showing exactly
-//      what the droid said (#587), on screen beside the cards pressed, and the
-//      ESC70 stays the chosen card.
+//      saved on the dome pin, and its card offers only that way (#607).
 //   h  Both steps say their change waits for the next start, once a pick
 //      differs from what the droid started with.
-//   i  The SyRen stored and the Foot Drive Not fitted: the one line shows;
-//      the Foot Drive fitted again: it goes.
+//   k  Beside the Sabertooth the SyRen's card offers both ways, the dome pin
+//      lit; a press of the shared wire saves it and lights it.
+//   m  The SyRen sharing the wire, Dome Rotation set Not fitted, then the
+//      SyRen picked again: the shared wire is still saved and lit, and the
+//      pick sent no way (operator 2026-12-09: "it should always highlight the
+//      current saved selection").
+//   i  The SyRen sharing the wire and the Foot Drive Not fitted: the one line
+//      shows; the Foot Drive fitted again: it goes.
+//   l  The Foot Drive picked away from the Sabertooth while the SyRen shares
+//      its wire: saved, the SyRen moves to the dome pin, and the rewire line
+//      shows.
 //   j  The Foot Drive saved Not fitted, then Wiring, then back: the picker
 //      still lights Not fitted, the saved answer, and not the stored member
 //      (operator 2026-12-09 on #606: "it should always highlight the current
@@ -69,13 +79,13 @@ const BAUDS = (() => {
   if (!match) throw new Error('include/sabertooth_baud.h: kSabertoothBauds not found');
   return match[1].split(',').map((rate) => rate.trim()).filter(Boolean);
 })();
-// What the mocked droid says when it refuses the SyRen, as sentinels: the
-// page shows the droid's sentence as the droid said it (#587), so row g checks
-// the sentinel is what is shown. The firmware's own sentences are its copy
+// What the mocked droid says when it refuses the SyRen, as a sentinel: the
+// page shows the droid's sentence as the droid said it (#587), and no row
+// should ever reach it, since the page offers the shared wire only beside the
+// Sabertooth (#607). The firmware's own sentences are its copy
 // (src/web/api_config_apply.cpp) and are never written into a web test (#587,
 // #601): a sentinel proves the relay without pinning their words.
 const DOME_REFUSAL = 'droid sentence: dome refused';
-const FOOT_REFUSAL = 'droid sentence: feet refused';
 const FIREBEETLE_GATES = ['PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC', 'PA_CAP_DRIVE_BACKEND_SABERTOOTH'];
 const KEYED = { foot_drive: 'ftd_member', dome_rotation: 'drot_member' };
 
@@ -109,7 +119,10 @@ const installDroid = async (page) => {
   config.components.footDrive = {
     member: 'hoverboard', activeMember: 'hoverboard', protocol: 'rc_pwm', esc2CanId: 255, polePairs: 15, baud: BAUDS[0],
   };
-  config.components.domeRotation = { ...config.components.domeRotation, enabled: true, member: 'isdt_esc70', activeMember: 'isdt_esc70' };
+  config.components.domeRotation = {
+    ...config.components.domeRotation, enabled: true, member: 'isdt_esc70', activeMember: 'isdt_esc70',
+    protocol: 'de_packet_serial', activeProtocol: 'rc_pwm',
+  };
   config.drive = { ...config.drive, footSwap: false, footReverseLeft: false, footReverseRight: false };
   const posts = [];
 
@@ -123,17 +136,18 @@ const installDroid = async (page) => {
     const dome = config.components.domeRotation;
     const nextFoot = form.footDriveMember ?? foot.member;
     const nextDome = form.domeRotationMember ?? dome.member;
+    let nextWire = form.domeRotationProtocol ?? dome.protocol;
     if (form.footDriveBaud !== undefined && !BAUDS.includes(form.footDriveBaud)) {
       return refuse(route, 'footDriveBaud', 'out-of-range', `footDriveBaud ${form.footDriveBaud} is not one this droid takes.`, BAUDS.join(','));
     }
-    if (form.footDriveMember !== undefined && nextDome === 'syren10' && nextFoot !== 'sabertooth_2x32') {
-      return refuse(route, 'footDriveMember', 'conflict', FOOT_REFUSAL);
-    }
-    if (form.domeRotationMember !== undefined && nextDome === 'syren10' && nextFoot !== 'sabertooth_2x32') {
-      return refuse(route, 'domeRotationMember', 'conflict', DOME_REFUSAL);
+    if (nextDome === 'syren10' && nextWire === 'de_packet_serial' && nextFoot !== 'sabertooth_2x32') {
+      const domeSent = form.domeRotationMember !== undefined || form.domeRotationProtocol !== undefined;
+      if (domeSent) return refuse(route, 'domeRotationProtocol', 'conflict', DOME_REFUSAL);
+      if (form.footDriveMember !== undefined) nextWire = 'rc_pwm';
     }
     foot.member = nextFoot;
     dome.member = nextDome;
+    dome.protocol = nextWire;
     if (form.footDriveBaud !== undefined) foot.baud = form.footDriveBaud;
     if (form.footDriveProtocol !== undefined) foot.protocol = form.footDriveProtocol;
     ['footSwap', 'footReverseLeft', 'footReverseRight'].forEach((field) => {
@@ -222,23 +236,32 @@ lib.runCheck({
     report.add('f', 'the Dome Rotation picker offers the ISDT ESC70 and the SyRen 10', lib.verdict(both),
       `esc70=${await esc70.count()} syren=${await syren.count()}`);
 
-    await pick('dome_rotation', 'syren10');
-    await page.waitForTimeout(600);
-    const refusal = await page.evaluate(() => {
-      const line = document.querySelector('[data-pick-feedback="domerot"]');
-      const box = line.getBoundingClientRect();
-      const onScreen = box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
-      return { text: line.textContent, error: line.classList.contains('error'), onScreen };
+    // The SyRen's way of being wired, as its card shows it.
+    const ways = () => page.evaluate(() => {
+      const plate = document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate[data-option="syren10"]');
+      const block = plate?.querySelector('.component-sub');
+      return {
+        offered: [...(block?.querySelectorAll('button[data-variant]') || [])].map((button) => button.dataset.variant),
+        lit: block?.querySelector('button[data-variant][aria-checked="true"]')?.dataset.variant ?? null,
+      };
     });
-    const chosen = await page.evaluate(() =>
-      document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate.is-chosen')?.dataset.option);
-    report.add('g', 'the SyRen beside another Foot Drive is refused with its sentence and the ESC70 stays',
-      lib.verdict(refusal.error && refusal.onScreen && refusal.text.trim() !== ''
-        && refusal.text.replace(/\.$/, '') === DOME_REFUSAL.replace(/\.$/, '') && chosen === 'isdt_esc70'),
-      `line="${refusal.text}" onScreen=${refusal.onScreen} chosen=${chosen}`);
+    const domeLine = () => page.evaluate(() => {
+      const line = document.querySelector('[data-pick-feedback="domerot"]');
+      return { text: line.textContent, error: line.classList.contains('error') };
+    });
+
+    await pick('dome_rotation', 'syren10');
+    const onFlipskyWays = await ways();
+    const onFlipskyLine = await domeLine();
+    const onFlipskyDome = { ...droid.config.components.domeRotation };
+    report.add('g', 'the SyRen beside another Foot Drive saves on the dome pin, offering only that way',
+      lib.verdict(onFlipskyDome.member === 'syren10' && onFlipskyDome.protocol === 'rc_pwm'
+        && onFlipskyWays.offered.length === 0
+        && !onFlipskyLine.error),
+      `saved=${onFlipskyDome.member}/${onFlipskyDome.protocol} ways=${JSON.stringify(onFlipskyWays)} line="${onFlipskyLine.text}"`);
+    await page.locator('[data-setup-step="domerot"]').screenshot({ path: `${ARTIFACTS}/syren-dome-pin-only.png` });
 
     await pick('foot_drive', 'sabertooth_2x32');
-    await pick('dome_rotation', 'syren10');
     const waits = await page.evaluate(() => ['drive', 'domerot'].map((step) => {
       const note = document.querySelector(`[data-setup-step="${step}"] [data-apply-timing]`);
       return Boolean(note && !note.classList.contains('hidden') && note.dataset.applies === 'at-reboot'
@@ -247,15 +270,55 @@ lib.runCheck({
     report.add('h', 'both steps say the pick waits for the next start', lib.verdict(waits.every(Boolean)),
       `drive=${waits[0]} domerot=${waits[1]}`);
 
+    const besideSabertooth = await ways();
+    const sentBeforeWay = droid.posts.length;
+    // Centred first: scrolled only into view, the button sits under the
+    // shell's sticky status bar, which takes the click.
+    const sharedWay = page.locator('.component-picker[data-component-family="dome_rotation"] button[data-variant="de_packet_serial"]');
+    await sharedWay.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await sharedWay.click();
+    await settled();
+    const sentWay = droid.posts.slice(sentBeforeWay).some((form) => form.domeRotationProtocol === 'de_packet_serial');
+    const afterPress = await ways();
+    report.add('k', 'beside the Sabertooth both ways show, the dome pin lit, and a press saves and lights the shared wire',
+      lib.verdict(besideSabertooth.offered.length === 2 && besideSabertooth.offered.includes('de_packet_serial')
+        && besideSabertooth.lit === 'rc_pwm'
+        && sentWay && afterPress.lit === 'de_packet_serial'),
+      `before=${JSON.stringify(besideSabertooth)} sent=${sentWay} after=${JSON.stringify(afterPress)}`);
+    await page.locator('[data-setup-step="domerot"]').screenshot({ path: `${ARTIFACTS}/syren-both-ways.png` });
+
+    await pick('dome_rotation', 'not-fitted');
+    const domeOff = droid.config.components.domeRotation.enabled === false;
+    const sentBeforeRefit = droid.posts.length;
+    await pick('dome_rotation', 'syren10');
+    const refitSentWay = droid.posts.slice(sentBeforeRefit).some((form) => form.domeRotationProtocol !== undefined);
+    const refit = { ...droid.config.components.domeRotation };
+    const refitWays = await ways();
+    report.add('m', 'the sharing SyRen set Not fitted and picked again keeps the shared wire, saved and lit',
+      lib.verdict(domeOff && refit.enabled === true && refit.member === 'syren10' && refit.protocol === 'de_packet_serial'
+        && !refitSentWay && refitWays.lit === 'de_packet_serial'),
+      `off=${domeOff} saved=${refit.member}/${refit.protocol} sentWay=${refitSentWay} lit=${refitWays.lit}`);
+
     const lineBefore = await shown(page, '#dome-rotation-needs-feet');
     await pick('foot_drive', 'not-fitted');
     const lineOn = await shown(page, '#dome-rotation-needs-feet');
     await page.locator('#dome-rotation-needs-feet').screenshot({ path: `${ARTIFACTS}/syren-without-feet.png` });
     await pick('foot_drive', 'sabertooth_2x32');
     const lineAfter = await shown(page, '#dome-rotation-needs-feet');
-    report.add('i', 'the SyRen with the Foot Drive not fitted says so, and only then',
+    report.add('i', 'the SyRen sharing the wire with the Foot Drive not fitted says so, and only then',
       lib.verdict(lineBefore === false && lineOn === true && lineAfter === false),
       `fitted=${lineBefore} notFitted=${lineOn} fittedAgain=${lineAfter}`);
+
+    const rewireBefore = await shown(page, '#dome-rotation-rewire');
+    await pick('foot_drive', 'hoverboard');
+    const moved = { ...droid.config.components.domeRotation };
+    const rewireOn = await shown(page, '#dome-rotation-rewire');
+    const movedWays = await ways();
+    report.add('l', 'the Foot Drive moved off the Sabertooth moves the sharing SyRen to the dome pin and says to rewire it',
+      lib.verdict(droid.config.components.footDrive.member === 'hoverboard' && moved.protocol === 'rc_pwm'
+        && rewireBefore === false && rewireOn === true && movedWays.offered.length === 0),
+      `foot=${droid.config.components.footDrive.member} wire=${moved.protocol} rewire=${rewireBefore}->${rewireOn} ways=${JSON.stringify(movedWays)}`);
+    await page.locator('[data-setup-step="domerot"]').screenshot({ path: `${ARTIFACTS}/syren-moved-to-pin.png` });
 
     const litIn = (family) => page.evaluate((fam) =>
       document.querySelector(`.component-picker[data-component-family="${fam}"] .component-plate.is-chosen`)?.dataset.option ?? null, family);

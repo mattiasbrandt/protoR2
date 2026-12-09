@@ -81,8 +81,9 @@ S3 — Dome Control
 
 **Notes:**
 - The Foot Drive member is picked at runtime and takes effect at the next boot (#574). With the
-  Sabertooth fitted, a SyRen 10 in packet serial shares S1's TX line at address 129; with any other
-  Foot Drive, a SyRen runs in R/C mode on the DOME header (GPIO 25). This board has no Foot Drive
+  Sabertooth fitted, a SyRen 10 is wired either way the builder picks: in packet serial sharing S1's
+  TX line at address 129, or in R/C mode on the DOME header (GPIO 25). With any other Foot Drive, a
+  SyRen runs in R/C mode on the DOME header (#607). This board has no Foot Drive
   kill line (#567): a Sabertooth that loses its feed relies on its own serial timeout, which the
   droid arms. The SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid arms
   none, so a SyRen on packet serial holds its last command until it is fed again (both expected,

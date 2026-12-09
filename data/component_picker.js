@@ -88,10 +88,11 @@
       saved: (config) => config?.components?.footDrive?.member,
       onlyWhereKeyed: true,
     },
-    // The ISDT ESC70 or the SyRen 10 on packet serial (#572), bound once at
-    // start. Only where the lineup's family names a member key: an image that
-    // builds the ESC70 alone has nothing to choose, and the toggle alone
-    // answers. Both boards build the SyRen 10 since #574.
+    // The ISDT ESC70 or the SyRen 10 (#572), bound once at start, and the
+    // SyRen's way of being wired beside it (SYREN_WAYS below, #607). Only
+    // where the lineup's family names a member key: an image that builds the
+    // ESC70 alone has nothing to choose, and the toggle alone answers. Both
+    // boards build the SyRen 10 since #574.
     dome_rotation: {
       param: "domeRotationMember",
       saved: (config) => config?.components?.domeRotation?.member,
@@ -169,21 +170,50 @@
   //              built from the spec with no ESC to run it on (operator,
   //              2026-12-05 on #538), and the Sabertooth and the SyRen 10
   //              with no controller to run them on (#580)
-  //   says       one line the product's card always carries: a SyRen in R/C
-  //              mode is a Dome ESC, so it is the ISDT ESC70's card, and the
-  //              SyRen's own card is packet serial beside a Sabertooth (#572)
+  //   ways       the ways the chosen product can be wired, as a choice under
+  //              its card (SYREN_WAYS below, #607)
   const PRODUCT_SUB_SELECTIONS = {
     esp32_gpio_ledc: { borrowsArt: "body_controller" },
     flipsky_vesc: { notYetRun: "Built from the spec. Not yet run on a droid." },
     sabertooth_2x32: { notYetRun: "Built from the spec. Not yet run on a droid." },
-    isdt_esc70: { says: "A SyRen 10 in R/C mode goes here too." },
-    syren10: { says: "Beside a Sabertooth Foot Drive.", notYetRun: "Built from the spec. Not yet run on a droid." },
+    syren10: { ways: true, notYetRun: "Built from the spec. Not yet run on a droid." },
     hotrc_ds650: { receivers: ["sbus"] },
     rc_radio: { receivers: ["standard_pwm", "sbus", "crsf"] },
     xbox_controller: { planned: { label: "Connection", options: ["Wired USB", "Wireless adapter USB"] } },
   };
 
   const ROADMAP_SENTENCE = "We intend to carry it. Not yet.";
+
+  // The SyRen 10's two ways of being wired (operator, 2026-12-09 on #607), in
+  // his words, each with its one line. The value is the Component Protocol it
+  // runs over, the components.domeRotation.protocol Setting's word
+  // (include/dome_rotation_member.h DomeRotationProtocol), so a reader that
+  // asks which wire a product is on (wireProtocolOf()) gets the protocol as
+  // it would off a lineup row. The shared wire is offered only while the
+  // stored Foot Drive speaks the same protocol - the Sabertooth - and "On the
+  // dome pin" is first, the one a pick of the card writes. The droid holds
+  // the same rule (configApply()): a Foot Drive moved off the Sabertooth
+  // moves the SyRen to the dome pin.
+  const SYREN_WAYS = {
+    heading: "Wired",
+    param: "domeRotationProtocol",
+    // A firmware older than the Setting reports none, and ran a stored SyRen
+    // on the shared wire: the Setting's own default.
+    saved: (config) => config?.components?.domeRotation?.protocol ?? "de_packet_serial",
+    options: [
+      {
+        value: "rc_pwm",
+        label: "On the dome pin",
+        says: "Its own signal wire, like any RC speed controller. Works with any Foot Drive.",
+      },
+      {
+        value: "de_packet_serial",
+        label: "Shares the Sabertooth's wire",
+        says: "One wire for feet and dome; each answers only its own messages.",
+        sharesFeet: true,
+      },
+    ],
+  };
 
   // Whether a supported product has run on a real droid: the lineup's
   // `confirmed_on_droid`, a project fact beside `status` (docs/api.md). A
@@ -279,6 +309,21 @@
   // Toggle, its Component Member, or both. A family with neither is shown, not
   // asked - the Body Controller is the board this image runs on.
   const isChoosable = (entry) => Boolean(entry.toggleId || memberOf(entry.family));
+
+  // The ways the SyRen 10 can be wired on this droid: the shared wire only
+  // while the stored Foot Drive is on the same wire's protocol (read off the
+  // Foot Drive's lineup row, never its id).
+  const offeredWays = () => {
+    const feet = chosenPart("foot_drive");
+    return SYREN_WAYS.options.filter((way) => !way.sharesFeet || feet?.protocol === way.value);
+  };
+  // The way the droid holds, among those offered: a stored shared wire with
+  // no Sabertooth to share is the dome pin, which is how such a droid boots.
+  const wayOf = () => {
+    const offered = offeredWays();
+    const saved = SYREN_WAYS.saved(config);
+    return offered.find((way) => way.value === saved) || offered[0];
+  };
 
   // Which option the droid holds for a family, or null for none.
   const chosenOption = (entry) => {
@@ -465,6 +510,7 @@
 
     const sub = PRODUCT_SUB_SELECTIONS[id];
     if (sub?.receivers && chosen === id) plate.appendChild(receiverBlock(entry, sub, interactive));
+    if (sub?.ways && chosen === id) plate.appendChild(waysBlock(interactive));
     if (sub?.planned) plate.appendChild(plannedBlock(sub.planned));
     return plate;
   };
@@ -578,6 +624,43 @@
     return wrap;
   };
 
+  // A chosen SyRen 10's way of being wired: a segmented choice where both are
+  // offered, one settled line where only the dome pin is, and the chosen
+  // way's one line under it.
+  const waysBlock = (interactive) => {
+    const offered = offeredWays();
+    const current = wayOf();
+    if (offered.length === 1) {
+      const block = subBlock(`${SYREN_WAYS.heading}: ${current.label}`);
+      block.classList.add("component-sub-ways");
+      block.appendChild(element("span", "droid-build-card-blurb", current.says));
+      return block;
+    }
+    const block = subBlock(SYREN_WAYS.heading);
+    block.classList.add("component-sub-ways");
+    const row = element("div", "seg droid-build-variants");
+    row.setAttribute("role", "radiogroup");
+    row.setAttribute("aria-label", SYREN_WAYS.heading);
+    offered.forEach((way) => {
+      const on = way === current;
+      const button = element("button", "droid-build-variant", way.label);
+      button.type = "button";
+      button.dataset.variant = way.value;
+      button.setAttribute("role", "radio");
+      button.setAttribute("aria-checked", on ? "true" : "false");
+      if (on) button.classList.add("active");
+      button.disabled = !interactive;
+      button.addEventListener("click", () => {
+        if (on) return;
+        window.PAConfiguration?.applyComponentPick({ params: { [SYREN_WAYS.param]: way.value } });
+      });
+      row.appendChild(button);
+    });
+    block.appendChild(row);
+    block.appendChild(element("span", "droid-build-card-blurb", current.says));
+    return block;
+  };
+
   // A roadmap product's own choice, shown as planned: spans in the segmented
   // row, not buttons, because nothing can be chosen yet and nothing is stored.
   const plannedBlock = (planned) => {
@@ -628,7 +711,7 @@
       // notes, so a card this image leaves out still says both.
       const sub = PRODUCT_SUB_SELECTIONS[part.id];
       const notYetRun = sub?.notYetRun || NOT_YET_RUN_SENTENCE;
-      const notes = [blurb, sub?.says || "", saysNotYetRun(part) ? notYetRun : ""].filter(Boolean);
+      const notes = [blurb, saysNotYetRun(part) ? notYetRun : ""].filter(Boolean);
       return {
         kind: part.status === KIND_ROADMAP ? KIND_ROADMAP : KIND_SUPPORTED,
         id: part.id,
@@ -687,6 +770,17 @@
     const member = memberOf(entry.family);
     const params = {};
     if (member && optionId !== NOT_FITTED) params[member.param] = optionId;
+    // A product wired more than one way is picked on its first way, the one
+    // offered with any Foot Drive (operator, 2026-12-09 on #607: "On the dome
+    // pin" is pre-selected). The same product fitted again keeps the way the
+    // droid holds while that way is still offered: the lit way is the saved
+    // one (operator, 2026-12-09: "it should always highlight the current
+    // saved selection").
+    if (PRODUCT_SUB_SELECTIONS[optionId]?.ways) {
+      const keeps = member?.saved(config) === optionId
+        && offeredWays().some((way) => way.value === SYREN_WAYS.saved(config));
+      if (!keeps) params[SYREN_WAYS.param] = SYREN_WAYS.options[0].value;
+    }
     // A radio that can only be answered with one RC Receiver writes it in the
     // same save, unless the droid already has it (a second SBUS receiver is
     // kept).
@@ -828,6 +922,17 @@
   // until the lineup and the config have both answered.
   const productOf = (family) => (memberOf(family) ? chosenPart(family) : fittedPart(family));
 
+  // The Component Protocol a product chosen in a family is wired over: its
+  // lineup row's, except where the droid holds a way of wiring it - the SyRen
+  // 10, on the dome pin (rc_pwm) or sharing the Sabertooth's wire
+  // (de_packet_serial) (#607). Wiring and Configuration read which wire a
+  // product is on from here, never off the row alone. null for none chosen.
+  const wireProtocolOf = (family) => {
+    const part = productOf(family);
+    if (!part) return null;
+    return PRODUCT_SUB_SELECTIONS[part.id]?.ways ? wayOf().value : part.protocol;
+  };
+
   // One lineup entry by its id, or null before the lineup has answered.
   const partOf = (id) => (lineup?.parts || []).find((part) => part.id === id) || null;
 
@@ -861,6 +966,7 @@
     chosenReceiverPart,
     fittedPart,
     productOf,
+    wireProtocolOf,
     partOf,
     isRadioNotFitted,
     shownCard,

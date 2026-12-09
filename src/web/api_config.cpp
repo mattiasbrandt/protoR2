@@ -357,14 +357,19 @@ void addActiveMemberFields(JsonDocument& doc) {
 #endif
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Dome Rotation product the Dome Rotation task runs since the boot
-    // (#572), beside the saved components.domeRotation.member. They differ
-    // after a reboot that is still to come, and where a SyRen 10 was stored
-    // beside a Foot Drive that cannot carry it, which boots the ISDT ESC70
-    // (domeRotationBindMember()). Only an image with the member setting has
-    // one to report.
-    const ComponentPartEntry* domeRotation = domeRotationActiveMember().part;
-    if (domeRotation != nullptr) {
-        components["domeRotation"]["activeMember"] = domeRotation->id;
+    // (#572), beside the saved components.domeRotation.member, and the way
+    // that boot wired it, beside the saved components.domeRotation.protocol
+    // (#607): the protocol of the row it bound, `rc_pwm` for the ISDT ESC70
+    // and for the SyRen 10 on the dome pin, `de_packet_serial` for the SyRen
+    // sharing the Sabertooth's wire. Saved and running differ after a reboot
+    // that is still to come, and where a SyRen 10 was stored on the shared
+    // wire beside a Foot Drive that cannot carry it, which boots it on the
+    // dome pin (domeRotationBindMember()). Only an image with the member
+    // setting has one to report.
+    const ActiveDomeRotationMember& domeRotation = domeRotationActiveMember();
+    if (domeRotation.part != nullptr) {
+        components["domeRotation"]["activeMember"] = domeRotation.part->id;
+        components["domeRotation"]["activeProtocol"] = domeRotation.profile->protocol;
     }
 #endif
 }

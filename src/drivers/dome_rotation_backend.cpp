@@ -18,9 +18,12 @@
 
 #include "dome_rotation_member.h"
 
-// Each SyRen branch below sits under the Sabertooth's gate because the
-// SyRen's backend functions are declared only there: an image without the gate
-// links no SyRen code, and every call goes to the Dome ESC.
+// Each SyRen branch below is the SyRen 10 sharing the Sabertooth's wire
+// (domeRotationBoundIsSyren()); a SyRen 10 on the dome pin is an R/C pulse and
+// goes to the Dome ESC like the ISDT ESC70 (#607). The branches sit under the
+// Sabertooth's gate because the SyRen's backend functions are declared only
+// there: an image without the gate links no SyRen code, and every call goes
+// to the Dome ESC.
 
 void domeRotationBackendStart(const DomeConfig& cfg) {
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH

@@ -10,11 +10,16 @@ The facts and their sources are in the
 
 ## How they connect
 
-- Both listen on one wire from the board, in packet serial. The board only
-  sends, so nothing comes back: a fault shows on the controller's own LED.
-- The Sabertooth is the Foot Drive. A packet-serial SyRen rides the same wire,
-  so it needs the Foot Drive switched on and set to the Sabertooth; with the
-  Foot Drive off, the dome stays still.
+- Pick the SyRen 10 in Configuration, then how it is wired: on the dome pin, or
+  sharing the Sabertooth's wire. Sharing is offered only with a Sabertooth as
+  the Foot Drive. The droid boots the way you pick (#607).
+- Shared, both listen on one wire from the board, in packet serial. The board
+  only sends, so nothing comes back: a fault shows on the controller's own LED.
+- The Sabertooth is the Foot Drive. A SyRen sharing its wire needs the Foot
+  Drive switched on and set to the Sabertooth; with the Foot Drive off, the
+  dome stays still.
+- Move the Foot Drive off the Sabertooth and a sharing SyRen moves to the dome
+  pin. Rewire it there and set its switches for that.
 
 ## DIP switches
 
@@ -123,8 +128,8 @@ FireBeetle 2 only: the Artoo PCB has no stop line.
 
 ## No Sabertooth?
 
-- Set the SyRen to R/C mode (DIP 1 down, 2 up) and wire it to the dome pin.
-  The droid then treats it as a Dome ESC, set up like the ISDT ESC70, with any
-  Foot Drive (#565).
+- Pick the SyRen 10 on the dome pin, set it to R/C mode (DIP 1 down, 2 up) and
+  wire it to the dome pin. The droid then turns it as a Dome ESC, calibrated
+  like the ISDT ESC70, with any Foot Drive (#565, #607).
 - R/C mode has not been tried on this project's hardware, and the SyRen has no
   stop input on S2 in R/C mode.

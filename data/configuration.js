@@ -101,6 +101,13 @@ const BOARD_LABELS = {
   // The line a Dome Rotation product on the Foot Drive's wire owes while the
   // Foot Drive is not fitted (#580).
   const domeNeedsFeet = document.getElementById("dome-rotation-needs-feet");
+  // The line a SyRen 10 moved off the Sabertooth's wire owes: rewire it to the
+  // dome pin (operator, 2026-12-09 on #607).
+  const domeRewire = document.getElementById("dome-rotation-rewire");
+  // Set when a save this page made took the dome product off the shared wire
+  // and onto the dome pin: a Foot Drive picked away from the Sabertooth, or
+  // the builder's own pick of the way (renderFeatures()).
+  let domeMovedToPin = false;
   const footSwitches = ["footSwap", "footReverseLeft", "footReverseRight"].map((field) => ({
     field,
     input: footSettings?.querySelector(`input[name="${field}"]`) || null,
@@ -274,15 +281,41 @@ const BOARD_LABELS = {
     }
   };
 
+  // The wire the picked Dome Rotation product is on, as a Component Protocol:
+  // its lineup row's, or the way the droid holds for a product wired more
+  // than one way, the SyRen 10 (#607, data/component_picker.js
+  // wireProtocolOf()). null with none picked.
+  const domeWireProtocol = () => window.ComponentPicker?.wireProtocolOf?.("dome_rotation") ?? null;
+
   // "Wire it to <the dome pin>" is true of a product on the dome pin's R/C
-  // pulse, and false of the SyRen 10 on packet serial, which rides the Foot
-  // Drive's wire (#572). Read off the picked product's protocol, never its id.
+  // pulse, and false of the SyRen 10 sharing the Sabertooth's wire (#572,
+  // #607). Read off the wire the picked product is on, never its id.
   const paintDomeWireNote = () => {
     const note = document.getElementById("label-desc-enable_dome_esc")?.parentNode;
     if (!note) return;
-    const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
-    if (picked && picked.protocol !== "rc_pwm") note.classList.add("hidden");
+    const wire = domeWireProtocol();
+    if (wire && wire !== "rc_pwm") note.classList.add("hidden");
     else note.classList.remove("hidden");
+  };
+
+  // A SyRen 10 moved from the Sabertooth's wire to the dome pin - by a Foot
+  // Drive picked away from the Sabertooth, which the droid answers by moving
+  // it (configApply(), decision 4 on #607), or by the builder's own pick - is
+  // still wired to the Sabertooth until the builder rewires it. Said while the
+  // droid still runs it on the shared wire, or once this page's save moved
+  // it. Read off the picked product's lineup protocol against the wire it is
+  // on now, never its id.
+  const paintDomeRewire = () => {
+    if (!domeRewire) return;
+    const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
+    const dome = lastSaved?.components?.domeRotation;
+    const stillShared = Boolean(dome?.member && dome.member === dome.activeMember)
+      && dome?.activeProtocol === PACKET_SERIAL;
+    const owed = picked?.protocol === PACKET_SERIAL && domeWireProtocol() === "rc_pwm"
+      && Boolean(featureToggles.domeRotation?.input?.checked)
+      && (stillShared || domeMovedToPin);
+    if (owed) domeRewire.textContent = `Rewire the ${picked.name} to the dome pin, and set its switches for that.`;
+    domeRewire.classList.toggle("hidden", !owed);
   };
 
   // A Dome Rotation product on DE packet serial rides the Foot Drive's wire,
@@ -295,7 +328,7 @@ const BOARD_LABELS = {
   const paintDomeNeedsFeet = () => {
     if (!domeNeedsFeet) return;
     const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
-    const owed = picked?.protocol === PACKET_SERIAL
+    const owed = domeWireProtocol() === PACKET_SERIAL
       && Boolean(featureToggles.domeRotation?.input?.checked)
       && featureToggles.drive?.input?.checked === false;
     if (owed) {
@@ -637,7 +670,10 @@ const BOARD_LABELS = {
     }
     if (key === "protoR2link") paintLinkSettings();
     if (key === "drive") paintFootSettings();
-    if (key === "drive" || key === "domeRotation") paintDomeNeedsFeet();
+    if (key === "drive" || key === "domeRotation") {
+      paintDomeNeedsFeet();
+      paintDomeRewire();
+    }
   };
 
   const updateAllToggleStatuses = () => {
@@ -662,6 +698,13 @@ const BOARD_LABELS = {
 
     const isInitialLoad = lastSaved === null;
     readBootActiveState(payload);
+    // A save that took the dome product off the shared wire and onto the dome
+    // pin, and kept it there since (paintDomeRewire()).
+    const domeBefore = lastSaved?.components?.domeRotation;
+    const domeAfter = payload?.components?.domeRotation;
+    const onPin = Boolean(domeAfter?.member) && domeAfter.protocol === "rc_pwm";
+    domeMovedToPin = onPin && (domeMovedToPin
+      || (domeBefore?.member === domeAfter.member && domeBefore?.protocol === PACKET_SERIAL));
     lastSaved = payload || null;
     if (typeof payload?.rc?.inputMode === "string") savedRcMode = payload.rc.inputMode;
     // The dome's IP as the droid holds it, unless the builder is typing one.
@@ -724,6 +767,7 @@ const BOARD_LABELS = {
     paintFootSettings();
     paintDomeWireNote();
     paintDomeNeedsFeet();
+    paintDomeRewire();
     paintRowTimings();
     notifyTimingChange();
   };
@@ -786,10 +830,15 @@ const BOARD_LABELS = {
         && footDrive.protocol !== runningFootProtocol);
       return toggleWaiting("drive") || memberWaiting || protocolWaiting;
     },
+    // The Dome Rotation product and the way it is wired (#607) are read once
+    // at start too: the wire against the one the droid reports it runs, for
+    // the product it runs.
     domerot: () => {
       const dome = lastSaved?.components?.domeRotation;
       const memberWaiting = Boolean(dome?.member && dome?.activeMember && dome.member !== dome.activeMember);
-      return toggleWaiting("domeRotation") || memberWaiting;
+      const wire = domeWireProtocol();
+      const wireWaiting = Boolean(!memberWaiting && dome?.activeProtocol && wire && wire !== dome.activeProtocol);
+      return toggleWaiting("domeRotation") || memberWaiting || wireWaiting;
     },
     domectl: () => toggleWaiting("protoR2link"),
     sound: () => {
@@ -813,7 +862,7 @@ const BOARD_LABELS = {
     // The Droid Build is a Record: its fields' entries say when they bite.
     build: ["domeDesign", "domeVariant", "bodyDesign", "bodyVariant", "fittedParts"],
     drive: ["enableDrive", "footDriveMember", "footDriveProtocol", "footDriveBaud"],
-    domerot: ["enableDomeRotation", "domeRotationMember"],
+    domerot: ["enableDomeRotation", "domeRotationMember", "domeRotationProtocol"],
     domectl: ["enableProtoR2link"],
     sound: ["enableAudio", "soundMember"],
     _servos: ["bodyServoMember"],
@@ -1041,6 +1090,7 @@ const BOARD_LABELS = {
     paintFootSettings();
     paintDomeWireNote();
     paintDomeNeedsFeet();
+    paintDomeRewire();
   });
 
   // The Droid Build step, drawn into its host on this surface; guided Setup

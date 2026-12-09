@@ -38,7 +38,7 @@
 #include "config_cache.h"
 #include "config_store.h"  // saveConfigToNvs()
 #include "dome_link.h"
-#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen on the drive wire
+#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen sharing the drive wire
 #include "dome_turn_calibration.h"  // domeTurnCalibrationOf() - is the full turn recorded
 #include "drive_arbiter.h"
 #include "drive_speed_preset.h"
@@ -655,9 +655,10 @@ DomeBearingActOutcome domeBearingActRequest(DomeBearingAct act, CommandSource so
     const bool sleepMode = robotState.sleepMode;
     const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
     taskEXIT_CRITICAL(&robotStateMux);
-    // With the SyRen bound, lost radio contact holds the dome as the estop
-    // does (#602), and the task would discard the press; so it is refused
-    // here, with its own reason, as the estop is (#603).
+    // With the SyRen bound on the Sabertooth's wire, lost radio contact holds
+    // the dome as the estop does (#602), and the task would discard the press;
+    // so it is refused here, with its own reason, as the estop is (#603). A
+    // SyRen on the dome pin is not held, and not refused (#607).
     const bool radioHold =
         domeHeldByKillLine(PA_CAP_FOOT_KILL_LINE != 0, domeRotationBoundIsSyren(), radioLost);
     DomeConfig dome = {};

@@ -66,6 +66,7 @@ const KeyPin kStoredKeys[] = {
     {"enableProtoR2link", "en_r2link", SettingStorage::Bool}, {"enableArm1", "en_arm1", SettingStorage::Bool},
     {"bodyServoMember", "srv_member", SettingStorage::U8},     {"pcaAddress", "pca_addr", SettingStorage::U8},
     {"footDriveMember", "ftd_member", SettingStorage::U8},    {"domeRotationMember", "drot_member", SettingStorage::U8},
+    {"domeRotationProtocol", "drot_proto", SettingStorage::U8},
     {"enableArm2", "en_arm2", SettingStorage::Bool},          {"enableAux1", "en_aux1", SettingStorage::Bool},
     {"enableAux2", "en_aux2", SettingStorage::Bool},          {"enableAux3", "en_aux3", SettingStorage::Bool},
     {"domeRotationNeutralUs", "drot_neu", SettingStorage::U16},   {"domeRotationMinPulseUs", "drot_minp", SettingStorage::U16},

@@ -19,5 +19,12 @@ FIELDS = ("supply", "draw", "logic", "wires", "hazards", "source")
 OPTIONAL_FIELDS = ("setup",)
 # A wire runs `from` the product's side `to` the board's (compare "ESC 1 TX",
 # "Signal, white or orange", "GND"). tools/operator_copy.py relies on that.
-WIRE_FIELDS = ("from", "to", "note")
-SETUP_FIELDS = ("item", "setting", "note")
+WIRE_FIELDS = ("from", "to", "note", "when")
+SETUP_FIELDS = ("item", "setting", "note", "when")
+# A wire or Set up line may name the one way of wiring the product it is true
+# for: `when`, a Component Protocol some product in the lineup speaks. The
+# SyRen 10 is wired on the dome pin (`rc_pwm`) or sharing the Sabertooth's wire
+# (`de_packet_serial`), and its switches and its S1 differ between them (#607).
+# The page shows such a line only while the product is wired that way; a line
+# without one is true either way. It is a token, never copy.
+WHEN_KEY = "when"

@@ -821,15 +821,21 @@
 
   const cardFact = (term, html) => `<dt>${esc(term)}</dt><dd>${html}</dd>`;
 
+  // A card line written for one way of wiring the product (`when`, its
+  // Component Protocol: the SyRen 10 on the dome pin or sharing the
+  // Sabertooth's wire, #607) shows only while the product is wired that way;
+  // a line with none is true either way.
+  const forWire = (product) => (entry) => !entry.when || entry.when === product.protocol;
+
   const productCardHtml = (product, card, model) => {
     const pins = productPins(product, model);
-    const wires = card.wires.map((wire) =>
+    const wires = card.wires.filter(forWire(product)).map((wire) =>
       `<li><b>${esc(wire.from)}</b> to ${esc(wire.to)}` +
       (wire.note ? ` <span class="wcard-note">- ${esc(wire.note)}</span>` : "") +
       `</li>`).join("");
     // What the builder sets on the product itself before it is wired (#581):
     // its switches and settings. Most cards carry none.
-    const setup = (card.setup || []).map((entry) =>
+    const setup = (card.setup || []).filter(forWire(product)).map((entry) =>
       `<li><b>${esc(entry.item)}</b> ${esc(entry.setting)}` +
       (entry.note ? ` <span class="wcard-note">- ${esc(entry.note)}</span>` : "") +
       `</li>`).join("");
@@ -1558,10 +1564,14 @@
         // packet serial is on the Foot Drive's lane wherever its family's
         // toggle is (PACKET_SERIAL_LANE).
         // `outputs` says whose Outputs the card lists (productPins()).
+        // The protocol is the wire the product is on: the chosen member's
+        // way of being wired where the droid holds one (the SyRen 10 on the
+        // dome pin or sharing the Sabertooth's wire, #607), else its row's.
         const owns = !outputs ? "" : part.id === BOARD_GPIO_PRODUCT ? OWNS_BOARD_OUTPUTS : OWNS_EXPANDER_OUTPUTS;
         const home = toggle.toLowerCase();
-        const lane = part.protocol === PACKET_SERIAL ? PACKET_SERIAL_LANE : home;
-        found.push({ id: part.id, name: part.name, family, title, home, lane, protocol: part.protocol, outputs: owns });
+        const protocol = part === chosen ? picker.wireProtocolOf(family) || part.protocol : part.protocol;
+        const lane = protocol === PACKET_SERIAL ? PACKET_SERIAL_LANE : home;
+        found.push({ id: part.id, name: part.name, family, title, home, lane, protocol, outputs: owns });
       });
     });
     if (!picker.isRadioNotFitted()) {

@@ -20,6 +20,7 @@
 #include "config.h"               // SPEED_*, SBUS_TIMEOUT_MS, WEB_DRIVE_TIMEOUT_MS, PA_LOG_LEVEL*
 #include "dome_bearing.h"         // DomeTurnDirection - the dome's calibration words
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
+#include "dome_rotation_member.h" // DomeRotationProtocol - the Dome Rotation wiring words
 #include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
 #include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs* - the VESC UART Settings' bounds
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
@@ -70,6 +71,9 @@ constexpr SettingWords kFootDriveProtocolWords = {(uint8_t)FootDriveProtocol::Rc
 #endif
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 constexpr SettingWords kSabertoothBaudWords = {0, kSabertoothBaudCount, sabertoothBaudName};
+constexpr SettingWords kDomeRotationProtocolWords = {(uint8_t)DomeRotationProtocol::DePacketSerial,
+                                                     kDomeRotationProtocolCount,
+                                                     domeRotationProtocolName};
 #endif
 
 // -----------------------------------------------------------------------------
@@ -234,11 +238,19 @@ const ConfigSetting kConfigSettings[] = {
     // ISDT ESC70 is the only Dome Rotation product, so there is nothing to
     // choose and no Setting (GLOSSARY.md "Component Member"), and a POST
     // naming it is refused as a Setting this droid does not take. The SyRen
-    // stored beside a Foot Drive that is not the Sabertooth is refused in
-    // configApply(), a rule across two Settings.
+    // sharing the Sabertooth's wire beside another Foot Drive is a rule across
+    // Settings, in configApply().
     PA_MEMBER("domeRotationMember", "components.domeRotation.member", "drot_member", AtReboot,
               System, SystemConfig, dome_rotation_member, COMPONENT_CATEGORY_DOME_ROTATION,
               "is not a dome rotation product this firmware can drive"),
+    // How the SyRen 10 is wired (#607): sharing the Sabertooth's wire (the
+    // default, which every droid that stored the SyRen before this Setting was
+    // on) or on the dome pin. A way of wiring, not a second member
+    // (include/dome_rotation_member.h), bound with the member at start; the
+    // ISDT ESC70 ignores it.
+    PA_WORDS("domeRotationProtocol", "components.domeRotation.protocol", "drot_proto", AtReboot,
+             System, SystemConfig, dome_rotation_protocol, kDomeRotationProtocolWords,
+             (uint8_t)DomeRotationProtocol::DePacketSerial),
 #endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST
