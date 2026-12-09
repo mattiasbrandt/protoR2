@@ -77,8 +77,9 @@ not issues, so each start under --brief writes {name, issue, slug, role,
 herdr, address, brief, started}, and the check asks Herdr whether a recorded
 agent is still open (`herdr agent list` names in the TUI, `hc ls --json`
 addresses in the app), once per product. A listing of any other shape
-refuses the start: read as empty, it would let a second agent in. It lives in /tmp beside the build lock's record
-(/tmp/protor2-pio.lock) for the same reason: one machine-wide file every
+refuses the start: read as empty, it would let a second agent in. It lives
+in /tmp beside the build lock's record (/tmp/protor2-pio.lock) for the same
+reason: one machine-wide file every
 worktree's coordinator reads, outside every worktree, and an agent does not
 outlive a reboot, so neither need its record. A start drops its dispatch's
 records of agents the check found closed and the one it --replaces, and every
