@@ -417,31 +417,52 @@
   // pair with an arrow at each end. A servo wire's signal is one conductor
   // running out to the part, so it is one line with one arrow, and so is a
   // one-way lane's, TX alone (laneWire()).
-  const svgLink = (index, { key, ink, pair, silk, detail, name, role, note }) => {
-    const y = TOP + index * ROW_H + ROW_H / 2;
+  //
+  // A wire has one or more `ends`, each the box of a thing on the end of it,
+  // one row apart. More than one is a shared wire - the Foot Drive's TX to a
+  // Sabertooth's S1 and a SyRen 10's (sharedLaneWire()) - drawn as one line
+  // that forks just past the board's edge, with a dot where it forks, so it
+  // reads as one conductor to two places and not as two wires. Only a one-way
+  // wire forks: a pair to two ends is nothing this droid wires. `explain` is
+  // a line under the last branch, `tick` false leaves the ends with no box to
+  // tick (a wire carrying stops only, as its row in the table has none).
+  const FORK_X = BOARD_X + BOARD_W + 10;
+  const svgLink = (row, { key, ink, pair, silk, detail, ends, note, explain = "", tick = true }) => {
+    const y = TOP + row * ROW_H + ROW_H / 2;
+    const endY = (at) => y + at * ROW_H;
     const from = BOARD_X + BOARD_W;
     const to = BOX_X;
     const stroke = `fill="none" style="stroke:${ink}" stroke-width="${pair ? 1.6 : 2.2}"`;
+    const branches = ends.slice(1).map((_, at) => ` M${FORK_X} ${y} V ${endY(at + 1)} H ${to - 10}`).join("");
     const line = pair
       ? `<path class="wd-line" d="M${from + 10} ${y - 2.5} H ${to - 10} ` +
         `M${from + 10} ${y + 2.5} H ${to - 10}" ${stroke}/>`
-      : `<path class="wd-line" d="M${from} ${y} H ${to - 10}" ${stroke}/>`;
-    // An arrowhead with its tip at `tip`, pointing along `dir` (+1 right).
-    const arrow = (tip, dir) =>
-      `<path class="wd-arrow" d="M${tip - dir * 11} ${y - 5} L${tip} ${y} ` +
-      `L${tip - dir * 11} ${y + 5} Z" style="fill:${ink}"/>`;
+      : `<path class="wd-line" d="M${from} ${y} H ${to - 10}${branches}" ${stroke}/>`;
+    // An arrowhead with its tip at `tip`, pointing along `dir` (+1 right), on
+    // the line at height `at`.
+    const arrow = (tip, dir, at = y) =>
+      `<path class="wd-arrow" d="M${tip - dir * 11} ${at - 5} L${tip} ${at} ` +
+      `L${tip - dir * 11} ${at + 5} Z" style="fill:${ink}"/>`;
+    const box = ({ name, role }, at) => {
+      const yy = endY(at);
+      return (
+        `<rect class="wd-box" x="${BOX_X}" y="${yy - BOX_H / 2}" width="${BOX_W}" ` +
+        `height="${BOX_H}" rx="2" fill="${PLATE}" style="stroke:${ink}" stroke-width="1.2"/>` +
+        svgText("wd-name", BOX_X + 12, yy - 3, name, 36, `fill="${INK}" font-size="12" font-weight="600"`) +
+        svgText("wd-role", BOX_X + 12, yy + 12, role, 42, SMALL) +
+        (tick ? svgTick(yy) : "")
+      );
+    };
     return (
       `<g class="wd-link" data-wire="${escAttr(key)}">` +
       line +
-      arrow(to - 1, 1) +
+      ends.map((_, at) => arrow(to - 1, 1, endY(at))).join("") +
       (pair ? arrow(from + 1, -1) : "") +
       svgWireName(y, { silk, detail, ink }) +
       svgText("wd-note", WIRE_TEXT_X, y + 18, note, 60, SMALL) +
-      `<rect class="wd-box" x="${BOX_X}" y="${y - BOX_H / 2}" width="${BOX_W}" ` +
-      `height="${BOX_H}" rx="2" fill="${PLATE}" style="stroke:${ink}" stroke-width="1.2"/>` +
-      svgText("wd-name", BOX_X + 12, y - 3, name, 36, `fill="${INK}" font-size="12" font-weight="600"`) +
-      svgText("wd-role", BOX_X + 12, y + 12, role, 42, SMALL) +
-      svgTick(y) +
+      (ends.length > 1 ? `<circle class="wd-fork" cx="${FORK_X}" cy="${y}" r="3.5" style="fill:${ink}"/>` : "") +
+      ends.map(box).join("") +
+      (explain ? svgText("wd-note", WIRE_TEXT_X, endY(ends.length - 1) + 18, explain, 66, SMALL) : "") +
       `</g>`
     );
   };
@@ -537,8 +558,7 @@
     pair: false,
     silk: output.label,
     detail: output.address,
-    name: partNames(parts, output.parts).join(" + "),
-    role: outputRole(output),
+    ends: [{ name: partNames(parts, output.parts).join(" + "), role: outputRole(output) }],
     note: "signal on the pin, ground to the board's own ground",
   });
 
@@ -557,10 +577,52 @@
     pair: !lane.oneWay,
     silk: lane.label,
     detail: laneDetail(lane),
-    name: lane.name,
-    role: lane.oneWay ? "serial, one way" : "serial, both ways",
+    ends: [{ name: lane.name, role: lane.oneWay ? "serial, one way" : "serial, both ways" }],
     note: laneNote(lane),
   });
+
+  // A product on a lane its own family's toggle does not switch: the SyRen
+  // 10 on packet serial, on the Foot Drive's lane (fittedProducts() below),
+  // the only product that rides a lane not its own.
+  const ridesOn = (product, lane) => product.lane === lane.key && product.home !== lane.key;
+
+  // The packet serial wire, shared (#606). One TX lands on S1 of every
+  // controller on it, and each answers only its own address, set on its DIP
+  // switches: the Foot Drive's Sabertooth at 128, the dome's SyRen 10 at 129
+  // (include/de_packet.h kDeAddressFeet and kDeAddressDome; each one's wiring
+  // card, docs/products.yaml). No payload reports either number, so this is a
+  // copy that moves with that header. Keyed by family, as the firmware picks
+  // the address by the job and never by the product.
+  const PACKET_SERIAL_INPUT = "S1";
+  const PACKET_SERIAL_ADDRESS = Object.freeze({ foot_drive: 128, dome_rotation: 129 });
+  // In plain words, with no Dimension Engineering term left unexplained
+  // (operator, 2026-12-09: "Most does not know what 'packet-serial' is"):
+  // the line under the wire names every product on it, and the line under
+  // its last branch says what "address" in their boxes means.
+  const sharedNote = (ends) => `${ends.map((end) => end.name).join(" and ")} share this TX wire, and ground`;
+  const SHARED_EXPLAIN = "Each listens only to messages for its address, set by DIP switch.";
+
+  // The lane's wire to each controller on it, the lane's own product first,
+  // each box named with its job and its address. With the lane switched off
+  // only the riders are on it, and the wire reads stops only with its reason,
+  // as the links table's row does (linkRows()), with no box to tick there
+  // either: the table's row has none (#601).
+  const sharedLaneWire = (lane, order, products) => {
+    const ends = products
+      .filter((product) => product.lane === lane.key && (lane.on || ridesOn(product, lane)))
+      .sort((a, b) => Number(ridesOn(a, lane)) - Number(ridesOn(b, lane)))
+      .map((product) => {
+        const address = PACKET_SERIAL_ADDRESS[product.family];
+        const job = ridesOn(product, lane) ? product.title || product.name : lane.name;
+        return {
+          name: product.name,
+          role: [job, PACKET_SERIAL_INPUT, address ? `address ${address}` : ""].filter(Boolean).join(" · "),
+        };
+      });
+    const wire = { ...laneWire(lane, order), ends };
+    if (!lane.on) return { ...wire, note: `${STOPS_ONLY} · ${laneOffReason(lane)}`, tick: false };
+    return ends.length > 1 ? { ...wire, note: sharedNote(ends), explain: SHARED_EXPLAIN } : wire;
+  };
 
   // A UART is crossed: this board's TX lands on the far end's RX (docs/pin_map.md,
   // "Dome Control slip ring wiring").
@@ -579,14 +641,24 @@
   // (operator, 2026-09-29: "foot drive is now set to "not fitted" so why is
   // then wiring drawing still listing it as wired?"). The printed sheet, from
   // this same list, leaves both out too.
+  //
+  // One link is drawn while it is not fitted: the Foot Drive's lane with a
+  // SyRen 10 on packet serial bound, which carries the SyRen's stops then
+  // (#586, #598), to the SyRen only. The rule holds for every other link
+  // (#606).
   const hasPart = (output) => output.parts.length > 0;
 
   const sheetWires = (model = {}) => {
-    const { parts = [], outputs = [] } = model;
+    const { parts = [], outputs = [], products = [] } = model;
     const order = wireOrder(model);
     return [
       ...outputs.filter(hasPart).map((output) => outputWire(output, { parts, order })),
-      ...loomRows(model).filter((lane) => lane.on).map((lane) => laneWire(lane, order)),
+      ...loomRows(model).flatMap((lane) => {
+        if (lane.oneWay && products.some((product) => ridesOn(product, lane))) {
+          return [sharedLaneWire(lane, order, products)];
+        }
+        return lane.on ? [laneWire(lane, order)] : [];
+      }),
     ];
   };
 
@@ -600,15 +672,24 @@
   // (operator, 2026-09-19 on #411: "it would make more sense for it to name and
   // title the actual board name"). Until the lineup has answered there is no
   // name to give, and the title waits rather than guessing one.
+  //
+  // A shared wire is one wire and takes a row for each of its ends, so the
+  // picture is as tall as its boxes and still counts it once.
   const wiresDiagramHtml = (wires, made, boardName) => {
     if (wires.length === 0) return "";
-    const height = diagramHeight(wires.length);
+    const rows = wires.reduce((sum, wire) => sum + wire.ends.length, 0);
+    const height = diagramHeight(rows);
     const title = `The wires: ${plural(wires.length, ["wire", "wires"])} leaving ${boardName || "the Body Controller"}`;
+    let row = 0;
     return (
       svgOpen(title, height) +
       svgHead(boardName, made) +
-      svgBoard(wires.length, plural(wires.length, ["wire", "wires"])) +
-      wires.map((wire, index) => svgLink(index, wire)).join("") +
+      svgBoard(rows, plural(wires.length, ["wire", "wires"])) +
+      wires.map((wire) => {
+        const link = svgLink(row, wire);
+        row += wire.ends.length;
+        return link;
+      }).join("") +
       svgFoot(height) +
       `</svg>`
     );
@@ -704,9 +785,11 @@
   // SyRen dome stops, the wake byte alone on its tick, then a stop every tick,
   // and nothing else, so a restart mid-turn still stops the dome; no firmware
   // fallback turns it (src/tasks/drive.cpp, #586, #598; operator 2026-12-07
-  // on #572, and 2026-12-08 on #601). The reason beside it is in
-  // Configuration's words for the same case (data/configuration.js
-  // paintDomeNeedsFeet()), so the two pages agree (#582).
+  // on #572, and 2026-12-08 on #601). The drawing reads it the same, on the
+  // wire it still draws to the SyRen (sharedLaneWire(), #606). The reason
+  // beside it is in Configuration's words for the same case
+  // (data/configuration.js paintDomeNeedsFeet()), so the two pages agree
+  // (#582).
   const STOPS_ONLY = "stops only";
   const laneOffReason = (lane) => `${lane.name} not fitted`;
 
@@ -1122,6 +1205,9 @@
 
   // One row per serial link the drawing shows, and only those: the same
   // lanes sheetWires() draws, so no drawn wire is covered only by a caveat.
+  // Bar one: the Foot Drive's lane not fitted and carrying a SyRen 10's stops
+  // is drawn and has no row here. Packet serial is written and never read
+  // (loomRows()), so there is nothing for the droid to report on it.
   const laneRow = (lane, input) => {
     const { status, words, soundName } = input;
     const readers = window.PAHealthSignals;
