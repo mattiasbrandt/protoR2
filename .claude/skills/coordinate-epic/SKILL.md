@@ -118,7 +118,8 @@ refusal; each answer was sound on its own terms, and their sum was first
 shown to him on the page, where he rejected it (#576; #606 and #607 fixed
 it).
 
-**Your own text is read against the code before it is sent**, the same way:
+**Your own text is read against the code before it is sent**, the same way
+as a criterion:
 every pin sentence, rework instruction and ride-along you add. Each of these
 cost a full round on 2026-12-08/09 (#605): a ride-along rejected as a HIGH
 regression (#598), a wrong rework premise the worker rightly blocked on
@@ -473,8 +474,10 @@ Nothing is pushed to origin until the operator explicitly says so.
 **The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
 until the pane review of its final head approves. Then mark it ready
 (`gh pr ready`): that starts the factory review once, on that head.
-`.github/workflows/claude-review.yml` reviews when a PR opens or leaves draft,
-and on `@claude review`; a PR opened as a draft starts nothing. Request
+`.github/workflows/claude-review.yml` reviews on three triggers: the PR opens
+or leaves draft; the `claude-review` label is added (not on a draft); and an
+`@claude review` comment, which runs even on a draft. So a PR opened as a
+draft starts nothing by itself, but the draft does not stop a request. Request
 another `@claude review` only after a rework that changed behaviour, never for
 nits (Critic step 8). The factory's own rework loop (`claude-rework.yml`)
 requests its re-review itself; do not add one on top. **Why:** the factory
