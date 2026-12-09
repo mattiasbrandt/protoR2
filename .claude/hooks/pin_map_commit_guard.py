@@ -13,8 +13,11 @@ whole Bash call, though, so `git add docs/pin_map.md && git commit -m ...` -
 the explicit per-file add the slice workflow teaches - has not staged anything
 yet when it looks. So when the command also stages (a `git add` before the
 commit, `commit -a`/`--all`, or either path named in the command), the files
-that differ from HEAD in the working tree count too. Both drift tools read the
-working tree, not the index, so that is also what they check.
+that differ from HEAD in the working tree count too. The commit's message is
+words, not options: `-a` or a pin path inside it stages nothing, so every
+`-m`/`--message` text is blanked before the commit's options are read, and
+they are read up to the next command. Both drift tools read the working
+tree, not the index, so that is also what they check.
 
 A failure of the make call is never swallowed: a drift failure denies with the
 checks' own output, and a make that cannot run (no such target, no make, a
@@ -25,7 +28,12 @@ repository"; otherwise it passes. A commit that
 provably lands in another repository is left alone, the rule
 commit_message_guard.py applies to the commit format.
 
-The make timeout sits under the hook's own timeout in .claude/settings.json.
+Every subprocess has a timeout, and their worst case sits under the 60 s
+.claude/settings.json gives this hook, since a hook that times out does not
+block and the commit would go through unchecked: two 5 s git calls in
+commit_message_guard._targets_other_repo(), at most three 5 s git calls here
+(GIT_TIMEOUT_S) and the 25 s make (MAKE_TIMEOUT_S), 50 s in all. Each
+timeout denies.
 """
 
 import json
@@ -41,16 +49,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from commit_message_guard import (  # noqa: E402
     COMMIT_CMD_PATTERN,
+    HEREDOC_MSG_PATTERN,
+    MESSAGE_ARG_PATTERN,
     _git_args_and_cwd,
     _targets_other_repo,
 )
 
 PIN_FILES = ("docs/pin_map.md", "include/config.h")
 CHECKS = ("check-pin-drift", "check-board-label-drift")
-# The two checks take about 1.5 s; settings.json gives this hook 60 s.
-MAKE_TIMEOUT_S = 45
+# The two checks take about 1.5 s. The sum with the git calls is in the
+# docstring: keep it under settings.json's 60 s for this hook.
+MAKE_TIMEOUT_S = 25
+GIT_TIMEOUT_S = 5
 # A `git add` earlier in the same command line.
 GIT_ADD_PATTERN = re.compile(r"(^|[;&|(]\s*|\s)git(\s+-\S+(\s+\S+)?)*\s+add(\s|$)")
+# The option that carries a message, at the start of a message match.
+MESSAGE_OPTION_PATTERN = re.compile(r"\s*(--message|-[A-Za-z]*m)")
+# Where the commit's own command ends.
+COMMAND_END_PATTERN = re.compile(r"[;&|\n]")
 # commit -a / --all, alone or in a short cluster (-am, -qam).
 COMMIT_ALL_PATTERN = re.compile(r"(?:^|\s)(?:--all|-[A-Za-z]*a[A-Za-z]*)(?=\s|$|=|[\"'])")
 OUTPUT_TAIL_LINES = 20
@@ -75,7 +91,7 @@ def _git(git_args: list[str], cwd: str, *args: str) -> str:
         # LC_ALL=C: _unresolved_may_carry_pins() matches git's "not a git
         # repository", which a translated locale would reword (review L2).
         proc = subprocess.run(["git", *git_args, *args], cwd=cwd, capture_output=True,
-                              text=True, timeout=10, env=dict(os.environ, LC_ALL="C"))
+                              text=True, timeout=GIT_TIMEOUT_S, env=dict(os.environ, LC_ALL="C"))
     except (OSError, subprocess.SubprocessError) as err:
         raise GitError(f"git {' '.join(args)}: {err}") from err
     if proc.returncode != 0:
@@ -86,13 +102,25 @@ def _git(git_args: list[str], cwd: str, *args: str) -> str:
     return proc.stdout
 
 
+def _commit_options(cmd: str, commit: re.Match) -> str:
+    """The commit's own arguments, up to the next command, with every message
+    text blanked: the option that carries it stays, so `-am` still reads as
+    `-a`, and `git commit -m "msg" -a`, which git accepts, still counts."""
+    rest = cmd[commit.end():]
+    for pattern in (HEREDOC_MSG_PATTERN, MESSAGE_ARG_PATTERN):
+        rest = pattern.sub(lambda m: f" {MESSAGE_OPTION_PATTERN.match(m.group(0))[1]} ''", rest)
+    return COMMAND_END_PATTERN.split(rest, maxsplit=1)[0]
+
+
 def _stages_in_command(cmd: str, commit: re.Match) -> bool:
     """True when this command line can stage files before its commit runs."""
-    if GIT_ADD_PATTERN.search(cmd[: commit.start()]):
+    before = cmd[: commit.start()]
+    if GIT_ADD_PATTERN.search(before):
         return True
-    if COMMIT_ALL_PATTERN.search(cmd[commit.end():]):
+    options = _commit_options(cmd, commit)
+    if COMMIT_ALL_PATTERN.search(options):
         return True
-    return any(path in cmd for path in PIN_FILES)
+    return any(path in before or path in options for path in PIN_FILES)
 
 
 def _pin_files_in_commit(cmd: str, commit: re.Match, git_args: list[str], cwd: str) -> list[str]:
