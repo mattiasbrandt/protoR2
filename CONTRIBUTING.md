@@ -346,10 +346,12 @@ SBUS/RMT spec compliance gate:
 - [ ] Commit messages follow Conventional Commits format
 - [ ] No credentials in any file
 - [ ] No `config.h` TBD placeholder values replaced with guesses
-- [ ] If the branch carries any `feat` (or a breaking change): `CHANGELOG.md`
-  updated in the `[Unreleased]` section. This is load-bearing, not tidiness —
-  merging it releases a minor or major version, and an empty `[Unreleased]`
-  fails that release (see "Versioning and releases"). A `fix`-only branch needs
+- [ ] If the branch or the pull request's title carries any `feat` (or a
+  breaking change): `CHANGELOG.md` updated in the `[Unreleased]` section. This
+  is load-bearing, not tidiness — merging it releases a minor or major version,
+  and an empty `[Unreleased]` fails that release (see "Versioning and
+  releases"). Verification's `changelog` job fails the pull request on it
+  first. A `fix`-only branch needs
   no entry: its release notes are generated from the commit subjects
 
 **Breaking changes**
