@@ -976,16 +976,19 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
             sabertoothBaudRate(system.sabertooth_baud) > kSyren10FastestBaud) {
             // The sentence follows the half the request moved, as above: the
             // dome product points to the baud, the baud to a slower rate or
-            // another dome product.
+            // the dome pin. The field is the setting sent, as the conflict
+            // refusal above names it.
             if (domeMemberSent || domeProtocolSent) {
                 setError(result,
                          "A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's "
                          "baud to 38400 or slower first.",
-                         ApplyRefusalReason::Conflict, "domeRotationMember");
+                         ApplyRefusalReason::Conflict,
+                         domeProtocolSent ? "domeRotationProtocol" : "domeRotationMember");
             } else {
                 setError(result,
-                         "A SyRen 10 on the dome cannot hear faster than 38400 baud. Pick 38400 "
-                         "or slower, or another dome product first.",
+                         "A SyRen 10 sharing the Sabertooth's wire cannot hear faster than "
+                         "38400 baud. Pick 38400 or slower, or wire the SyRen to the dome pin "
+                         "first.",
                          ApplyRefusalReason::Conflict, "footDriveBaud");
             }
             return;

@@ -2175,7 +2175,9 @@ Updates supported config fields and persists to NVS.
   While a `syren10` shares the Sabertooth's wire (`domeRotationProtocol`
   `de_packet_serial`, saved), anything but `sabertooth_2x32` is saved and
   moves it to the dome pin: the same request stores `domeRotationProtocol`
-  `rc_pwm` (#607). Nothing is refused, and the builder rewires the SyRen.
+  `rc_pwm` (#607). Nothing is refused unless the same request sends
+  `domeRotationMember` or `domeRotationProtocol` (below); the builder rewires
+  the SyRen.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.
@@ -2202,8 +2204,8 @@ Updates supported config fields and persists to NVS.
   `reason` `conflict`:
   `{"ok":false,"error":"The SyRen 10 can share the Sabertooth's wire only when the Foot Drive is a Sabertooth. Wire it to the dome pin instead."}`.
   The same sharing pair beside a `footDriveBaud` above `38400` - sent, else
-  saved - is `400` with `field` `domeRotationMember` and `reason` `conflict`
-  (#585):
+  saved - is `400` with `field` `domeRotationProtocol` (else
+  `domeRotationMember`, whichever was sent) and `reason` `conflict` (#585):
   `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   A SyRen 10 on the dome pin hears no baud and is never refused for one.
   Saved immediately, **takes effect at the next reboot**. A `syren10` saved on
@@ -2246,7 +2248,7 @@ Updates supported config fields and persists to NVS.
   with `field` `footDriveBaud` and `reason` `out-of-range`. Above `38400`
   while a `syren10` shares the Sabertooth's wire - sent, else saved - is `400`
   with `field` `footDriveBaud` and `reason` `conflict` (#585):
-  `{"ok":false,"error":"A SyRen 10 on the dome cannot hear faster than 38400 baud. Pick 38400 or slower, or another dome product first."}`.
+  `{"ok":false,"error":"A SyRen 10 sharing the Sabertooth's wire cannot hear faster than 38400 baud. Pick 38400 or slower, or wire the SyRen to the dome pin first."}`.
   The other Foot Drives ignore it. Declared on both boards, like
   `footDriveMember`.
   Saved immediately, **takes effect at the next reboot**.
