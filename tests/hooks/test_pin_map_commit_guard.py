@@ -89,6 +89,15 @@ class PinMapCommitGuard(unittest.TestCase):
         out = self.decide('git add docs/pin_map.md && git commit -m "fix(hw): move a pin"')
         self.assertEqual(out["permissionDecision"], "deny")
 
+    def test_an_unresolved_directory_denies_only_when_a_pin_path_may_be_in_it(self):
+        self.edit("README.md")
+        git(self.repo, "add", "README.md")
+        self.assertIsNone(self.decide('cd "$NO_SUCH_VAR_605" && git commit -m "docs(plan): x"'))
+        self.edit("docs/pin_map.md")
+        git(self.repo, "add", "docs/pin_map.md")
+        out = self.decide('cd "$NO_SUCH_VAR_605" && git commit -m "fix(hw): x"')
+        self.assertEqual(out["permissionDecision"], "deny")
+
     def test_checks_that_cannot_run_deny_with_the_error(self):
         (self.repo / "Makefile").write_text("other:\n\t@true\n")
         self.edit("docs/pin_map.md")

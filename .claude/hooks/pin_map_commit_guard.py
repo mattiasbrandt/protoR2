@@ -18,8 +18,9 @@ working tree, not the index, so that is also what they check.
 
 A failure of the make call is never swallowed: a drift failure denies with the
 checks' own output, and a make that cannot run (no such target, no make, a
-timeout) denies with that error. So does a commit whose directory cannot be
-worked out (a `cd $VAR`), since its files cannot be listed. A commit that
+timeout) denies with that error. A commit whose directory cannot be worked out
+(a `cd $VAR`) is denied only when the command names a pin path or the session
+directory's index holds one; otherwise it passes. A commit that
 provably lands in another repository is left alone, the rule
 commit_message_guard.py applies to the commit format.
 
@@ -98,6 +99,21 @@ def _pin_files_in_commit(cmd: str, commit: re.Match, git_args: list[str], cwd: s
     return [path for path in PIN_FILES if path in names]
 
 
+def _unresolved_may_carry_pins(cmd: str, session_cwd: str) -> bool:
+    """For a commit whose directory cannot be resolved: does the command name
+    a pin path, or does the session directory's index hold one? Otherwise it
+    passes, as commit_message_guard.py lets such a commit through (#605
+    review F5). A session directory outside any repository has no index to
+    hold one."""
+    if any(path in cmd for path in PIN_FILES):
+        return True
+    try:
+        staged = _git([], session_cwd, "diff", "--cached", "--name-only").splitlines()
+    except GitError:
+        return False
+    return any(path in staged for path in PIN_FILES)
+
+
 def _tail(text: str) -> str:
     return "\n".join(text.strip().splitlines()[-OUTPUT_TAIL_LINES:])
 
@@ -119,9 +135,10 @@ def main() -> int:
         return 0
     located = _git_args_and_cwd(cmd, commit, session_cwd)
     if located is None:
-        _deny("Commit blocked: the pin map guard could not work out the directory this commit "
-              "runs in (a `cd` or `-C` with an unresolved variable), so it cannot tell whether "
-              f"{' or '.join(PIN_FILES)} is in it. Commit from a literal path.")
+        if _unresolved_may_carry_pins(cmd, session_cwd):
+            _deny("Commit blocked: the pin map guard could not work out the directory this "
+                  "commit runs in (a `cd` or `-C` with an unresolved variable), and "
+                  f"{' or '.join(PIN_FILES)} may be in it. Commit from a literal path.")
         return 0
     git_args, cwd = located
 
