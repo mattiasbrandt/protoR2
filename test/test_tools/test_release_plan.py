@@ -398,5 +398,51 @@ class NotesTest(unittest.TestCase):
             self.assertIn("built before this fix", notes)
 
 
+class ChangelogCheckTest(unittest.TestCase):
+    """A pull request into main whose merge cuts a minor or major release must
+    carry its words under [Unreleased]: #589 merged with it empty and the
+    v1.9.0 release failed (#605 fix 11). main takes squash merges, judged by
+    the PR title, and merge commits, judged by the branch's commits."""
+
+    def branch(self, tmp, subject, unreleased):
+        repo = _make_repo(tmp)
+        (repo / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## [Unreleased]\n{unreleased}\n## [1.2.0] - 2026-09-06\n\n- old\n")
+        _git(repo, "add", "CHANGELOG.md")
+        _commit(repo, "docs(plan): open the CHANGELOG section")
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        _commit(repo, subject)
+        return repo, base
+
+    def check(self, repo, base, title):
+        return _run(repo, "changelog", "--base", base, "--head", "HEAD", "--title", title)
+
+    def test_a_feat_commit_with_an_empty_unreleased_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base = self.branch(tmp, "feat(drive): a new drive", "")
+            code, _, err = self.check(repo, base, "Epic #558: drives")
+            self.assertEqual(code, 1)
+            self.assertIn("[Unreleased]", err)
+
+    def test_a_feat_title_over_chore_commits_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base = self.branch(tmp, "chore(ci): tooling", "")
+            code, _, err = self.check(repo, base, "feat(drive): a new drive (#558)")
+            self.assertEqual(code, 1)
+            self.assertIn("[Unreleased]", err)
+
+    def test_a_feat_with_words_under_unreleased_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base = self.branch(tmp, "feat(drive): a new drive", "\n### Added\n- A drive.\n")
+            code, _, err = self.check(repo, base, "feat(drive): a new drive (#558)")
+            self.assertEqual(code, 0, err)
+
+    def test_a_patch_or_no_release_needs_no_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base = self.branch(tmp, "fix(web): stop the thing", "")
+            code, _, err = self.check(repo, base, "fix(web): stop the thing (#600)")
+            self.assertEqual(code, 0, err)
+
+
 if __name__ == "__main__":
     unittest.main()

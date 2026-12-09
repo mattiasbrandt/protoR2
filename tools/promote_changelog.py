@@ -80,19 +80,33 @@ def has_section(content, version):
     return bool(pattern.search(content))
 
 
+def unreleased_body(content, release):
+    """Return the `[Unreleased]` section's text, stripped.
+
+    `release` names what would publish it ("version 1.3.0", "the minor
+    release this pull request cuts") for the refusal. Raises PromoteError
+    when the section has no content -- the one emptiness test, shared with
+    tools/release_plan.py's `changelog` check, which fails the pull request
+    before the merge rather than the release after it (#605).
+    """
+    _, body_start, body_end = _find_unreleased(content)
+    body = content[body_start:body_end].strip()
+    if not body:
+        raise PromoteError(
+            f"{UNRELEASED_HEADING} is empty, so {release} has nothing to "
+            "say for itself. Write the section before the change that bumps the "
+            "minor or major version reaches main."
+        )
+    return body
+
+
 def promote(content, version, date):
     """Return CHANGELOG.md with `[Unreleased]` renamed to `[version] - date`.
 
     Raises PromoteError when the Unreleased section has no content.
     """
-    heading_start, body_start, body_end = _find_unreleased(content)
-    body = content[body_start:body_end].strip()
-    if not body:
-        raise PromoteError(
-            f"{UNRELEASED_HEADING} is empty, so version {version} has nothing to "
-            "say for itself. Write the section before the change that bumps the "
-            "minor or major version reaches main."
-        )
+    heading_start, _, body_end = _find_unreleased(content)
+    body = unreleased_body(content, f"version {version}")
     return (
         content[:heading_start]
         + f"{UNRELEASED_HEADING}\n\n"

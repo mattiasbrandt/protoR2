@@ -7,7 +7,8 @@ name: Verification
 # Shape (#473, #355): `changes` sorts the changed files into one class per
 # job (tools/ci_changes.py); the two boards and the checks run as parallel
 # jobs on the shared setup (.github/actions/setup), each board job and each
-# classed check only when its class is on; the final job, named
+# classed check only when its class is on; `changelog` runs on every pull
+# request and nothing else (#605); the final job, named
 # `verification` because protect-main requires that name, writes the summary,
 # posts the pull request comment and is the gate. It fails on any job that
 # failed, was cancelled, or was skipped for any reason but its own class
@@ -646,11 +647,74 @@ jobs:
           fi
           echo "All checks passed."
 
+  # A pull request whose merge cuts a minor or major release must carry its
+  # words under CHANGELOG.md's `## [Unreleased]`: #589 merged with it empty
+  # and the v1.9.0 release failed after the merge (#605). The bump is judged
+  # from the pull request's commits (a merge commit) and the title (a squash
+  # merge), since main takes both. A job of its own, on every pull request
+  # whatever its files, Markdown-only included: it needs the history, which
+  # the other jobs' shallow checkouts do not have, and no build setup.
+  # The workflow does not run on a title edit (no `edited` in `types`, which
+  # would restart the board builds on every body edit too), so a title
+  # changed to `feat` after the last push is first judged by the next push,
+  # or by auto-release's own promotion, which fails on the same empty section.
+  # A run started by hand (`workflow_dispatch`), even on a pull request's
+  # branch, skips this job, and the gate accepts that skip on any event but
+  # `pull_request`: such a run can report a green `verification` without a
+  # CHANGELOG judgment. The pull request's own required check still comes
+  # from its `pull_request` run, which always judges.
+  changelog:
+    name: changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      # The merge GitHub builds for the pull request, `refs/pull/<n>/merge`,
+      # which is checkout's default ref for this event. main receives the
+      # merge, not the head: a branch cut before a release still carries the
+      # released words under [Unreleased] at its head, and the merge takes
+      # main's emptied section (#605). Its first parent is main as it is now,
+      # so HEAD^1..HEAD is the pull request's own commits, never a released
+      # `feat` a stale base.sha would pull in. History for that range, no
+      # blobs beyond the merge's tree.
+      - name: ⬇️ Checkout the merge with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      # The title goes through env, and as `--title=`, so a title starting
+      # with `-` is a value, not an option. The check's last lines reach the
+      # run summary and the pull request comment as `reason`; its status is
+      # the job's. A HEAD that is not a merge fails rather than judge a
+      # single commit's range.
+      - name: 📝 CHANGELOG entry for the release this merge cuts
+        id: check
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          rc=0
+          if git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            out=$(python3 tools/release_plan.py changelog --base "$(git rev-parse 'HEAD^1')" \
+              --head HEAD --title="$TITLE" 2>&1) || rc=$?
+          else
+            out="HEAD is not the pull request's merge commit, so its [Unreleased] is not what main receives."
+            rc=1
+          fi
+          printf '%s\n' "$out"
+          { echo 'reason<<REASON_EOF'; printf '%s\n' "$out" | tail -n 5; echo 'REASON_EOF'; } >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
   # ── Gate ───────────────────────────────────────────────────────────────────
 
   verification:
     name: verification
-    needs: [changes, artoo, firebeetle2, checks]
+    needs: [changes, artoo, firebeetle2, checks, changelog]
     # always(), not !cancelled(): a skipped required check counts as passed,
     # so a cancelled run must still reach this job and fail here. The bot
     # guard repeats the one on `changes`, since always() would otherwise run
@@ -668,6 +732,8 @@ jobs:
           ARTOO_RESULT: ${{ needs.artoo.result }}
           FIREBEETLE2_RESULT: ${{ needs.firebeetle2.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
+          CHANGELOG_RESULT: ${{ needs.changelog.result }}
+          CHANGELOG_REASON: ${{ needs.changelog.outputs.reason }}
           ARTOO_ROWS: ${{ needs.artoo.outputs.rows }}
           FIREBEETLE2_ROWS: ${{ needs.firebeetle2.outputs.rows }}
           CHECKS_ROWS: ${{ needs.checks.outputs.rows }}
@@ -703,6 +769,16 @@ jobs:
             job artoo "$ARTOO_RESULT"
             job firebeetle2 "$FIREBEETLE2_RESULT"
             job checks "$CHECKS_RESULT"
+            job changelog "$CHANGELOG_RESULT"
+            # In a fence, backticks swapped out so nothing closes it: the
+            # reason quotes the pull request's commit subjects and title,
+            # and an @name there must not notify anyone from the bot.
+            if [ "$CHANGELOG_RESULT" != success ] && [ -n "$CHANGELOG_REASON" ]; then
+              echo ""
+              echo '```'
+              printf '%s\n' "$CHANGELOG_REASON" | tr '`' "'"
+              echo '```'
+            fi
             echo ""
             echo "| | Check | Command | Class | Status |"
             echo "|---|---|---|---|---|"
@@ -733,9 +809,10 @@ jobs:
 
       # `changes` and `checks` must succeed. A board job skipped passes only
       # when `changes` positively said `boards=false`; an empty or missing
-      # answer fails closed. Skipped, failed or cancelled for any other
-      # reason fails the required check. `checks` judges its own skipped
-      # steps by their classes.
+      # answer fails closed. `changelog` must succeed on a pull request and
+      # is skipped on any other event. Skipped, failed or cancelled for any
+      # other reason fails the required check. `checks` judges its own
+      # skipped steps by their classes.
       - name: 🚦 Gate - fail if any job did not succeed
         if: always()
         env:
@@ -743,11 +820,17 @@ jobs:
           ARTOO_RESULT: ${{ needs.artoo.result }}
           FIREBEETLE2_RESULT: ${{ needs.firebeetle2.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
+          CHANGELOG_RESULT: ${{ needs.changelog.result }}
           BOARDS: ${{ needs.changes.outputs.boards }}
+          EVENT: ${{ github.event_name }}
         run: |
           failed=()
           [ "$CHANGES_RESULT" = success ] || failed+=("changes ($CHANGES_RESULT)")
           [ "$CHECKS_RESULT" = success ] || failed+=("checks ($CHECKS_RESULT)")
+          if [ "$CHANGELOG_RESULT" != success ] &&
+             ! { [ "$CHANGELOG_RESULT" = skipped ] && [ "$EVENT" != pull_request ]; }; then
+            failed+=("changelog ($CHANGELOG_RESULT)")
+          fi
           for job in "artoo $ARTOO_RESULT" "firebeetle2 $FIREBEETLE2_RESULT"; do
             name=${job% *} result=${job#* }
             [ "$result" = success ] && continue

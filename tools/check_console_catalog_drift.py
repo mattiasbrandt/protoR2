@@ -21,10 +21,11 @@ A row the generator refuses - a `console: excluded:` reason outside its fixed
 list, or a `console: page:` that is not a page in SURFACES (data/shell.js) - is
 reported here too, as the finding it is.
 
-A description too long for the Console's help reader is reported too: `help
-<op>` clamps it into a fixed buffer and answers `description_truncated`, which
-the native suite catches only when it runs (#603). The size is read from that
-buffer's declaration rather than copied here, so the two cannot drift apart.
+A display name, description or executor too long for the Console's help
+reader is reported too: `help <op>` clamps each into a fixed buffer and answers
+`<field>_truncated`, which the native suite catches only when it runs (#603,
+#605). Each size is read from that buffer's declaration rather than copied
+here, so the two cannot drift apart.
 
 The slice gate carries this through tools/check_action_registry_drift.py, the
 way that check carries check_wiring_cards_drift.
@@ -41,36 +42,44 @@ import generate_console_catalog as gen  # noqa: E402  (after the path insert abo
 
 
 HELP_READER_PATH = gen.REPO_ROOT / "src" / "console" / "console_module.cpp"
-# The local consoleEmitHelpForOperation() clamps a row's description into.
-DESCRIPTION_BUFFER_RE = re.compile(r"\bchar\s+description\[(\d+)\]")
+# The locals consoleEmitHelpForOperation() clamps a row's prose fields into,
+# keyed by the help file's field name: {field: the buffer's C name}.
+HELP_BUFFERS = {"display_name": "displayName", "description": "description",
+                "executor": "executor"}
+HELP_BUFFER_RE = re.compile(r"\bchar\s+(" + "|".join(HELP_BUFFERS.values()) + r")\[(\d+)\]")
 
 
 def rel(path: Path) -> str:
     return path.relative_to(gen.REPO_ROOT).as_posix()
 
 
-def description_buffer_size(source: str) -> int | None:
-    """The help reader's description buffer in bytes, NUL included; None unless
-    `source` declares exactly one."""
-    sizes = DESCRIPTION_BUFFER_RE.findall(source)
-    return int(sizes[0]) if len(sizes) == 1 else None
+def help_buffer_sizes(source: str) -> dict[str, int | None]:
+    """Each help field's buffer in bytes, NUL included: {field: size}. A field
+    is None unless `source` declares its buffer exactly once."""
+    found: dict[str, list[int]] = {buffer: [] for buffer in HELP_BUFFERS.values()}
+    for buffer, size in HELP_BUFFER_RE.findall(source):
+        found[buffer].append(int(size))
+    return {field: found[buffer][0] if len(found[buffer]) == 1 else None
+            for field, buffer in HELP_BUFFERS.items()}
 
 
-def check_description_lengths(entries, buffer_size: int, errors: list[str]) -> None:
-    """Append a finding for every description the help reader would clamp.
+def check_help_field_lengths(entries, sizes: dict[str, int], errors: list[str]) -> None:
+    """Append a finding for every help field the help reader would clamp.
 
-    Measured as the help file's field - escaped, UTF-8 - because those are the
-    bytes the reader copies. A `{output}` row is composed with a board label
-    first; those rows are a short sentence, and this does not model the label."""
-    limit = buffer_size - 1
+    Measured as the help file writes the field - escaped, UTF-8 - because
+    those are the bytes the reader copies (gen.help_prose_fields()). A
+    display name or description naming `{output}` is composed with a board
+    label first; those rows are short, and this does not model the label."""
     for entry in entries:
-        length = len(gen.help_description(entry.get("description", "")).encode("utf-8"))
-        if length > limit:
-            errors.append(
-                f"{entry['name']}'s description is {length} bytes; `help` truncates past "
-                f"{limit} (char description[{buffer_size}] in {rel(HELP_READER_PATH)}), "
-                "so shorten it"
-            )
+        for field, text in gen.help_prose_fields(entry).items():
+            limit = sizes[field] - 1
+            length = len(text.encode("utf-8"))
+            if length > limit:
+                errors.append(
+                    f"{entry['name']}'s {field} is {length} bytes; `help` truncates past "
+                    f"{limit} (char {HELP_BUFFERS[field]}[{sizes[field]}] in "
+                    f"{rel(HELP_READER_PATH)}), so shorten it"
+                )
 
 
 def check(errors: list[str]) -> int:
@@ -98,13 +107,14 @@ def check(errors: list[str]) -> int:
                 f"{len(built)} generated); regenerate it, never edit it by hand"
             )
 
-    buffer_size = description_buffer_size(HELP_READER_PATH.read_text(encoding="utf-8"))
-    if buffer_size is None:
-        errors.append(f"{rel(HELP_READER_PATH)} no longer declares exactly one "
-                      "`char description[N]`; teach this check where the help reader's "
-                      "buffer went")
+    sizes = help_buffer_sizes(HELP_READER_PATH.read_text(encoding="utf-8"))
+    lost = [HELP_BUFFERS[field] for field, size in sizes.items() if size is None]
+    if lost:
+        errors.extend(f"{rel(HELP_READER_PATH)} no longer declares exactly one "
+                      f"`char {buffer}[N]`; teach this check where the help reader's "
+                      "buffer went" for buffer in lost)
     else:
-        check_description_lengths(gen.load_registry(gen.REGISTRY_PATH), buffer_size, errors)
+        check_help_field_lengths(gen.load_registry(gen.REGISTRY_PATH), sizes, errors)
     return len(outputs)
 
 

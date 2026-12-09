@@ -33,6 +33,13 @@ class GithubPathClasses(unittest.TestCase):
                      ".github/ISSUE_TEMPLATE/bug.yml"):
             self.assertEqual(classes(path), set(), path)
 
+    def test_the_claude_hooks_run_the_tooling_tests(self):
+        # `make test-tools` runs tests/hooks/, which runs these hooks; the
+        # rest of .claude/ stays inert (#605 review of PR #608, 6).
+        for path in (".claude/hooks/pin_map_commit_guard.py", ".claude/settings.json"):
+            self.assertEqual(classes(path), {"tools"}, path)
+        self.assertEqual(classes(".claude/agents/code-reviewer.md"), set())
+
     def test_an_unnamed_path_still_fails_closed(self):
         self.assertEqual(classes("somewhere/new.txt"), ALL)
         self.assertEqual(classes(".github/scripts/decide.sh"), ALL)
