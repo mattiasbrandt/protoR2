@@ -90,6 +90,25 @@ class PinMapCommitGuard(unittest.TestCase):
         out = self.decide('git add docs/pin_map.md && git commit -m "fix(hw): move a pin"')
         self.assertEqual(out["permissionDecision"], "deny")
 
+    def test_a_message_containing_dash_a_with_an_unstaged_pin_edit_is_not_denied(self):
+        # ` -a ` inside the message is words, not `commit -a`: the unstaged
+        # pin map edit is not in this commit (#605 review of PR #608, 4).
+        self.edit("docs/pin_map.md")
+        (self.repo / "DRIFT").write_text("")
+        self.edit("README.md")
+        git(self.repo, "add", "README.md")
+        self.assertIsNone(self.decide('git commit -m "docs(plan): say what -a stages"'))
+
+    def test_a_git_add_between_two_commits_on_one_line_is_counted(self):
+        # The second commit is not checked on its own, so what the `git add`
+        # before it stages counts here.
+        self.edit("docs/pin_map.md")
+        (self.repo / "DRIFT").write_text("")
+        self.edit("README.md")
+        git(self.repo, "add", "README.md")
+        out = self.decide('git commit -m "docs(plan): a" && git add -A && git commit -m "fix(hw): b"')
+        self.assertEqual(out["permissionDecision"], "deny")
+
     def test_an_unresolved_directory_denies_only_when_a_pin_path_may_be_in_it(self):
         self.edit("README.md")
         git(self.repo, "add", "README.md")

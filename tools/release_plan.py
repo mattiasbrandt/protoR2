@@ -32,11 +32,15 @@ verified <sha>    May main's tip be tagged on the strength of a green
                   touching only the version JSON or CHANGELOG.md (#473).
 changelog         Does a pull request into main carry the CHANGELOG words
                   its merge would publish? A minor or major bump with an
-                  empty `## [Unreleased]` at the head fails, before the merge
+                  empty `## [Unreleased]` at --head fails, before the merge
                   rather than in the release after it (#605). The bump is
-                  judged from the branch's commits (a merge commit brings
-                  them to main) and the pull request's title (a squash merge
-                  makes it the one commit main sees).
+                  judged from the commits in --base..--head (a merge commit
+                  brings them to main) and the pull request's title (a squash
+                  merge makes it the one commit main sees). Verification
+                  passes the merge GitHub builds as --head and its first
+                  parent, main now, as --base: the merge is what main
+                  receives, and a branch's own head can still hold words
+                  main has since released.
 
 Every subcommand is safe to run standalone against a checkout:
 
@@ -44,7 +48,7 @@ Every subcommand is safe to run standalone against a checkout:
     python3 tools/release_plan.py tier v1.2.1
     python3 tools/release_plan.py notes v1.2.1
     python3 tools/release_plan.py verified 1a2b3c4
-    python3 tools/release_plan.py changelog --base origin/main --head HEAD --title "feat(x): y"
+    python3 tools/release_plan.py changelog --base origin/main --head HEAD --title="feat(x): y"
 
 Tag vocabulary matches tools/extract_version.py: only `v[0-9]*` names a
 release. The repo's other tags (safepoint markers, sync-conflict leftovers)
@@ -539,8 +543,8 @@ def _cmd_verified(args):
 
 
 def _cmd_changelog(args):
-    """Exit 1 when the merge would cut a minor or major release and the
-    head's `[Unreleased]` is empty; 0 otherwise, saying why."""
+    """Exit 1 when the merge would cut a minor or major release and
+    `[Unreleased]` at --head is empty; 0 otherwise, saying why."""
     commits = commits_in(args.repo, args.base, args.head)
     judged = commits + [{"subject": args.title, "body": ""}]
     bump = bump_for(judged)
@@ -599,8 +603,12 @@ def main(argv=None):
     changelog = sub.add_parser(
         "changelog", help="does a pull request carry the CHANGELOG words its release needs?"
     )
-    changelog.add_argument("--base", required=True, help="the pull request's base commit")
-    changelog.add_argument("--head", required=True, help="the pull request's head commit")
+    changelog.add_argument(
+        "--base", required=True,
+        help="where the pull request's commits start: main, the merge's first parent in CI")
+    changelog.add_argument(
+        "--head", required=True,
+        help="the commit whose CHANGELOG.md main would receive: the merge, in CI")
     changelog.add_argument(
         "--title", required=True,
         help="the pull request's title: a squash merge's subject on main",

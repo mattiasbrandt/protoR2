@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import herdr_capped_agent  # noqa: E402
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
 
 def _env_without_herdr():
     return {k: v for k, v in os.environ.items() if k not in ("HERDR_ENV", "HC_TERMINAL_ID")}
@@ -169,6 +171,15 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         if cmd[:3] == ["herdr", "agent", "start"]:
             self.started.append(cmd[3])
             return json.dumps({"result": {"agent": {"agent_status": "idle"}}})
+        if cmd[:3] == ["herdr", "agent", "list"]:
+            # The real listing's shape (fixtures/herdr_agent_list.json): an
+            # unnamed agent beside the named ones the record holds.
+            names = self.live
+            if names is None:
+                names = {a["name"] for a in json.loads(self.record.read_text())["agents"]}
+            agents = [{"agent": "claude", "pane_id": "wD:p1"}]
+            agents += [{"agent": "claude", "name": n, "pane_id": "wD:p2"} for n in sorted(names)]
+            return json.dumps({"id": "cli:agent:list", "result": {"agents": agents}})
         return ""
 
     def start(self, *extra, name="w605t2"):
@@ -177,8 +188,6 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
                 mock.patch.object(herdr_capped_agent, "AGENT_RECORD", self.record), \
                 mock.patch.object(herdr_capped_agent, "AGENT_RECORD_LOCK",
                                   self.record.with_suffix(".lock")), \
-                mock.patch.object(herdr_capped_agent, "agent_is_live",
-                                  lambda entry: self.live is None or entry["name"] in self.live), \
                 mock.patch.object(herdr_capped_agent, "run", self.fake_run), \
                 mock.patch.object(herdr_capped_agent, "wait_for_prompt", lambda pane, t: None), \
                 mock.patch.object(herdr_capped_agent, "scope_ok",
@@ -290,6 +299,35 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
                  for a in json.loads(self.record.read_text())["agents"]}
         self.assertEqual(roles, {"w605t": ("tools", "worker"), "r605s": ("skill", "reviewer"),
                                  "w605t2": ("tools", "reviewer")})
+
+
+
+class HerdrListings(unittest.TestCase):
+    """The one-agent guard reads which agents are open from Herdr's own
+    listings; a listing it cannot read refuses the start rather than read as
+    "none open" and let a second agent in (#605 review of PR #608, finding 2)."""
+
+    def test_the_tui_listing_names_only_its_named_agents(self):
+        out = (FIXTURES / "herdr_agent_list.json").read_text()
+        self.assertEqual(herdr_capped_agent.tui_agent_names(out), {"w605p"})
+
+    def test_the_app_listing_gives_its_live_terminals(self):
+        out = (FIXTURES / "hc_ls.json").read_text()
+        self.assertEqual(herdr_capped_agent.app_live_addresses(out), {"t1", "t2", "t3r"})
+
+    def test_a_tui_listing_of_another_shape_refuses(self):
+        for out in ("not json", "[]", "{}", '{"result": []}', '{"result": {}}',
+                    '{"result": {"agents": {}}}', '{"result": {"agents": ["w605p"]}}'):
+            with self.subTest(out=out), self.assertRaises(SystemExit) as raised:
+                herdr_capped_agent.tui_agent_names(out)
+            self.assertIn(out[:20], str(raised.exception))
+
+    def test_an_app_listing_of_another_shape_refuses(self):
+        for out in ("not json", "[]", "{}", '{"terminals": {}}', '{"terminals": ["t1"]}',
+                    '{"agents": []}'):
+            with self.subTest(out=out), self.assertRaises(SystemExit) as raised:
+                herdr_capped_agent.app_live_addresses(out)
+            self.assertIn(out[:20], str(raised.exception))
 
 
 if __name__ == "__main__":

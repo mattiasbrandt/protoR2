@@ -114,7 +114,9 @@ jobs:
                (checked out).
             2. Make the smallest change that meets every acceptance
                criterion, following the code and conventions around it.
-               Add or update the tests that prove it.
+               Add or update the tests that prove it. A `feat` or breaking
+               (`!`) change writes its entry under CHANGELOG.md's
+               `## [Unreleased]`, or the required `changelog` job fails.
             3. You may not touch firmware or its build: src/, include/,
                lib/, boards/, partitions/, platformio.ini, test/test_native/.
                No PlatformIO is installed. If the ticket needs any of them,
