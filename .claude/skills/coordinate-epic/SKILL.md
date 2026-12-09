@@ -474,6 +474,10 @@ requests its re-review itself; do not add one on top. **Why:** the factory
 review was requested again on new heads while the pane reviews still ran: 6
 requests and 8 reviews on #595, 5 and 8 on #596.
 
+**The closure PR writes the epic's entry under `## [Unreleased]` in
+`CHANGELOG.md`.** #589 merged with it empty: Auto Release worked out a minor
+bump, `promote_changelog.py` refused it, and v1.9.0 failed after the merge.
+
 **A slice is not finished until its pane is closed.** The sequence is one
 motion, in this order: accept -> tick the criteria -> merge -> suites green
 on `<base>` -> close the ticket -> **close the worker's and the reviewer's
