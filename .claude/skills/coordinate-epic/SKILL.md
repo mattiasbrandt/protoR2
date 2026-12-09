@@ -123,8 +123,8 @@ every pin sentence, rework instruction and ride-along you add. Each of these
 cost a full round on 2026-12-08/09 (#605): a ride-along rejected as a HIGH
 regression (#598), a wrong rework premise the worker rightly blocked on
 (#600), two stale ticket sentences (#601), and refusal advice that steered a
-P4 command outside the build lock (#596 rework 10). The brief tells the worker to stop on such a
-sentence; catching it before sending saves the round.
+P4 command outside the build lock (#596 rework 10). The brief tells the
+worker to stop on such a sentence; catching it before sending saves the round.
 
 ## Dispatch by label (the software factory's implementer task)
 
@@ -359,7 +359,8 @@ reporting passes that never ran. In the worker's worktree, personally:
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
    slice's worktree, once per ticket; a re-review goes to the same reviewer
    with `--prompt-file`, naming the new head (Assignment). It reads
-   `.claude/agents/code-reviewer.md` for the standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
+   `.claude/agents/code-reviewer.md` for the standard, edits nothing, and
+   writes `/tmp/review-<n>.md` ending in
    `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
    its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
@@ -428,7 +429,8 @@ reporting passes that never ran. In the worker's worktree, personally:
   verification, not implementation skill. Either supply a ready-made harness
   yourself and require its output pasted verbatim in the report, or take the
   design decision back and re-slice. A new model or effort means a new agent,
-  so it needs the operator's ok (Assignment, one worker per ticket). A third variation of a rejected category is never assigned.
+  so it needs the operator's ok (Assignment, one worker per ticket). A third
+  variation of a rejected category is never assigned.
 
 ## Integration (serialized - you alone)
 
@@ -481,8 +483,8 @@ bump, `promote_changelog.py` refused it, and v1.9.0 failed after the merge.
 **A slice is not finished until its pane is closed.** The sequence is one
 motion, in this order: accept -> tick the criteria -> merge -> suites green
 on `<base>` -> close the ticket -> **close the worker's and the reviewer's
-Herdr panes** (and their tab once that was its last pane). Before closing, check the worker is
-genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
+Herdr panes** (and their tab once that was its last pane). Before closing,
+check the worker is genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
 `git branch --merged <base>`, its ticket closed. An idle pane left open reads
 as a worker still holding the slice, and the next wave's tab lands beside a
 ghost. Close only panes and tabs you created; another session may be in a
