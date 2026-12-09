@@ -32,7 +32,10 @@ COMMIT_CMD_PATTERN = re.compile(
     r"(^|\s)git(?P<flags>" + _GIT_GLOBAL_FLAGS + r")\s+commit(\s|$)"
 )
 # A `cd <dir>` earlier in the same command, e.g. `cd ../repo && git commit`.
-CD_PATTERN = re.compile(r"""(?:^|[;&|(]\s*)cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)""")
+# A newline separates commands too: a multi-line command (a heredoc, then
+# `cd sub && ...`) otherwise skipped that cd and resolved a later `cd ../..`
+# from the wrong directory (#605).
+CD_PATTERN = re.compile(r"""(?:^|[;&|(\n]\s*)cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)""")
 # Git global flags that change which repository the commit lands in.
 _REPO_FLAGS = ("-C", "--git-dir", "--work-tree")
 # -m, --message, and a short cluster whose last letter is m (-qam, -am).

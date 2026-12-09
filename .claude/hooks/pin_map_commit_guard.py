@@ -75,8 +75,10 @@ def _git(git_args: list[str], cwd: str, *args: str) -> str:
     except (OSError, subprocess.SubprocessError) as err:
         raise GitError(f"git {' '.join(args)}: {err}") from err
     if proc.returncode != 0:
-        raise GitError(f"git {' '.join(args)} exited {proc.returncode}: "
-                       f"{(proc.stderr or proc.stdout).strip()}")
+        # The first line: outside a repository git answers a usage error with
+        # its whole option list.
+        first = ((proc.stderr or proc.stdout).strip().splitlines() or [""])[0]
+        raise GitError(f"git {' '.join(args)} in {cwd} exited {proc.returncode}: {first}")
     return proc.stdout
 
 
