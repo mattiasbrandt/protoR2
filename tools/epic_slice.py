@@ -47,14 +47,17 @@ prerequisite failed prints SKIP:
   comment   posts the comment file on the issue
   pin       appends "- <date> <slice head>: merged into <base> as <merge>,
             pushed|NOT pushed; met <list> of <count>" to the pin's attempt log
-  label     removes `in-progress`
+  label     removes `in-progress` once no criterion of the issue is left
+            unticked; with one open (another slice of the issue still
+            running), keeps it and says which
   tabs      closes the --tabs tabs (Herdr TUI)
   worktree  restores the version stamps in the slice's worktree, then
             `git worktree remove` (no --force; the branch is kept)
 
 A re-run after a partial failure repeats nothing that already happened: an
 already merged branch, ticked boxes, a comment with the same text and a pin
-line already present are each reported OK and left alone.
+line already present are each reported OK and left alone. Drop --tabs from a
+re-run whose tabs were closed: a label that names no tab is refused.
 
 It does not run the suites and it does not close the issue: the skill's
 Integration section runs the suites on <base> after this, and closes the
@@ -365,12 +368,15 @@ class Steps:
         print(f"[epic-slice] SKIP {step}: {why}")
 
     def attempt(self, step: str, action) -> bool:
-        """Run action() -> detail; a StepFailed or PinError is this step's FAIL."""
+        """Run action() -> detail. Any failure a step can meet is its FAIL: a
+        command, the pin, a body the criteria cannot be read from, or output
+        that does not parse. After the merge a traceback would leave the
+        remaining steps undone with no list of them."""
         try:
             self.ok(step, action())
             return True
-        except (StepFailed, PinError) as err:
-            self.fail(step, str(err))
+        except (StepFailed, PinError, Refused, KeyError, ValueError) as err:
+            self.fail(step, str(err) or type(err).__name__)
             return False
 
 
@@ -452,8 +458,25 @@ def do_comment(plan: Plan) -> str:
 def do_label(plan: Plan) -> str:
     if IN_PROGRESS not in plan.labels:
         return f"#{plan.issue} does not carry {IN_PROGRESS}"
+    # An issue can carry several slices: while a criterion is open, another
+    # slice may still be in flight, and the label is what says so.
+    body = json.loads(run(["gh", "issue", "view", str(plan.issue), "--json", "body"],
+                          cwd=plan.base_wt))["body"]
+    lines = body.splitlines(keepends=True)
+    open_ = [n for n, i in enumerate(criteria(body), 1) if BOX_RE.match(lines[i]).group(2) == " "]
+    if open_:
+        return (f"kept {IN_PROGRESS}: criteria {','.join(map(str, open_))} are open;"
+                " the last slice's close removes it")
     run(["gh", "issue", "edit", str(plan.issue), "--remove-label", IN_PROGRESS], cwd=plan.base_wt)
     return f"removed {IN_PROGRESS}"
+
+
+def do_pin(plan: Plan, pushed: bool) -> str:
+    merge_sha = run(["git", "rev-parse", "--short=8", "HEAD"], cwd=plan.base_wt)
+    met = ",".join(map(str, plan.met))
+    line = (f"- {today()} {plan.branch_sha[:8]}: merged into {plan.base} as {merge_sha},"
+            f" {'pushed' if pushed else 'NOT pushed'}; met {met} of {plan.count}.")
+    return append_attempt(plan.issue, plan.slug, line, plan.base_wt)
 
 
 def do_worktree(plan: Plan) -> str:
@@ -486,11 +509,7 @@ def close(plan: Plan) -> int:
             steps.ok("push", f"not pushed (--no-push); {plan.base} is ahead of origin")
         steps.attempt("tick", lambda: do_tick(plan))
         steps.attempt("comment", lambda: do_comment(plan))
-        merge_sha = run(["git", "rev-parse", "--short=8", "HEAD"], cwd=plan.base_wt)
-        met = ",".join(map(str, plan.met))
-        line = (f"- {today()} {plan.branch_sha[:8]}: merged into {plan.base} as {merge_sha},"
-                f" {'pushed' if pushed else 'NOT pushed'}; met {met} of {plan.count}.")
-        steps.attempt("pin", lambda: append_attempt(plan.issue, plan.slug, line, plan.base_wt))
+        steps.attempt("pin", lambda: do_pin(plan, pushed))
         steps.attempt("label", lambda: do_label(plan))
         if not plan.tabs:
             steps.ok("tabs", "none named")

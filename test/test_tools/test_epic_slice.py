@@ -214,7 +214,9 @@ class Close(unittest.TestCase):
         self.assertIn(line, pin)
         self.assertLess(pin.index(line), pin.index("//Claude Code"))
         self.assertEqual(pin.count("//Claude Code"), 1, pin)
-        self.assertNotIn("in-progress", self.gh.labels)
+        # Criteria 2 and 4 are open, so another slice may still be in flight.
+        self.assertIn("in-progress", self.gh.labels)
+        self.assertIn("kept in-progress: criteria 2,4 are open", out)
         self.assertEqual(self.herdr.closed, ["w1:t2"])
         self.assertFalse(self.wt.exists(), out)
 
