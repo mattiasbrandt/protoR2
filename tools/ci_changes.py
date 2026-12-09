@@ -54,7 +54,10 @@ rather than guessed from the directory name:
 - The tooling tests read far more than `tools/`: they scan `src/` and
   `include/`, read `data/`, `docs/*.yaml`, `bench/`, `test/playwright/` and
   `tests/fixtures/`, and `.github/workflows/`; `make test-tools` also runs
-  `tests/hooks/`. `.github/actions/` and this file turn everything on: they
+  `tests/hooks/`, which runs `.claude/hooks/` (wired by
+  `.claude/settings.json`), and `tools/make_brief.py`'s tests render the
+  coordinate-epic skill's two brief templates. The rest of `.claude/` is
+  inert. `.github/actions/` and this file turn everything on: they
   define the jobs. So does `verification.yml`, unless `--base-workflow` gives
   its copy at the range's base and the two differ only in the `changes` job,
   which runs on every event and so is exercised by the run itself; then it
@@ -394,6 +397,14 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
                 ".github/actionlint.yaml", ".github/zizmor.yml"} or _under(path, ".github/ISSUE_TEMPLATE/"):
         return NONE, "repository configuration no job reads"
 
+    # Above the inert .claude/ below: `make test-tools` runs tests/hooks/,
+    # which runs these hooks, and settings.json wires them. make_brief.py
+    # renders the two brief templates, and its tests read the result.
+    if _under(path, ".claude/hooks/") or path in {
+            ".claude/settings.json",
+            ".claude/skills/coordinate-epic/worker-brief.md",
+            ".claude/skills/coordinate-epic/reviewer-brief.md"}:
+        return ("tools",), "a hook, its wiring or a brief template the tooling tests run"
     # Inert: nothing a job builds or runs reads them.
     if _under(path, ".claude/", ".agents/") or path in {"LICENSE", "skills-lock.json"}:
         return NONE, "agent instructions, their lock file, or licence"
