@@ -104,6 +104,32 @@ class TestsFirst(_StubbedPin):
         self.assertNotIn("or to add a test or a mutation patch", brief)
         self.assertEqual(make_brief.leftover_placeholders(brief), [])
 
+    def refused(self, template_body, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = Path(tmp) / "t.md"
+            template.write_text("header\n\n---\n\n" + template_body)
+            out = Path(tmp) / "brief.md"
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                rc = make_brief.main(["--issue", "355", "--slug", "355rr", "--worktree", "w",
+                                      "--base", "b", "--out", str(out),
+                                      "--template", str(template), *extra])
+            self.assertEqual(rc, 1)
+            self.assertFalse(out.exists())
+            return err.getvalue()
+
+    def test_a_block_missing_a_marker_is_refused_in_both_modes(self):
+        # Followed by a good block, a broken one once swallowed the text
+        # between them in one mode and left no marker behind (#605 review F1).
+        good = "{IF_TESTS_FIRST}\nb1\n{ELSE}\nb2\n{END_IF}\n"
+        for missing, broken, word in (
+                ("{ELSE}", "{IF_TESTS_FIRST}\na1\n{END_IF}\n", "{END_IF}"),
+                ("{END_IF}", "{IF_TESTS_FIRST}\na1\n{ELSE}\na2\n", "{IF_TESTS_FIRST}")):
+            for extra in ((), ("--tests-first",)):
+                with self.subTest(missing=missing, flag=extra):
+                    err = self.refused("pre\n" + broken + "BETWEEN\n" + good + "post\n", *extra)
+                    self.assertIn(word, err)
+
     def test_without_the_flag_the_banner_stays(self):
         brief = self.render()
         self.assertIn("DO NOT ADD A TEST OR A MUTATION PATCH", brief)

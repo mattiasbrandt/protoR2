@@ -16,11 +16,12 @@ line. `{owner}` and
 command. Everything ticket-specific stays in the ticket.
 
 `--tests-first` keeps the first part of each `{IF_TESTS_FIRST}` /
-`{ELSE}` / `{END_IF}` block, each marker on a line of its own; without it the
-second part stays, the #464 "do not add a test" rule. Pass it exactly when the
-ticket's criteria name a test, never on your own judgment (#605: a
-hand-edited override block did this before). A marker a broken block leaves
-behind is a placeholder, so the brief is refused.
+`{ELSE}` / `{END_IF}` block, each marker alone on its line; without it the
+second part stays, the #464 "do not add a test" rule. When to pass it is
+SKILL.md's rule (Assignment). A block out of order (a missing `{ELSE}` or
+`{END_IF}`, a marker with no block open, a block inside a block) is refused
+in both modes, naming the line. A marker sharing its line with other text is
+not read as one and is refused as a leftover placeholder.
 
 ---
 

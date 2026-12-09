@@ -30,13 +30,16 @@ The tool refuses to write a brief that still holds a {...} placeholder. The one
 exception is gh's own {owner} and {repo}, which gh fills when the worker runs
 the command.
 
---tests-first is for a ticket whose criteria name a test, and only then. The
-template carries `{IF_TESTS_FIRST}` / `{ELSE}` / `{END_IF}` blocks, each
-marker on a line of its own: the flag keeps each block's first part (write the
-named tests first, show each fails on the base, then make it pass), and
-without it the second part stays (#464's "do not add a test"). Both texts live
-in the template, so a brief never needs a hand-edited override block (#605).
-A marker a malformed block leaves behind is itself a {...} placeholder, so the
+--tests-first picks between the two texts of each `{IF_TESTS_FIRST}` /
+`{ELSE}` / `{END_IF}` block in the template: the flag keeps the first part
+(write the named tests first), and without it the second part stays (#464's
+"do not add a test"). When to pass it is coordinate-epic SKILL.md's rule
+(Assignment). Both texts live in the template, so a brief never needs a
+hand-edited override block (#605). The blocks are read line by line, each
+marker alone on its line, and a block out of order (a missing `{ELSE}` or
+`{END_IF}`, a marker with no block open, a block inside a block) is refused,
+naming the line, in both modes. A marker that shares its line with other text
+is not read as one; it stays in the brief as a {...} placeholder, and the
 refusal above covers it.
 
     python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <branch> \
@@ -81,10 +84,7 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 GH_PLACEHOLDERS = {"{owner}", "{repo}"}
 RULE = "\n---\n"
-# One --tests-first block; re.DOTALL lets a part span lines, and the lazy
-# groups stop each block at its own markers, so a template may hold several.
-TESTS_FIRST_BLOCK_RE = re.compile(
-    r"^\{IF_TESTS_FIRST\}\n(.*?)^\{ELSE\}\n(.*?)^\{END_IF\}\n", re.MULTILINE | re.DOTALL)
+IF_MARKER, ELSE_MARKER, END_MARKER = "{IF_TESTS_FIRST}", "{ELSE}", "{END_IF}"
 
 
 def pin_marker(slug: str) -> str:
@@ -238,13 +238,49 @@ def review_file(issue: int) -> str:
     return f"/tmp/review-{issue}.md"
 
 
+def pick_tests_first(body: str, tests_first: bool) -> str:
+    """Keep one part of each --tests-first block: the first with the flag,
+    the second without. Read line by line rather than by pattern, because a
+    pattern let a block missing one marker run on into the next block and
+    drop the text between them in one of the two modes (#605 review F1).
+    Raises ValueError naming the line of the first marker out of order; line
+    numbers count from the brief's first line, below the `---` rule."""
+    out: list[str] = []
+    part, opened = None, 0  # part: None outside a block, else "first" or "second"
+    for number, line in enumerate(body.splitlines(keepends=True), 1):
+        marker = line.rstrip("\n")
+        if marker == IF_MARKER:
+            if part is not None:
+                raise ValueError(f"line {number}: {IF_MARKER} inside the block opened on line"
+                                 f" {opened}; close that one with {END_MARKER} first")
+            part, opened = "first", number
+        elif marker == ELSE_MARKER:
+            if part != "first":
+                where = (f"a second {ELSE_MARKER} in the block opened on line {opened}"
+                         if part else f"{ELSE_MARKER} with no {IF_MARKER} open")
+                raise ValueError(f"line {number}: {where}")
+            part = "second"
+        elif marker == END_MARKER:
+            if part is None:
+                raise ValueError(f"line {number}: {END_MARKER} with no {IF_MARKER} open")
+            if part == "first":
+                raise ValueError(f"line {number}: the block opened on line {opened} has no"
+                                 f" {ELSE_MARKER} before its {END_MARKER}")
+            part = None
+        elif part is None or (part == "first") == tests_first:
+            out.append(line)
+    if part is not None:
+        raise ValueError(f"the block opened on line {opened} has no {END_MARKER}")
+    return "".join(out)
+
+
 def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
            fences: list[str] | None = None, tests_first: bool = False) -> str:
     """Return the brief: the template body below its first rule, filled."""
     if RULE not in template:
         raise ValueError("template has no '---' rule separating the header from the brief")
     body = template.split(RULE, 1)[1].lstrip("\n")
-    body = TESTS_FIRST_BLOCK_RE.sub(lambda m: m.group(1 if tests_first else 2), body)
+    body = pick_tests_first(body, tests_first)
     values = {
         "{ISSUE}": str(issue),
         "{WORKTREE}": worktree,
@@ -351,9 +387,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"make_brief: warning: {warning}", file=sys.stderr)
 
     template = args.template or (REVIEW_TEMPLATE if args.review else TEMPLATE)
-    brief = render(template.read_text(encoding="utf-8"), issue=args.issue,
-                   slug=args.slug, worktree=worktree, base=args.base, fences=fences,
-                   tests_first=args.tests_first)
+    try:
+        brief = render(template.read_text(encoding="utf-8"), issue=args.issue,
+                       slug=args.slug, worktree=worktree, base=args.base, fences=fences,
+                       tests_first=args.tests_first)
+    except ValueError as err:
+        print(f"make_brief: refusing to write; {template}: {err}", file=sys.stderr)
+        return 1
     left = [p for p in leftover_placeholders(brief) if p not in sections]
     if left:
         print(f"make_brief: refusing to write; unfilled placeholders: {', '.join(left)}",
