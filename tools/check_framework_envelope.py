@@ -125,8 +125,12 @@ def declared_overrides(ini: str, env: str) -> dict[str, str]:
     return overrides
 
 
-def resolved_sdkconfig_path(env: str) -> Path:
+def resolved_sdkconfig_path(env: str, core: Path | None = None) -> Path:
     """Locate the sdkconfig the framework libs for this env were built with.
+
+    `core` is the core dir the build actually ran in, when the caller knows it
+    (tools/pio_lock.py does: PLATFORMIO_CORE_DIR can point a build elsewhere).
+    Without it the registry's core_dir for the env's platform decides.
 
     Each chip target gets its own PLATFORMIO_CORE_DIR (see the Makefile), so the
     path depends on which platform the env belongs to - reading the artoo core
@@ -151,7 +155,8 @@ def resolved_sdkconfig_path(env: str) -> Path:
             core_dir = spec.get("core_dir", core_dir)
             break
 
-    core = Path(os.path.expanduser(core_dir))
+    if core is None:
+        core = Path(os.path.expanduser(core_dir))
     return core / "packages" / "framework-arduinoespressif32-libs" / chip / "sdkconfig"
 
 

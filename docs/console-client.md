@@ -242,6 +242,18 @@ it is missing. A file that is already there is **never overwritten**: a replayed
 row cannot quietly replace a before-the-flash copy with an after one, so give
 each run its own directory. `tasks/` is gitignored and a natural home for one.
 
+**Pacing.** The droid resets connections that arrive faster than about 8 a
+second, so the client leaves at least 0.15 s between one `http` step's
+connection and the next, and retries a GET's reset once after 0.5 s (printed
+as `[HTTP-RETRY]`): any reset or close before the droid answers. A POST is
+never sent again. Any reset, or a close without an answer, is a failed step for
+a POST, even one while the request was still being sent: the droid can run a
+route on a body cut short, or reset a connection after its handler has acted,
+and sending a POST again could run a sequence twice. That costs a POST the
+accept limiter refused, which then fails visibly; with the pacing that is rare.
+A sheet needs no `listen` lines to space its `http` steps; a GET's second reset
+is a failed step.
+
 **What it prints.** The step's marker, the answer's status line, then the body
 as the droid sent it:
 
@@ -297,6 +309,7 @@ the `[console] <port> @ ... (scripted)` attach line and any error go to stderr.
 | `--- http <method> <url> [body=b'...'] ---` | An `http` step about to go out, with the exact form body a POST sends. |
 | `HTTP <code> <reason> (<n> bytes, <type>)` | The droid's answer to it, followed by the body as sent. Any status is an answer. |
 | `--- kept <path> (<n> bytes, HTTP <code>) ---` | The answer was written to `<path>` in `--run-dir`. |
+| `[HTTP-RETRY] GET <url>: <why>; trying once more in <n>s (...)` | A GET's reset, which the client resends once (see Pacing). A POST never gets this line. |
 | `[HTTP-FAILED] <method> <url>: <why>` | No answer at all, or one that could not be kept. The run carries on. |
 | `[HTTP-SKIPPED] <method> <path>: --no-http ...` | Nothing was sent: `--no-http` said this board has no network. |
 
@@ -380,7 +393,11 @@ runnable by an agent with nobody at the bench. It applies on top of `--rows`. An
 `http` step needs no person, so it never makes a row manual - but a selected row
 that has one needs `--http-base` (and `--run-dir` if it keeps an answer), or
 `--no-http` on a board with no network; `make bench-rows` passes them as
-`HTTP_BASE=`, `RUN_DIR=` and `NO_HTTP=1`:
+`HTTP_BASE=`, `RUN_DIR=` and `NO_HTTP=1`. `RUN_DIR=` is optional: it defaults to
+`output/bench-rows/<sheet>-<timestamp>` (relative to the current directory). The
+client creates the run directory, and names it on the `RUN-DIR:` header line,
+only when the selected rows keep an answer (and never under `--no-http`, which
+keeps nothing), so a replay that keeps none leaves no empty folder:
 
 ```bash
 make bench-rows BENCH_ROWS=tools/bench_rows/artoo_esp32.txt SKIP_MANUAL=1 \
@@ -438,7 +455,7 @@ IMAGE: firmwareVersion=v1.0.0 fsVersion=fs-v1.0.0
 | `REPO:` | The short HEAD sha of this checkout, plus `(dirty)` if the tree has uncommitted changes. `REPO: UNKNOWN` if there is no git metadata to read. |
 | `BOARD:` | Whatever you passed to `--board`, marked `(asserted)`, or `BOARD: (not asserted)`. The tool never decides this itself - a CP2102 bridge fronts any board and there is nothing to check an assertion against. |
 | `HTTP-BASE:` | Where `http` steps go, when the run has a base (`--http-base`, or `--http`'s). `HTTP-BASE: none (--no-http asserted: http steps are skipped)` under `--no-http`. Absent otherwise. |
-| `RUN-DIR:` | The absolute `--run-dir`, when one was given: where kept answers are. |
+| `RUN-DIR:` | The absolute `--run-dir`, when one was given and a selected row keeps an answer (never under `--no-http`): where kept answers are. |
 | `IMAGE:` | `firmwareVersion` and `fsVersion` fetched from `/api/status`: automatically when the transport is `--http`, or from `--status <base-url>` while staying on serial, or else from `--http-base` when the run has one. Failing that, the label you passed to `--image`. Failing that, `IMAGE: UNKNOWN (not evidence)`. |
 
 **`IMAGE: UNKNOWN (not evidence)` means what it says.** `REPO:` is the sha of the

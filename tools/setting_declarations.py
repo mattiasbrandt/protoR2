@@ -45,6 +45,19 @@ _AUDIO = re.compile(
 _ROW = re.compile(
     r'\{\s*"(?P<key>\w+)",\s*ApplyTiming::(?P<timing>\w+),\s*RowSettingStore::(?P<store>\w+)')
 
+# A helper a Setting declaration opens with: `#define PA_RANGE(form, ...` for a
+# droid Setting, `#define PA_TRACK(name, ...` for an audio one. PA_SETTING_FIELD
+# and PA_ROW_FIELD build a field, not a Setting, and take neither.
+_SETTING_MACRO_DEFINE = re.compile(r"^#define PA_(\w+)\((?:form|name),", re.MULTILINE)
+
+
+def setting_macros(source: Path | None = None) -> list[str]:
+    """The PA_ helper names a Setting is declared with, read from their #defines
+    in src/config_settings.cpp, so a new helper is seen without a list to edit."""
+    text = (source or CONFIG_SETTINGS).read_text(encoding="utf-8")
+    return _SETTING_MACRO_DEFINE.findall(text)
+
+
 # A declaration's timing token (include/apply_timing.h), in the browser's
 # spelling (data/apply_timing.js).
 TIMING_TOKENS = {
