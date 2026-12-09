@@ -42,7 +42,7 @@ herdr agent list | jq -r --arg ws "$ws" '.result.agents[] | select(.workspace_id
 
 (App: `hc ls --all`.) Read each finished worker or review pane
 (`herdr agent read <name or pane id> --source recent-unwrapped --lines 200`;
-`/tmp/review-<n>.md`, or its `.draft` if never finished); route what never
+`/tmp/review-<n>-<s>.md`, or its `.draft` if never finished); route what never
 reached a ticket (critic step 7) before anything else.
 
 ## Epic creation (when starting from findings or a plan)
@@ -233,8 +233,9 @@ from the epic's coordination section rather than from memory.
   A `--brief` start is refused while another agent of the same role is open
   for the same issue and slug: at most one live worker and one live reviewer
   per slice. The issue and slug come from the brief's status marker, the
-  role from the review file only a reviewer brief names, so a slice's own
-  reviewer and a parallel slice of the same issue are not refused.
+  role from the review file only a reviewer brief names
+  (`/tmp/review-<n>-<s>.md`, one per slice), so a slice's own reviewer and a
+  parallel slice of the same issue are not refused.
   `--replaces <old-name>` overrides the refusal and logs the hand-over (#605:
   six cold workers on one PR).
   A `git commit` that stages `docs/pin_map.md` or `include/config.h` first
@@ -366,7 +367,7 @@ reporting passes that never ran. In the worker's worktree, personally:
    slice's worktree, once per slice; a re-review goes to the same reviewer
    with `--prompt-file`, naming the new head (Assignment). It reads
    `.claude/agents/code-reviewer.md` for the standard, edits nothing, and
-   writes `/tmp/review-<n>.md` ending in
+   writes `/tmp/review-<n>-<s>.md` ending in
    `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
    its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
@@ -536,7 +537,7 @@ slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
    python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
    since=$(date -u +%FT%TZ)
    python3 tools/herdr_capped_agent.py --name review-epic-<epic> --cwd <epic checkout> --brief /tmp/brief-review-epic-<epic>.md
-   python3 tools/wait_worker.py --review /tmp/review-<epic>.md --since "$since"
+   python3 tools/wait_worker.py --review /tmp/review-<epic>-epic-<epic>.md --since "$since"
    ```
 
    The instant comes before the reviewer starts (Reporting). Route each
@@ -711,7 +712,7 @@ of several worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
 A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
 to the same path from firing on the last one:
-`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"`.
+`python3 tools/wait_worker.py --review /tmp/review-<n>-<s>.md --since "$since"`.
 
 **A wait's instant is taken before the dispatch it waits for.** This is the
 one rule for every wait on a reviewer or a worker: a first start, a re-review,
@@ -725,7 +726,7 @@ the wait. So record the instant, then dispatch, then wait:
 ```
 since=$(date -u +%FT%TZ)
 python3 tools/herdr_capped_agent.py --name <agent> ...
-python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"
+python3 tools/wait_worker.py --review /tmp/review-<n>-<s>.md --since "$since"
 ```
 
 A wait with `--new-head` or `--gate` reads the worktree's HEAD when it starts,
