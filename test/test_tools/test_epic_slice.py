@@ -1,0 +1,241 @@
+"""tools/epic_slice.py close: one call merges an accepted slice and does its bookkeeping (#594).
+
+git is real: a bare origin, the coordinator's clone with the base checked out,
+and the slice's worktree beside it, the way test_epic_worktree.py drives git.
+gh and herdr are stood in for by swapping `epic_slice.run`, the tool's one
+subprocess seam, the way that file stands in for `gh issue develop`.
+"""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import epic_slice  # noqa: E402
+
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+}
+
+BODY = """## Outcome
+A thing.
+
+- [ ] not a criterion: above the Acceptance heading
+
+## Acceptance
+- [ ] one
+- [ ] two
+  - a note under two, not a box
+- [ ] three
+- [ ] four
+
+//Claude Code Claude Opus 5.5
+"""
+
+PIN = """<!-- coordinator-pin-x -->
+## Coordinator pin
+
+### Attempt log
+- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched on abc.
+
+//Claude Code Claude Opus 5.5
+"""
+
+
+class FakeGitHub:
+    """Issue 9 as gh would show it, and every gh call made against it."""
+
+    def __init__(self):
+        self.body = BODY
+        self.labels = ["in-progress", "chore"]
+        self.comments = [{"id": 101, "body": "unrelated"}, {"id": 102, "body": PIN}]
+        self.calls = []
+        self.fail_on = None
+
+    def writes(self):
+        reads = (["issue", "view"], ["api", "--paginate"])
+        return [c for c in self.calls if c[1:3] not in reads]
+
+    def __call__(self, cmd):
+        self.calls.append(cmd)
+        if self.fail_on and self.fail_on(cmd):
+            raise epic_slice.StepFailed(f"{' '.join(cmd)} exited 1\nHTTP 502")
+        args = cmd[1:]
+        if args[:2] == ["issue", "view"]:
+            return json.dumps({"body": self.body, "state": "OPEN",
+                               "labels": [{"name": n} for n in self.labels]})
+        if args[:2] == ["api", "--paginate"]:
+            return json.dumps([self.comments])
+        if args[:2] == ["issue", "edit"] and "--body-file" in args:
+            self.body = Path(args[args.index("--body-file") + 1]).read_text()
+            return ""
+        if args[:2] == ["issue", "edit"] and "--remove-label" in args:
+            self.labels.remove(args[args.index("--remove-label") + 1])
+            return ""
+        if args[:2] == ["issue", "comment"]:
+            text = Path(args[args.index("--body-file") + 1]).read_text()
+            self.comments.append({"id": 200 + len(self.comments), "body": text})
+            return ""
+        if args[:3] == ["api", "-X", "PATCH"]:
+            cid = int(args[3].rsplit("/", 1)[1])
+            text = json.loads(Path(args[args.index("--input") + 1]).read_text())["body"]
+            next(c for c in self.comments if c["id"] == cid)["body"] = text
+            return ""
+        raise AssertionError(f"unexpected gh call: {cmd}")
+
+
+class FakeHerdr:
+    def __init__(self):
+        self.tabs = [{"tab_id": "w1:t1", "label": "me", "workspace_id": "w1"},
+                     {"tab_id": "w1:t2", "label": "w9", "workspace_id": "w1"},
+                     {"tab_id": "w2:t1", "label": "w9", "workspace_id": "w2"}]
+        self.closed = []
+
+    def __call__(self, cmd):
+        args = cmd[1:]
+        if args[:2] == ["pane", "get"]:
+            return json.dumps({"result": {"pane": {"pane_id": "w1:p1", "tab_id": "w1:t1",
+                                                   "workspace_id": "w1"}}})
+        if args[:2] == ["tab", "list"]:
+            ws = args[args.index("--workspace") + 1]
+            return json.dumps({"result": {"tabs": [t for t in self.tabs
+                                                   if t["workspace_id"] == ws]}})
+        if args[:2] == ["tab", "close"]:
+            self.closed.append(args[2])
+            return ""
+        raise AssertionError(f"unexpected herdr call: {cmd}")
+
+
+class Close(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        env = mock.patch.dict(os.environ, {**GIT_ENV, "HERDR_PANE_ID": "w1:p1"})
+        env.start()
+        self.addCleanup(env.stop)
+        top = Path(self._tmp.name).resolve()
+        self.origin, self.main, self.wt = top / "origin.git", top / "main", top / "wt-9"
+        self.git(top, "init", "-q", "--bare", "-b", "epic/x", str(self.origin))
+        self.git(top, "clone", "-q", str(self.origin), str(self.main))
+        self.git(self.main, "checkout", "-q", "-b", "epic/x")
+        for path in ("data/fw-version.json", "data/fs-version.json", "src/a.txt"):
+            self.write(self.main, path, f"{path}\n")
+        self.commit(self.main, "base")
+        self.git(self.main, "push", "-q", "origin", "epic/x")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/9-x", str(self.wt))
+        self.write(self.wt, "src/a.txt", "the slice\n")
+        self.commit(self.wt, "the slice")
+        self.slice_head = self.git(self.wt, "rev-parse", "HEAD")
+        self.base_before = self.git(self.main, "rev-parse", "epic/x")
+        self.comment = top / "close.md"
+        self.comment.write_text("Merged.\n\n//Claude Code Claude Opus 5.5\n")
+
+        self.gh, self.herdr = FakeGitHub(), FakeHerdr()
+        real_run = epic_slice.run
+
+        def run(cmd, *a, **kw):
+            if cmd[0] == "gh":
+                return self.gh(cmd)
+            if cmd[0] == "herdr":
+                return self.herdr(cmd)
+            return real_run(cmd, *a, **kw)
+
+        patch = mock.patch.object(epic_slice, "run", run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        today = mock.patch.object(epic_slice, "today", lambda: "2026-12-10")
+        today.start()
+        self.addCleanup(today.stop)
+        here = os.getcwd()
+        os.chdir(self.main)
+        self.addCleanup(os.chdir, here)
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", *args], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def write(self, repo, path, text):
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    def commit(self, repo, message):
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", message)
+
+    def close(self, *extra, met="1,3"):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = epic_slice.main(["close", "9", "--base", "epic/x", "--branch", "feat/9-x",
+                                  "--slug", "x", "--met", met,
+                                  "--comment-file", str(self.comment), *extra])
+        return rc, out.getvalue() + err.getvalue()
+
+    def assert_nothing_happened(self, out):
+        self.assertEqual(self.git(self.main, "rev-parse", "epic/x"), self.base_before, out)
+        self.assertEqual(self.gh.writes(), [], out)
+        self.assertEqual(self.herdr.closed, [], out)
+        self.assertTrue(self.wt.is_dir(), out)
+
+    def test_a_dirty_base_checkout_is_refused_before_the_merge(self):
+        self.write(self.main, "src/a.txt", "uncommitted on the base\n")
+        rc, out = self.close()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("src/a.txt", out)
+        self.assert_nothing_happened(out)
+
+    def test_a_partial_met_ticks_only_those_boxes(self):
+        rc, out = self.close("--tabs", "w9")
+        self.assertEqual(rc, 0, out)
+        acceptance = self.gh.body.split("## Acceptance", 1)[1]
+        self.assertIn("- [x] one", acceptance)
+        self.assertIn("- [ ] two", acceptance)
+        self.assertIn("- [x] three", acceptance)
+        self.assertIn("- [ ] four", acceptance)
+        self.assertIn("- [ ] not a criterion", self.gh.body)
+        # The rest of the close, in the same call.
+        tip = self.git(self.main, "rev-parse", "epic/x")
+        self.git(self.main, "merge-base", "--is-ancestor", self.slice_head, tip)
+        self.assertEqual(self.git(self.main, "rev-parse", "origin/epic/x"), tip)
+        self.assertEqual(self.gh.comments[-1]["body"], self.comment.read_text())
+        pin = self.gh.comments[1]["body"]
+        line = f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as {tip[:8]}"
+        self.assertIn(line, pin)
+        self.assertLess(pin.index(line), pin.index("//Claude Code"))
+        self.assertEqual(pin.count("//Claude Code"), 1, pin)
+        self.assertNotIn("in-progress", self.gh.labels)
+        self.assertEqual(self.herdr.closed, ["w1:t2"])
+        self.assertFalse(self.wt.exists(), out)
+
+    def test_a_bad_met_is_refused_before_any_merge(self):
+        for met in ("5", "0", "1,x", ""):
+            with self.subTest(met=met):
+                rc, out = self.close(met=met)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("--met", out)
+                self.assert_nothing_happened(out)
+
+    def test_a_failed_merge_is_reported_and_stops_what_depends_on_it(self):
+        self.write(self.main, "src/a.txt", "the base changed the same line\n")
+        self.commit(self.main, "conflicting base work")
+        self.base_before = self.git(self.main, "rev-parse", "epic/x")
+        rc, out = self.close("--tabs", "w9")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FAIL merge", out)
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "", out)
+        self.assert_nothing_happened(out)
+
+
+if __name__ == "__main__":
+    unittest.main()
