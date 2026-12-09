@@ -285,11 +285,13 @@ constexpr uint8_t UART_PORT_DRIVE = 1;
 constexpr uint8_t UART_PORT_DOME  = 2;
 constexpr uint8_t UART_PORT_AUDIO = 3;
 
-// UART1 — Drive backend (default: hoverboard motor controller, Gen2.x protocol)
-// firebeetle2 has the UART headroom artoo-esp32 lacks: this is this board's
-// default wiring, not a universal fact. A different serial drive backend
-// (e.g. a Sabertooth/Cytron-class motor driver) could be wired here instead
-// on a given build. See ADR 0029's 2026-08-26 amendment.
+// UART1  --  Drive backend (the Foot Drive member's wire)
+// One Foot Drive at a time, picked at runtime and latched at boot (#543, #574):
+// the hoverboard (the default, Gen2.x frames at 115200), the Flipsky Mini V6 MK5
+// (VESC UART to ESC 1, or an R/C pulse per foot on these two pins, #544), or the
+// Sabertooth 2x32 (packet serial, TX only, RX unclaimed, 9600 by default from
+// footDriveBaud, #571, #578). A SyRen 10 on packet serial shares the
+// Sabertooth's TX line at address 129 (#607). See ADR 0029.
 // From spec sheet "Recommended allocation": UART1 = GPIO20/21
 // Cost: ADC1_CHANNEL4/5 (per spec sheet: "Default first lane if no analog input")
 constexpr uint8_t PIN_DRIVE_TX = 20;  // UART1_TX per spec sheet §Recommended allocation
