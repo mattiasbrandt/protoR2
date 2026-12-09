@@ -108,6 +108,14 @@ criterion only as they state it. 2026-12-05: three minted criteria were false -
 against ADR 0029/0042, #542 a refusal against battery-sense code that does not
 exist.
 
+**Your own text is read against the code before it is sent**, the same way:
+every pin sentence, rework instruction and ride-along you add. Each of these
+cost a full round on 2026-12-08/09 (#605): a ride-along rejected as a HIGH
+regression (#598), a wrong rework premise the worker rightly blocked on
+(#600), two stale ticket sentences (#601), and refusal advice that steered a
+P4 command outside the build lock (#596 rework 10). The brief tells the worker to stop on such a
+sentence; catching it before sending saves the round.
+
 ## Dispatch by label (the software factory's implementer task)
 
 This session is the orchestrator of the implementer task in
@@ -367,6 +375,9 @@ reporting passes that never ran. In the worker's worktree, personally:
   what makes the next pickup cheap - maintain it as carefully as the code.
 - First rejection: back to the SAME worker with the defect list, written to a
   file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
+  Read each instruction in that file against the worker's head before sending
+  it (Epic creation, "Your own text"); a premise that is wrong there costs a
+  round (#600).
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness

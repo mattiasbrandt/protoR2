@@ -63,6 +63,12 @@ small code pattern showing how the problem was already solved elsewhere. Work
 from that. It is there precisely so you do not have to reach the same quality
 by iteration.
 
+Coordinator text is a claim. Check every sentence you write against the code
+at your head; if the ticket's, the pin's or a rework's own wording is wrong
+against the code, stop and say so on the issue rather than follow it. On #600
+a rework premise was wrong and the worker was right to block; on #601 two
+ticket sentences were stale against the code.
+
 Verbatim strings are for the production surface, not for test() titles or
 assertions. A test-shaped acceptance list - "assert the four words", "one test
 per checkbox" - is a defect in the ticket: say so on the issue, and do not
