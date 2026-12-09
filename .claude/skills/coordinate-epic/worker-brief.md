@@ -15,6 +15,13 @@ line. `{owner}` and
 `{repo}` are not template placeholders: gh fills them when the worker runs the
 command. Everything ticket-specific stays in the ticket.
 
+`--tests-first` keeps the first part of each `{IF_TESTS_FIRST}` /
+`{ELSE}` / `{END_IF}` block, each marker on a line of its own; without it the
+second part stays, the #464 "do not add a test" rule. Pass it exactly when the
+ticket's criteria name a test, never on your own judgment (#605: a
+hand-edited override block did this before). A marker a broken block leaves
+behind is a placeholder, so the brief is refused.
+
 ---
 
 You are implementing sub-issue #{ISSUE} in the worktree {WORKTREE}.
@@ -42,7 +49,11 @@ that a route installed after mount needs `page.reload()` because
 `python3 tools/css_where.py <selector>`.
 
 PER-SLICE SUITES ARE OFF (#464)
+{IF_TESTS_FIRST}
+This ticket's criteria name tests, so for this slice this paragraph replaces the #464 "do not add a test" rule (#605). Write the tests the ticket names first, and no others: run each on the base and show it fails, then make it pass. Run only those test files, alone, and paste each summary line in your report. Add no mutation patch. Do not run `make test`, `make test-web`, `tools/mutation_verify.py` or any suite beyond those files, and do not set `PROTOR2_SUITES=1`. A slice is accepted when a second agent has read the production diff. One `make build` when something compiles. The existing tests stay in the tree: the coordinator runs the suites once after your slice merges, and CI runs them on the pull request into main.
+{ELSE}
 This overrides every later line that tells you to run `make test`, `make test-web`, `pio test`, `node --test`, `tools/mutation_verify.py`, or to add a test or a mutation patch. Do not run them. Do not write them. `make test` and `make test-web` return immediately and that is correct. A slice is accepted when a second agent has read the production diff. One `make build` when something compiles. The existing tests stay in the tree: the coordinator runs the suites once after your slice merges, and CI runs them on the pull request into main. Do not set `PROTOR2_SUITES=1`.
+{END_IF}
 Two checks still run, and for them this paragraph overrides the lines above. The gate, once, as your last step: its self-tests row runs `make test-tools`, its drift row the action-registry check, and its `web modules load` row loads every `data/*.js` in the web suites' harness: a module that reaches for something the harness stand-ins lack fails it, so fix the module or the stand-in in `test/test_web/helpers/`. And the one suite of a test file your slice edits: `python3 tools/pio_lock.py pio test -e native -f test_native/<suite>` or `node --test --test-timeout=10000 test/test_web/<file>.js`. Paste that suite's summary line in your report.
 
 THE TICKET IS YOUR SOURCE
@@ -99,11 +110,18 @@ rules it replaces actually deleted, did you miss call sites, is the result
 simpler to read than what was there. A module added beside the thing it was
 meant to replace is not the ticket, however well tested it is.
 
+{IF_TESTS_FIRST}
+THE NAMED TESTS COME FIRST. The banner above is the rule: the tests the
+ticket names, failing on the base and passing at your head, and none it does
+not name. You will not be rejected for test naming or structure, and you will
+be rejected for production code that does not do the job.
+{ELSE}
 DO NOT ADD A TEST OR A MUTATION PATCH. The banner above is the rule. You
 will not be rejected for test naming or structure, and you will be rejected
 for production code that does not do the job. A test the ticket already names in one sentence may stay
 in the diff; you do not invent one, and the one suite of that file (the
 banner) is its only run.
+{END_IF}
 Copy, heading words, chip order, timing constants and visual anatomy stay on
 the ticket. The operator looks at the screen and the critic reads the
 production diff.
@@ -307,10 +325,16 @@ VERIFICATION (software-verified cap)
 
 REPORT
 Final status comment: slices with SHAs, the build result when you built, and
-anything you could not prove with the reason. There is no suite block and no
-red-run block, only the one summary line the banner asks for. Keep the comment to the frontier, under about
-20 KB. When it would pass that, post the current text as a new history comment
-and reset the marked one.
+anything you could not prove with the reason.
+{IF_TESTS_FIRST}
+For each named test file, two summary lines: its run on the base, failing,
+and its run at your head, passing. No other suite block.
+{ELSE}
+There is no suite block and no red-run block, only the one summary line the
+banner asks for.
+{END_IF}
+Keep the comment to the frontier, under about 20 KB. When it would pass
+that, post the current text as a new history comment and reset the marked one.
 
 Finish in this order: write the final status comment without the done line;
 run the gate as the last step; then add the done line (editing the status

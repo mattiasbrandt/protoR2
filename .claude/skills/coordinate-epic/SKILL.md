@@ -215,7 +215,12 @@ from the epic's coordination section rather than from memory.
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
-  `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base>`.
+  `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base> [--tests-first]`.
+  Pass `--tests-first` exactly when the ticket's criteria name a test, never
+  on your own judgment: the brief then says to write those tests first and
+  show each fails on the base, in place of the #464 "do not add a test"
+  banner. Without it the banner stays. #605's own brief needed a hand-edited
+  override block for this.
   `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
   (a pane, `tools/gate_in_pane.sh`, the wait for `GATE_EXIT=` and the tail, in one call).
   `python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> [--allow-gate-edit]`.
@@ -248,8 +253,9 @@ from the epic's coordination section rather than from memory.
   prose "Fences" paragraph is no fence: #543's gate ran with none. Pass the
   same `--fenced` to any gate run of your own on that slice. Per-slice
   suites are off (#464): do not put a `--mutations` expectation in the brief
-  and do not grant a waiver so the worker can write a test. A flat test total is
-  the normal result. The gate's suite rows skip themselves.
+  and do not grant a waiver so the worker can write a test; a test the ticket
+  names is `--tests-first`, above. A flat test total is the normal result.
+  The gate's suite rows skip themselves.
 
 ## Pins
 

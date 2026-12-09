@@ -84,6 +84,33 @@ class RenderTemplate(_StubbedPin):
         self.assertEqual(make_brief.leftover_placeholders("{BASE2} {owner}/{repo}"), ["{BASE2}"])
 
 
+class TestsFirst(_StubbedPin):
+    """--tests-first swaps the #464 no-test banner for the tests-first rule (#605)."""
+
+    def render(self, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "brief.md"
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rc = make_brief.main(["--issue", "355", "--slug", "355rr", "--worktree", "w",
+                                      "--base", "b", "--out", str(out), *extra])
+            self.assertEqual(rc, 0)
+            return out.read_text()
+
+    def test_the_flag_replaces_the_banner(self):
+        brief = self.render("--tests-first")
+        self.assertIn("Write the tests the ticket names first", brief)
+        self.assertNotIn("DO NOT ADD A TEST", brief)
+        self.assertNotIn("or to add a test or a mutation patch", brief)
+        self.assertEqual(make_brief.leftover_placeholders(brief), [])
+
+    def test_without_the_flag_the_banner_stays(self):
+        brief = self.render()
+        self.assertIn("DO NOT ADD A TEST OR A MUTATION PATCH", brief)
+        self.assertNotIn("Write the tests the ticket names first", brief)
+        self.assertEqual(make_brief.leftover_placeholders(brief), [])
+
+
 class PinFences(_StubbedPin):
     def brief(self, *comments):
         self.comments = list(comments)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render a worker prompt from the coordinate-epic brief template.
 
-    python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <branch> [--out FILE]
+    python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <branch> \
+        [--tests-first] [--out FILE]
 
 Fills {ISSUE}, {WORKTREE}, {BASE}, {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`),
 {STATUS_MARKER} (`<!-- worker-status-<n>-<s> -->`), {GATE_JSON}
@@ -28,6 +29,15 @@ or makes it post under another slice's status marker (#470).
 The tool refuses to write a brief that still holds a {...} placeholder. The one
 exception is gh's own {owner} and {repo}, which gh fills when the worker runs
 the command.
+
+--tests-first is for a ticket whose criteria name a test, and only then. The
+template carries `{IF_TESTS_FIRST}` / `{ELSE}` / `{END_IF}` blocks, each
+marker on a line of its own: the flag keeps each block's first part (write the
+named tests first, show each fails on the base, then make it pass), and
+without it the second part stays (#464's "do not add a test"). Both texts live
+in the template, so a brief never needs a hand-edited override block (#605).
+A marker a malformed block leaves behind is itself a {...} placeholder, so the
+refusal above covers it.
 
     python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <branch> \
         --focus <file> [--out FILE]
@@ -71,6 +81,10 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 GH_PLACEHOLDERS = {"{owner}", "{repo}"}
 RULE = "\n---\n"
+# One --tests-first block; re.DOTALL lets a part span lines, and the lazy
+# groups stop each block at its own markers, so a template may hold several.
+TESTS_FIRST_BLOCK_RE = re.compile(
+    r"^\{IF_TESTS_FIRST\}\n(.*?)^\{ELSE\}\n(.*?)^\{END_IF\}\n", re.MULTILINE | re.DOTALL)
 
 
 def pin_marker(slug: str) -> str:
@@ -225,11 +239,12 @@ def review_file(issue: int) -> str:
 
 
 def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
-           fences: list[str] | None = None) -> str:
+           fences: list[str] | None = None, tests_first: bool = False) -> str:
     """Return the brief: the template body below its first rule, filled."""
     if RULE not in template:
         raise ValueError("template has no '---' rule separating the header from the brief")
     body = template.split(RULE, 1)[1].lstrip("\n")
+    body = TESTS_FIRST_BLOCK_RE.sub(lambda m: m.group(1 if tests_first else 2), body)
     values = {
         "{ISSUE}": str(issue),
         "{WORKTREE}": worktree,
@@ -277,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--slug", required=True, help="dispatch slug, e.g. 355rr")
     parser.add_argument("--worktree", required=True)
     parser.add_argument("--base", required=True, help="the epic's integration branch")
+    parser.add_argument("--tests-first", action="store_true",
+                        help="the ticket's criteria name a test: the brief says write them "
+                             "first, in place of #464's no-test banner")
     parser.add_argument("--review", action="store_true",
                         help="render the slice reviewer's brief (reviewer-brief.md)")
     parser.add_argument("--focus", type=Path,
@@ -299,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--review needs --focus <file> with the slice's two sections")
     if args.focus is not None and not args.review:
         parser.error("--focus goes with --review")
+    if args.tests_first and args.review:
+        parser.error("--tests-first is for a worker brief, not --review")
 
     sections = {}
     worktree = args.worktree
@@ -332,7 +352,8 @@ def main(argv: list[str] | None = None) -> int:
 
     template = args.template or (REVIEW_TEMPLATE if args.review else TEMPLATE)
     brief = render(template.read_text(encoding="utf-8"), issue=args.issue,
-                   slug=args.slug, worktree=worktree, base=args.base, fences=fences)
+                   slug=args.slug, worktree=worktree, base=args.base, fences=fences,
+                   tests_first=args.tests_first)
     left = [p for p in leftover_placeholders(brief) if p not in sections]
     if left:
         print(f"make_brief: refusing to write; unfilled placeholders: {', '.join(left)}",
