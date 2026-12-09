@@ -118,6 +118,14 @@ class PinMapCommitGuard(unittest.TestCase):
         out = self.decide('cd "$NO_SUCH_VAR_605" && git commit -m "fix(hw): x"')
         self.assertEqual(out["permissionDecision"], "deny")
 
+    def test_an_unresolved_directory_with_a_git_add_before_the_commit_is_denied(self):
+        # The index the add fills cannot be read: the directory is unknown,
+        # and the session's own index does not hold the edit yet.
+        self.edit("docs/pin_map.md")
+        out = self.decide('cd "$NO_SUCH_VAR_605" && git add -A && git commit -m "fix(hw): x"')
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("Commit from a literal path", out["permissionDecisionReason"])
+
     def test_an_unresolved_directory_passes_outside_a_repo_and_denies_a_git_failure(self):
         cmd = 'cd "$NO_SUCH_VAR_605" && git commit -m "docs(plan): x"'
         with tempfile.TemporaryDirectory() as outside:

@@ -24,9 +24,10 @@ tree, not the index, so that is also what they check.
 A failure of the make call is never swallowed: a drift failure denies with the
 checks' own output, and a make that cannot run (no such target, no make, a
 timeout) denies with that error. A commit whose directory cannot be worked out
-(a `cd $VAR`) is denied only when the command names a pin path, the session
-directory's index holds one, or git fails there for any reason but "not a git
-repository"; otherwise it passes. A commit that
+(a `cd $VAR`) is denied when the command also stages files (a `git add`,
+`commit -a`, as above: the index they fill cannot be read), names a pin path,
+the session directory's index holds one, or git fails there for any reason but
+"not a git repository"; otherwise it passes. A commit that
 provably lands in another repository is left alone, the rule
 commit_message_guard.py applies to the commit format.
 
@@ -175,7 +176,10 @@ def main() -> int:
     located = _git_args_and_cwd(cmd, commit, session_cwd)
     if located is None:
         try:
-            may_carry = _unresolved_may_carry_pins(cmd, session_cwd)
+            # A command that stages files fills an index this hook cannot
+            # find, so the session's own index says nothing about it.
+            may_carry = (_stages_in_command(cmd, commit)
+                         or _unresolved_may_carry_pins(cmd, session_cwd))
         except GitError as err:
             _deny("Commit blocked: the pin map guard could not work out the directory this "
                   "commit runs in, and could not read the session directory's index either: "
@@ -208,9 +212,12 @@ def main() -> int:
         _deny(f"Commit blocked: could not run `{' '.join(make)}` for {' and '.join(pin_files)}: {err}")
         return 0
     if proc.returncode != 0:
-        _deny(f"Commit blocked: {' and '.join(pin_files)} is in this commit and "
-              f"`make {' '.join(CHECKS)}` exited {proc.returncode}. Fix what it reports, then "
-              f"commit:\n{_tail(proc.stdout + proc.stderr)}")
+        # Not "in this commit": with a staging command on the line, a pin
+        # file edited in the working tree counts whether or not it is added.
+        _deny(f"Commit blocked: {' and '.join(pin_files)} is staged, or edited in the working "
+              f"tree while this command stages files, and `make {' '.join(CHECKS)}` exited "
+              f"{proc.returncode}. Fix what it reports, then commit:\n"
+              f"{_tail(proc.stdout + proc.stderr)}")
     return 0
 
 
