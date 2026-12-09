@@ -746,10 +746,20 @@ http POST /api/config footDriveBaud=9600
 listen 1
 http GET /api/config > st-config-after-baud.json
 
-# #572 - the SyRen 10 on packet serial is refused while the Foot Drive is not
-# the Sabertooth, with the sentence that points to R/C mode on the dome pin.
-@row 572 the-syren-without-a-sabertooth-is-refused-on-the-artoo
-http POST /api/config domeRotationMember=syren10
+# #607 - the SyRen 10's wiring follows the Foot Drive. Beside a Sabertooth it
+# may share the Sabertooth's wire; moving the Foot Drive off the Sabertooth is
+# saved and moves the SyRen to the dome pin (domeRotationProtocol rc_pwm, kept
+# in syren-moved-config.json); and asking for the shared wire with no
+# Sabertooth is refused, conflict, with the plain sentence, writing nothing.
+@row 607 the-syren-wiring-follows-the-foot-drive-on-the-artoo
+http POST /api/config footDriveMember=sabertooth_2x32
+listen 1
+http POST /api/config domeRotationMember=syren10 domeRotationProtocol=de_packet_serial
+listen 1
+http POST /api/config footDriveMember=hoverboard
+listen 1
+http GET /api/config > syren-moved-config.json
+http POST /api/config domeRotationProtocol=de_packet_serial
 listen 1
 http GET /api/config > syren-refused-config.json
 
@@ -766,14 +776,12 @@ http GET /api/status > st-after-reboot-status.json
 listen 1
 http GET /api/identity/components > st-after-reboot-identity.json
 
-# #572 #574 - with the Sabertooth bound the SyRen is taken, and moving the
-# Foot Drive away from the Sabertooth is then refused with the other sentence.
+# #572 #574 #607 - with the Sabertooth bound the SyRen is taken on the shared
+# wire (moving the Foot Drive away is row 607's: it moves the SyRen instead).
 # After a reboot the dome's start line names the SyRen, and a dome turn
 # reports a non-zero sent share (DriveTask carries it).
 @row 572 the-syren-rides-the-sabertooth-on-the-artoo
-http POST /api/config domeRotationMember=syren10 enableDomeRotation=true
-listen 1
-http POST /api/config footDriveMember=hoverboard
+http POST /api/config domeRotationMember=syren10 domeRotationProtocol=de_packet_serial enableDomeRotation=true
 listen 1
 http GET /api/config > syren-stored-config.json
 send system.action.reboot
