@@ -44,6 +44,12 @@
 //      differs from what the droid started with.
 //   i  The SyRen stored and the Foot Drive Not fitted: the one line shows;
 //      the Foot Drive fitted again: it goes.
+//   j  The Foot Drive saved Not fitted, then Wiring, then back: the picker
+//      still lights Not fitted, the saved answer, and not the stored member
+//      (operator 2026-12-09 on #606: "it should always highlight the current
+//      saved selection"). Wiring hands the picker the config while this
+//      page's markup is detached, and a toggle looked up by id there is not
+//      found.
 //
 // WHY A REAL BROWSER. Visible is computed style and layout.
 //
@@ -250,6 +256,20 @@ lib.runCheck({
     report.add('i', 'the SyRen with the Foot Drive not fitted says so, and only then',
       lib.verdict(lineBefore === false && lineOn === true && lineAfter === false),
       `fitted=${lineBefore} notFitted=${lineOn} fittedAgain=${lineAfter}`);
+
+    const litIn = (family) => page.evaluate((fam) =>
+      document.querySelector(`.component-picker[data-component-family="${fam}"] .component-plate.is-chosen`)?.dataset.option ?? null, family);
+    await pick('foot_drive', 'not-fitted');
+    const savedOff = droid.config.components.drive.enabled === false;
+    const litBefore = await litIn('foot_drive');
+    await lib.openSurface(page, 'wiring');
+    await page.waitForFunction(() => /wire/.test(document.querySelector('#wiring-wires-summary')?.textContent || ''), null, { timeout: 15000 });
+    await lib.openSurface(page, 'configuration');
+    await settled();
+    const litBack = await litIn('foot_drive');
+    report.add('j', 'the Foot Drive saved Not fitted still lights Not fitted after Wiring and back',
+      lib.verdict(savedOff && litBefore === 'not-fitted' && litBack === 'not-fitted'),
+      `saved enabled=${droid.config.components.drive.enabled} before=${litBefore} back=${litBack}`);
   },
   allow: (entry) => entry.method === 'POST' && entry.path === '/api/config',
 });
