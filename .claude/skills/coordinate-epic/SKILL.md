@@ -42,7 +42,7 @@ herdr agent list | jq -r --arg ws "$ws" '.result.agents[] | select(.workspace_id
 
 (App: `hc ls --all`.) Read each finished worker or review pane
 (`herdr agent read <name or pane id> --source recent-unwrapped --lines 200`;
-`/tmp/review-<n>.md`, or its `.draft` if never finished); route what never
+`/tmp/review-<n>-<s>.md`, or its `.draft` if never finished); route what never
 reached a ticket (critic step 7) before anything else.
 
 ## Epic creation (when starting from findings or a plan)
@@ -107,6 +107,25 @@ criterion only as they state it. 2026-12-05: three minted criteria were false -
 #539 "keeps Supported" for a roadmap row, #543 "byte-for-byte unaffected"
 against ADR 0029/0042, #542 a refusal against battery-sense code that does not
 exist.
+
+**One builder-level question per product, before the build slices are
+minted.** For each product the epic adds, ask the operator: "a builder who
+owns only X picks X. What happens?" Ask it especially for a product whose
+support depends on another. Record the answer on the epic before any slice
+that would refuse a combination. **Why:** #558 shipped "SyRen 10 needs a
+Sabertooth" without anyone asking him. #565 decided the wire and #572 a
+refusal; each answer was sound on its own terms, and their sum was first
+shown to him on the page, where he rejected it (#576; #606 and #607 fixed
+it).
+
+**Your own text is read against the code before it is sent**, the same way
+as a criterion:
+every pin sentence, rework instruction and ride-along you add. Each of these
+cost a full round on 2026-12-08/09 (#605): a ride-along rejected as a HIGH
+regression (#598), a wrong rework premise the worker rightly blocked on
+(#600), two stale ticket sentences (#601), and refusal advice that steered a
+P4 command outside the build lock (#596 rework 10). The brief tells the
+worker to stop on such a sentence; catching it before sending saves the round.
 
 ## Dispatch by label (the software factory's implementer task)
 
@@ -191,6 +210,15 @@ from the epic's coordination section rather than from memory.
 - One sub-issue per worker. A worker operates ONLY inside its own worktree;
   any out-of-tree edit, checkout, stash, restore, or clean is an automatic
   reject. This repo has lost work to exactly that.
+- **One worker and one reviewer per ticket (per slice, when a ticket has
+  several), for its whole life.** Every
+  rework, fold-in and re-review goes to the same agent with `--prompt-file`
+  (below). Its pane closes only when the work merges or the ticket closes, or
+  when `python3 tools/worker_context.py --agent <name> --warn 80` exits 3; then
+  say so in the pin's attempt log. Freeing a slot is never a reason to close a
+  pane that still owns open work. **Why:** #596 had six workers (w592,
+  w592b..f) and three reviewers, #595 six and three: a pane closed after each
+  round, and each cold agent re-learned the PR.
 - **One command each, so the next session does not re-read `--help`.** Herdr is two
   products (AGENTS.md "Flashing and Monitoring" says how to tell which one you are in).
   In the Herdr TUI (`HERDR_ENV=1`), the tool makes the tab itself, in your own
@@ -202,6 +230,18 @@ from the epic's coordination section rather than from memory.
   In the Herdr app (`HC_TERMINAL_ID`), with no pane to make first:
   `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`
   (a new tab; `--place right` puts it beside you; the worker outlives you).
+  A `--brief` start is refused while another agent of the same role is open
+  for the same issue and slug: at most one live worker and one live reviewer
+  per slice. The issue and slug come from the brief's status marker, the
+  role from the review file only a reviewer brief names
+  (`/tmp/review-<n>-<s>.md`, one per slice), so a slice's own reviewer and a
+  parallel slice of the same issue are not refused.
+  `--replaces <old-name>` overrides the refusal and logs the hand-over (#605:
+  six cold workers on one PR).
+  A `git commit` that stages `docs/pin_map.md` or `include/config.h` first
+  runs `make check-pin-drift check-board-label-drift` (a PreToolUse hook) and
+  is denied when they fail (#605: a coordinator docs commit broke the pin-map
+  join key on #589).
   Exit 0 means Herdr saw the agent go `working` on the brief. On a stall it prints the agent's
   screen and does not re-send: read it first, the prompt may have landed.
   **Every follow-up to a running agent** - a rework, a fold-in, "merge `<base>`
@@ -215,7 +255,12 @@ from the epic's coordination section rather than from memory.
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
-  `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base>`.
+  `python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <base> [--tests-first]`.
+  Pass `--tests-first` exactly when the ticket's criteria name a test, never
+  on your own judgment: the brief then says to write those tests first and
+  show each fails on the base, in place of the #464 "do not add a test"
+  banner. Without it the banner stays. #605's own brief needed a hand-edited
+  override block for this.
   `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
   (a pane, `tools/gate_in_pane.sh`, the wait for `GATE_EXIT=` and the tail, in one call).
   `python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> [--allow-gate-edit]`.
@@ -248,8 +293,9 @@ from the epic's coordination section rather than from memory.
   prose "Fences" paragraph is no fence: #543's gate ran with none. Pass the
   same `--fenced` to any gate run of your own on that slice. Per-slice
   suites are off (#464): do not put a `--mutations` expectation in the brief
-  and do not grant a waiver so the worker can write a test. A flat test total is
-  the normal result. The gate's suite rows skip themselves.
+  and do not grant a waiver so the worker can write a test; a test the ticket
+  names is `--tests-first`, above. A flat test total is the normal result.
+  The gate's suite rows skip themselves.
 
 ## Pins
 
@@ -318,12 +364,22 @@ reporting passes that never ran. In the worker's worktree, personally:
    `python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <base> --focus <file>`
    writes `/tmp/brief-review-<s>.md`. Start the reviewer with
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
-   slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
-   standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
+   slice's worktree, once per slice; a re-review goes to the same reviewer
+   with `--prompt-file`, naming the new head (Assignment). It reads
+   `.claude/agents/code-reviewer.md` for the standard, edits nothing, and
+   writes `/tmp/review-<n>-<s>.md` ending in
    `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
    its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
+
+   **One review source per round.** The pane reviewer is the review of a
+   slice and of each of its reworks. Do not add a factory review or Codex on
+   top; Codex runs only when the operator starts it (Epic review, step 2,
+   gives him the line). The PR into `main` has its own rule (Integration).
+   **Why:** #595 and #596 had three sources, each re-run on every new head
+   (#595: 6 `@claude review` requests and 8 factory reviews), and each fresh
+   read of a changed head found something new.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
    symbols present on disk.
 5. Reject by naming concrete defects (file:line, what is wrong, what the bar
@@ -352,6 +408,17 @@ reporting passes that never ran. In the worker's worktree, personally:
    for most findings it is the whole of the handling - see Reporting for what
    is left to escalate and what is not.
 
+8. **Classify every finding before you send a rework, and stop on nits.** A
+   finding that blocks, changes behaviour, or would mislead a builder goes
+   back through rework and review. A review that APPROVEs with only LOW or
+   nit findings (wording, a comment, a name) gets one fold-in, sent to the
+   same worker; you read that fold-in's diff yourself, and the work then
+   merges, or for a PR into `main` goes to the operator. No new reviewer and
+   no new `@claude review` for it. **Why:** #596 went through 11 rounds and
+   #595 through 9. Their real defects (a POST sent twice, the `pio_lock` core
+   mix-up, the short-option clusters, `pio check`) surfaced in the first
+   rounds and the two Codex reviews; most later rounds found wording only.
+
 ## Rejection bookkeeping and escalation
 
 - On every rejection, update ONE pinned coordinator comment on the sub-issue:
@@ -361,12 +428,16 @@ reporting passes that never ran. In the worker's worktree, personally:
   what makes the next pickup cheap - maintain it as carefully as the code.
 - First rejection: back to the SAME worker with the defect list, written to a
   file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
+  Read each instruction in that file against the worker's head before sending
+  it (Epic creation, "Your own text"); a premise that is wrong there costs a
+  round (#600).
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
-  yourself and require its output pasted verbatim in the report, escalate the
-  model or effort for the test-design step, or take the design decision back
-  and re-slice. A third variation of a rejected category is never assigned.
+  yourself and require its output pasted verbatim in the report, or take the
+  design decision back and re-slice. A new model or effort means a new agent,
+  so it needs the operator's ok (Assignment, one worker per ticket). A third
+  variation of a rejected category is never assigned.
 
 ## Integration (serialized - you alone)
 
@@ -401,15 +472,39 @@ That number is not this measurement, and a worker does not grow a private
 imager to answer it.
 Nothing is pushed to origin until the operator explicitly says so.
 
+**The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
+until the pane review of its final head approves. Then mark it ready
+(`gh pr ready`): that starts the factory review once, on that head.
+`.github/workflows/claude-review.yml` reviews on three triggers: the PR opens
+or leaves draft; the `claude-review` label is added (not on a draft); and an
+`@claude review` comment, which runs even on a draft. So a PR opened as a
+draft starts nothing by itself, but the draft does not stop a request. Request
+another `@claude review` only after a rework that changed behaviour, never for
+nits (Critic step 8). The factory's own rework loop (`claude-rework.yml`)
+requests its re-review itself; do not add one on top. **Why:** the factory
+review was requested again on new heads while the pane reviews still ran: 6
+requests and 8 reviews on #595, 5 and 8 on #596.
+
+**The closure PR writes the epic's entry under `## [Unreleased]` in
+`CHANGELOG.md`.** #589 merged with it empty: Auto Release worked out a minor
+bump, `promote_changelog.py` refused it, and v1.9.0 failed after the merge.
+
 **A slice is not finished until its pane is closed.** The sequence is one
 motion, in this order: accept -> tick the criteria -> merge -> suites green
-on `<base>` -> close the ticket -> **close the worker's Herdr pane** (and its
-tab once that was its last pane). Before closing, check the worker is
-genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
+on `<base>` -> close the ticket -> **close the worker's and the reviewer's
+Herdr panes** (and their tab once that was its last pane). Before closing,
+check the worker is genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
 `git branch --merged <base>`, its ticket closed. An idle pane left open reads
 as a worker still holding the slice, and the next wave's tab lands beside a
 ghost. Close only panes and tabs you created; another session may be in a
 neighbouring workspace.
+
+**A merge that reverses or replaces an earlier decision updates the closure
+text in the same pass.** Re-read the closure PR's body and the Closing
+Ticket's criteria, and rewrite what the merged slice changed. **Why:** #606
+and #607 replaced #572's refusal, yet #589's body still said "SyRen alone ->
+refused" and a #576 criterion still asserted the refusal. The factory review
+caught the PR body; nothing caught the criterion.
 
 **A web slice's worker may also have left a browser open.** Playwright runs
 HEADED here, so a visual check leaves a real window on the operator's desktop.
@@ -442,7 +537,7 @@ slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
    python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
    since=$(date -u +%FT%TZ)
    python3 tools/herdr_capped_agent.py --name review-epic-<epic> --cwd <epic checkout> --brief /tmp/brief-review-epic-<epic>.md
-   python3 tools/wait_worker.py --review /tmp/review-<epic>.md --since "$since"
+   python3 tools/wait_worker.py --review /tmp/review-<epic>-epic-<epic>.md --since "$since"
    ```
 
    The instant comes before the reviewer starts (Reporting). Route each
@@ -617,7 +712,7 @@ of several worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
 A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
 to the same path from firing on the last one:
-`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"`.
+`python3 tools/wait_worker.py --review /tmp/review-<n>-<s>.md --since "$since"`.
 
 **A wait's instant is taken before the dispatch it waits for.** This is the
 one rule for every wait on a reviewer or a worker: a first start, a re-review,
@@ -631,12 +726,20 @@ the wait. So record the instant, then dispatch, then wait:
 ```
 since=$(date -u +%FT%TZ)
 python3 tools/herdr_capped_agent.py --name <agent> ...
-python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"
+python3 tools/wait_worker.py --review /tmp/review-<n>-<s>.md --since "$since"
 ```
 
 A wait with `--new-head` or `--gate` reads the worktree's HEAD when it starts,
 so it starts before the dispatch: record `since`, start the wait in the
 background, then send the brief or the rework.
+
+**Read every factory review newer than your last triage, not only the last
+one.** Each run of `claude-review.yml` posts its own comment, first line
+`<!-- factory:review sha=<head> ...`, and on a PR whose head moves they pile up:
+#595 had 8 and #596 had 8. List them with
+`gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[] | select(.body | startswith("<!-- factory:review")) | "\(.created_at) \(.html_url)"'`
+and triage each one created after your last pass. Every fresh read of a
+changed head found something new.
 
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 

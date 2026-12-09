@@ -24,9 +24,9 @@ were refused (argparse's usage-error code; a failed edit prints a line starting
 --timeout passed with nothing fired (stdout: "TIMEOUT: ...").
 
     python3 tools/wait_worker.py --gate ../wt-544=/tmp/slice-544uart.json --timeout 3600
-    python3 tools/wait_worker.py --review /tmp/review-544.md --since "$(date -u +%FT%TZ)"
+    python3 tools/wait_worker.py --review /tmp/review-544-544uart.md --since "$(date -u +%FT%TZ)"
     python3 tools/wait_worker.py --gate ../wt-544=/tmp/slice-544uart.json \
-        --gate ../wt-545=/tmp/slice-545builder.json --review /tmp/review-543.md
+        --gate ../wt-545=/tmp/slice-545builder.json --review /tmp/review-543-543pwm.md
 
 The worker event, in detail. An idle pane is not a worker's done signal: the
 gate runs in a sibling pane and the worker pane looks idle while it does. The

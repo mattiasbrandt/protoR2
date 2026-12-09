@@ -84,6 +84,59 @@ class RenderTemplate(_StubbedPin):
         self.assertEqual(make_brief.leftover_placeholders("{BASE2} {owner}/{repo}"), ["{BASE2}"])
 
 
+class TestsFirst(_StubbedPin):
+    """--tests-first swaps the #464 no-test banner for the tests-first rule (#605)."""
+
+    def render(self, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "brief.md"
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rc = make_brief.main(["--issue", "355", "--slug", "355rr", "--worktree", "w",
+                                      "--base", "b", "--out", str(out), *extra])
+            self.assertEqual(rc, 0)
+            return out.read_text()
+
+    def test_the_flag_replaces_the_banner(self):
+        brief = self.render("--tests-first")
+        self.assertIn("Write the tests the ticket names first", brief)
+        self.assertNotIn("DO NOT ADD A TEST", brief)
+        self.assertNotIn("or to add a test or a mutation patch", brief)
+        self.assertEqual(make_brief.leftover_placeholders(brief), [])
+
+    def refused(self, template_body, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = Path(tmp) / "t.md"
+            template.write_text("header\n\n---\n\n" + template_body)
+            out = Path(tmp) / "brief.md"
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                rc = make_brief.main(["--issue", "355", "--slug", "355rr", "--worktree", "w",
+                                      "--base", "b", "--out", str(out),
+                                      "--template", str(template), *extra])
+            self.assertEqual(rc, 1)
+            self.assertFalse(out.exists())
+            return err.getvalue()
+
+    def test_a_block_missing_a_marker_is_refused_in_both_modes(self):
+        # Followed by a good block, a broken one once swallowed the text
+        # between them in one mode and left no marker behind (#605 review F1).
+        good = "{IF_TESTS_FIRST}\nb1\n{ELSE}\nb2\n{END_IF}\n"
+        for missing, broken, word in (
+                ("{ELSE}", "{IF_TESTS_FIRST}\na1\n{END_IF}\n", "{END_IF}"),
+                ("{END_IF}", "{IF_TESTS_FIRST}\na1\n{ELSE}\na2\n", "{IF_TESTS_FIRST}")):
+            for extra in ((), ("--tests-first",)):
+                with self.subTest(missing=missing, flag=extra):
+                    err = self.refused("pre\n" + broken + "BETWEEN\n" + good + "post\n", *extra)
+                    self.assertIn(word, err)
+
+    def test_without_the_flag_the_banner_stays(self):
+        brief = self.render()
+        self.assertIn("DO NOT ADD A TEST OR A MUTATION PATCH", brief)
+        self.assertNotIn("Write the tests the ticket names first", brief)
+        self.assertEqual(make_brief.leftover_placeholders(brief), [])
+
+
 class PinFences(_StubbedPin):
     def brief(self, *comments):
         self.comments = list(comments)
@@ -229,7 +282,7 @@ class ReviewBrief(unittest.TestCase):
         self.assertEqual(rc, 0)
         wt = str((Path.cwd() / "../wt-545").resolve())
         self.assertIn(f"git -C {wt} diff epic/mk5-foot-drive...HEAD", brief)
-        self.assertIn("Write /tmp/review-545.md", brief)
+        self.assertIn("Write /tmp/review-545-545builder.md", brief)
         self.assertIn("<!-- coordinator-pin-545builder -->", brief)
         self.assertIn("<!-- worker-status-545-545builder -->", brief)
         self.assertIn(".claude/agents/code-reviewer.md", brief)
@@ -242,6 +295,25 @@ class ReviewBrief(unittest.TestCase):
         self.assertNotIn("{SLICE_DOES}", brief)
         self.assertNotIn("{CHECK_SPECIFICALLY}", brief)
         self.assertNotIn("make_brief.py", brief)
+
+    def test_two_slices_of_one_issue_write_different_review_files(self):
+        # One file per issue made two reviewers of #605 share one path (#605).
+        briefs = {}
+        for slug in ("skill", "tools"):
+            with tempfile.TemporaryDirectory() as tmp:
+                focus = Path(tmp) / "focus.md"
+                focus.write_text(self.FOCUS)
+                out = Path(tmp) / "brief.md"
+                with contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    rc = make_brief.main(["--review", "--issue", "605", "--slug", slug,
+                                          "--worktree", "w", "--base", "b",
+                                          "--focus", str(focus), "--out", str(out)])
+                self.assertEqual(rc, 0)
+                briefs[slug] = out.read_text()
+        self.assertIn("Write /tmp/review-605-skill.md", briefs["skill"])
+        self.assertIn("Write /tmp/review-605-tools.md", briefs["tools"])
+        self.assertNotIn("/tmp/review-605-tools.md", briefs["skill"])
 
     def test_a_deeper_heading_stays_in_its_section(self):
         sections = make_brief.focus_sections(
