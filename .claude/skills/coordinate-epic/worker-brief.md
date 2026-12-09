@@ -49,10 +49,11 @@ that a route installed after mount needs `page.reload()` because
 `test/playwright/README.md` under "Run offline". A shared CSS class is
 `python3 tools/css_where.py <selector>`.
 
-PER-SLICE SUITES ARE OFF (#464)
 {IF_TESTS_FIRST}
+WRITE THE NAMED TESTS FIRST (#605)
 This ticket's criteria name tests, so for this slice this paragraph replaces the #464 "do not add a test" rule (#605). Write the tests the ticket names first, and no others: run each on the base and show it fails, then make it pass. Run only those test files, alone, and paste each summary line in your report. Add no mutation patch. Do not run `make test`, `make test-web`, `tools/mutation_verify.py` or any suite beyond those files, and do not set `PROTOR2_SUITES=1`. A slice is accepted when a second agent has read the production diff. One `make build` when something compiles. The existing tests stay in the tree: the coordinator runs the suites once after your slice merges, and CI runs them on the pull request into main.
 {ELSE}
+PER-SLICE SUITES ARE OFF (#464)
 This overrides every later line that tells you to run `make test`, `make test-web`, `pio test`, `node --test`, `tools/mutation_verify.py`, or to add a test or a mutation patch. Do not run them. Do not write them. `make test` and `make test-web` return immediately and that is correct. A slice is accepted when a second agent has read the production diff. One `make build` when something compiles. The existing tests stay in the tree: the coordinator runs the suites once after your slice merges, and CI runs them on the pull request into main. Do not set `PROTOR2_SUITES=1`.
 {END_IF}
 Two checks still run, and for them this paragraph overrides the lines above. The gate, once, as your last step: its self-tests row runs `make test-tools`, its drift row the action-registry check, and its `web modules load` row loads every `data/*.js` in the web suites' harness: a module that reaches for something the harness stand-ins lack fails it, so fix the module or the stand-in in `test/test_web/helpers/`. And the one suite of a test file your slice edits: `python3 tools/pio_lock.py pio test -e native -f test_native/<suite>` or `node --test --test-timeout=10000 test/test_web/<file>.js`. Paste that suite's summary line in your report.
