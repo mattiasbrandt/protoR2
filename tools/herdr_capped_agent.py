@@ -79,11 +79,11 @@ agent is still open (`herdr agent list` names in the TUI, `hc ls --json`
 addresses in the app). It lives in /tmp beside the build lock's record
 (/tmp/protor2-pio.lock) for the same reason: one machine-wide file every
 worktree's coordinator reads, outside every worktree, and an agent does not
-outlive a reboot, so neither need its record. A start drops only the record
-of the agent it --replaces; a record of an agent that has since closed stays
-until /tmp is cleared, and the check skips it. Nothing asks Herdr after the
-agent exists, so a Herdr fault then cannot leave it unrecorded (#605 review
-F2). The file is replaced whole (a temp file and os.replace()), under a lock
+outlive a reboot, so neither need its record. A start drops its dispatch's
+records of agents the check found closed, the one it --replaces and any under
+its own name (a restart), so a closed record never stands beside a live one.
+Nothing asks Herdr after the agent exists, so a Herdr fault then cannot leave
+it unrecorded (#605 review F2, N1). The file is replaced whole (a temp file and os.replace()), under a lock
 held on a separate file, /tmp/protor2-agents.json.lock, which the check's read
 takes too: a reader never sees half a record, and a crash mid-write never
 loses the hand-over log. The check and the write are separate moments: two
@@ -278,12 +278,17 @@ def _key(entry: dict) -> Dispatch:
     return Dispatch(entry["issue"], entry["slug"], entry["role"])
 
 
-def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> None:
+def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> list[dict]:
     """Refuse a start while another agent for `dispatch` is open, unless
-    --replaces names exactly the open one."""
+    --replaces names exactly the open one. Return the dispatch's records of
+    agents no longer open, for record_start() to drop: this is the one moment
+    Herdr is asked, before anything starts."""
     with _record_lock():
         recorded = [e for e in _read_record()["agents"] if _key(e) == dispatch]
-    open_names = [e["name"] for e in recorded if agent_is_live(e)]
+    live = [agent_is_live(e) for e in recorded]
+    dead = [e for e, is_live in zip(recorded, live) if not is_live]
+    # A set: one name recorded twice must not survive a --replaces of it.
+    open_names = {e["name"] for e, is_live in zip(recorded, live) if is_live}
     if replaces is not None:
         if replaces == name:
             raise SystemExit("[capped-agent] --replaces names the agent being replaced; give "
@@ -292,26 +297,30 @@ def check_dispatch(dispatch: Dispatch, name: str, replaces: str | None) -> None:
             raise SystemExit(f"[capped-agent] --replaces {replaces}: it is not an open agent for "
                              f"{dispatch.describe()} (open: {', '.join(open_names) or 'none'}). "
                              "With none open, start without --replaces.")
-        open_names.remove(replaces)
+        open_names.discard(replaces)
     if open_names:
-        holder = open_names[0]
+        holder = sorted(open_names)[0]
         raise SystemExit(
             f"[capped-agent] {holder} is still open for {dispatch.describe()}, and a ticket keeps "
             "one agent for its whole life. Send it the work instead:\n"
             f"  python3 tools/herdr_capped_agent.py --name {holder} --prompt-file <file>\n"
             f"or, to replace it, add --replaces {holder} to this start.")
+    return dead
 
 
 def record_start(dispatch: Dispatch, name: str, herdr: str, address: str, brief: str,
-                 replaces: str | None) -> None:
-    """Record the agent just started for `dispatch`: drop the record of the
-    agent it replaces, append its own and log a hand-over. Asks Herdr
-    nothing: the agent exists, and a failed query must not leave it out."""
+                 replaces: str | None, dead: list[dict] = ()) -> None:
+    """Record the agent just started for `dispatch`: drop the dispatch's
+    records that check_dispatch() found closed (`dead`), the one it replaces
+    and any under its own name (a restart), append its own and log a
+    hand-over. Asks Herdr nothing: the agent exists, and a failed query must
+    not leave it out."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with _record_lock():
         record = _read_record()
         record["agents"] = [e for e in record["agents"]
-                            if not (_key(e) == dispatch and e["name"] == replaces)]
+                            if not (_key(e) == dispatch
+                                    and (e in dead or e["name"] in (replaces, name)))]
         record["agents"].append({"name": name, "issue": dispatch.issue, "slug": dispatch.slug,
                                  "role": dispatch.role, "herdr": herdr, "address": address,
                                  "brief": brief, "started": now})
@@ -462,7 +471,6 @@ def main(argv: list[str]) -> int:
         if not os.path.isfile(brief) or os.path.getsize(brief) == 0:
             raise SystemExit(f"[capped-agent] no brief at {brief}, or it is empty")
         prompt = f"Read {brief} in full, then carry it out end to end."
-        # So is the one-agent-per-dispatch check: before a tab or a scope exists.
         dispatch = brief_dispatch(Path(brief).read_text(encoding="utf-8"))
         if dispatch is None:
             if args.replaces:
@@ -470,8 +478,6 @@ def main(argv: list[str]) -> int:
                                  "marker, so there is no dispatch to hand over")
             print(f"[capped-agent] {brief} has no make_brief status marker: starting without "
                   "the one-agent-per-dispatch check, and unrecorded", file=sys.stderr)
-        else:
-            check_dispatch(dispatch, args.name, args.replaces)
 
     unrecorded: list[str] = []
 
@@ -483,7 +489,7 @@ def main(argv: list[str]) -> int:
         if dispatch is None:
             return
         try:
-            record_start(dispatch, args.name, herdr, address, brief, args.replaces)
+            record_start(dispatch, args.name, herdr, address, brief, args.replaces, dead)
         except (OSError, SystemExit) as err:
             unrecorded.append(str(err))
             print(f"[capped-agent] {args.name} started but is NOT recorded for "
@@ -494,6 +500,11 @@ def main(argv: list[str]) -> int:
     if kind is None:
         raise SystemExit("[capped-agent] not inside Herdr (no HERDR_ENV=1 from the Herdr TUI, "
                          "no HC_TERMINAL_ID from the Herdr app)")
+    # The one-agent-per-dispatch check asks Herdr, so it follows the check
+    # above, and precedes anything that starts: no tab, scope or terminal yet.
+    dead: list[dict] = []
+    if dispatch is not None:
+        dead = check_dispatch(dispatch, args.name, args.replaces)
     unit = f"pa-agent-{args.name}-{int(time.time())}.scope"
     if kind == "app":
         args.cwd = args.cwd or "."

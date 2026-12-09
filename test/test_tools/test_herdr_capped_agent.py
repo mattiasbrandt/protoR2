@@ -154,6 +154,7 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         self.brief.write_text("You are implementing sub-issue #605.\n"
                               "<!-- coordinator-pin-tools -->\n<!-- worker-status-605-tools -->\n")
         self.started = []
+        self.live = None  # None: every recorded agent is open; else the open names
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -170,13 +171,14 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
             return json.dumps({"result": {"agent": {"agent_status": "idle"}}})
         return ""
 
-    def start(self, *extra):
+    def start(self, *extra, name="w605t2"):
         env = dict(_env_without_herdr(), HERDR_ENV="1")
         with mock.patch.dict("os.environ", env, clear=True), \
                 mock.patch.object(herdr_capped_agent, "AGENT_RECORD", self.record), \
                 mock.patch.object(herdr_capped_agent, "AGENT_RECORD_LOCK",
                                   self.record.with_suffix(".lock")), \
-                mock.patch.object(herdr_capped_agent, "agent_is_live", lambda entry: True), \
+                mock.patch.object(herdr_capped_agent, "agent_is_live",
+                                  lambda entry: self.live is None or entry["name"] in self.live), \
                 mock.patch.object(herdr_capped_agent, "run", self.fake_run), \
                 mock.patch.object(herdr_capped_agent, "wait_for_prompt", lambda pane, t: None), \
                 mock.patch.object(herdr_capped_agent, "scope_ok",
@@ -184,7 +186,7 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
                 mock.patch.object(herdr_capped_agent.time, "sleep", lambda s: None), \
                 mock.patch.object(herdr_capped_agent, "submit_prompt", lambda n, t, ms: 0), \
                 mock.patch("sys.stdout"):
-            return herdr_capped_agent.main(["--pane", "wD:p9", "--name", "w605t2",
+            return herdr_capped_agent.main(["--pane", "wD:p9", "--name", name,
                                             "--brief", str(self.brief), *extra])
 
     def test_a_second_agent_for_the_same_dispatch_is_refused(self):
@@ -206,6 +208,21 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         handover = record["handovers"][-1]
         self.assertEqual((handover["old"], handover["new"], handover["issue"], handover["slug"]),
                          ("w605t", "w605t2", 605, "tools"))
+
+    def test_a_restart_under_the_same_name_can_still_be_replaced(self):
+        # w605t closed (a crash, a usage-cap stall) and was started again
+        # under its own name; then it is replaced. Its closed record must not
+        # survive beside the new one and refuse --replaces (review N1).
+        self.seed("w605t", 605)
+        self.live = set()
+        self.assertEqual(self.start(name="w605t"), 0)
+        self.assertEqual([a["name"] for a in json.loads(self.record.read_text())["agents"]],
+                         ["w605t"])
+        self.live = {"w605t"}
+        self.assertEqual(self.start("--replaces", "w605t"), 0)
+        self.assertEqual(self.started, ["w605t", "w605t2"])
+        self.assertEqual([a["name"] for a in json.loads(self.record.read_text())["agents"]],
+                         ["w605t2"])
 
     def test_an_agent_for_a_different_issue_does_not_block_a_start(self):
         self.seed("w604t", 604)
