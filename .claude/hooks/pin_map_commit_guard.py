@@ -15,8 +15,10 @@ yet when it looks. So when the command also stages (a `git add` before the
 commit, `commit -a`/`--all`, or either path named in the command), the files
 that differ from HEAD in the working tree count too. The commit's message is
 words, not options: `-a` or a pin path inside it stages nothing, so every
-`-m`/`--message` text is blanked before the commit's options are read, and
-they are read up to the next command. Both drift tools read the working
+`-m`/`--message` text is blanked before the rest of the command line is read.
+The rest is read whole, not cut at the next command: a second `git commit`
+later in the line (`... && git commit -am ...`) is not checked on its own, so
+what it stages has to count here. Both drift tools read the working
 tree, not the index, so that is also what they check.
 
 A failure of the make call is never swallowed: a drift failure denies with the
@@ -65,8 +67,6 @@ GIT_TIMEOUT_S = 5
 GIT_ADD_PATTERN = re.compile(r"(^|[;&|(]\s*|\s)git(\s+-\S+(\s+\S+)?)*\s+add(\s|$)")
 # The option that carries a message, at the start of a message match.
 MESSAGE_OPTION_PATTERN = re.compile(r"\s*(--message|-[A-Za-z]*m)")
-# Where the commit's own command ends.
-COMMAND_END_PATTERN = re.compile(r"[;&|\n]")
 # commit -a / --all, alone or in a short cluster (-am, -qam).
 COMMIT_ALL_PATTERN = re.compile(r"(?:^|\s)(?:--all|-[A-Za-z]*a[A-Za-z]*)(?=\s|$|=|[\"'])")
 OUTPUT_TAIL_LINES = 20
@@ -102,14 +102,14 @@ def _git(git_args: list[str], cwd: str, *args: str) -> str:
     return proc.stdout
 
 
-def _commit_options(cmd: str, commit: re.Match) -> str:
-    """The commit's own arguments, up to the next command, with every message
-    text blanked: the option that carries it stays, so `-am` still reads as
-    `-a`, and `git commit -m "msg" -a`, which git accepts, still counts."""
+def _after_commit(cmd: str, commit: re.Match) -> str:
+    """The command line after `git commit`, every message text blanked. The
+    option that carries a message stays, so `-am` still reads as `-a`, and
+    `git commit -m "msg" -a`, which git accepts, still counts."""
     rest = cmd[commit.end():]
     for pattern in (HEREDOC_MSG_PATTERN, MESSAGE_ARG_PATTERN):
         rest = pattern.sub(lambda m: f" {MESSAGE_OPTION_PATTERN.match(m.group(0))[1]} ''", rest)
-    return COMMAND_END_PATTERN.split(rest, maxsplit=1)[0]
+    return rest
 
 
 def _stages_in_command(cmd: str, commit: re.Match) -> bool:
@@ -117,10 +117,10 @@ def _stages_in_command(cmd: str, commit: re.Match) -> bool:
     before = cmd[: commit.start()]
     if GIT_ADD_PATTERN.search(before):
         return True
-    options = _commit_options(cmd, commit)
-    if COMMIT_ALL_PATTERN.search(options):
+    after = _after_commit(cmd, commit)
+    if COMMIT_ALL_PATTERN.search(after):
         return True
-    return any(path in before or path in options for path in PIN_FILES)
+    return any(path in before or path in after for path in PIN_FILES)
 
 
 def _pin_files_in_commit(cmd: str, commit: re.Match, git_args: list[str], cwd: str) -> list[str]:
