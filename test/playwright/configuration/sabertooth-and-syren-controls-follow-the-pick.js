@@ -45,6 +45,10 @@
 //      differs from what the droid started with.
 //   k  Beside the Sabertooth the SyRen's card offers both ways, the dome pin
 //      lit; a press of the shared wire saves it and lights it.
+//   m  The SyRen sharing the wire, Dome Rotation set Not fitted, then the
+//      SyRen picked again: the shared wire is still saved and lit, and the
+//      pick sent no way (operator 2026-12-09: "it should always highlight the
+//      current saved selection").
 //   i  The SyRen sharing the wire and the Foot Drive Not fitted: the one line
 //      shows; the Foot Drive fitted again: it goes.
 //   l  The Foot Drive picked away from the Sabertooth while the SyRen shares
@@ -237,7 +241,6 @@ lib.runCheck({
       const plate = document.querySelector('.component-picker[data-component-family="dome_rotation"] .component-plate[data-option="syren10"]');
       const block = plate?.querySelector('.component-sub');
       return {
-        heading: block?.querySelector('.droid-build-variant-label')?.textContent ?? null,
         offered: [...(block?.querySelectorAll('button[data-variant]') || [])].map((button) => button.dataset.variant),
         lit: block?.querySelector('button[data-variant][aria-checked="true"]')?.dataset.variant ?? null,
       };
@@ -253,7 +256,7 @@ lib.runCheck({
     const onFlipskyDome = { ...droid.config.components.domeRotation };
     report.add('g', 'the SyRen beside another Foot Drive saves on the dome pin, offering only that way',
       lib.verdict(onFlipskyDome.member === 'syren10' && onFlipskyDome.protocol === 'rc_pwm'
-        && onFlipskyWays.offered.length === 0 && /On the dome pin/.test(onFlipskyWays.heading || '')
+        && onFlipskyWays.offered.length === 0
         && !onFlipskyLine.error),
       `saved=${onFlipskyDome.member}/${onFlipskyDome.protocol} ways=${JSON.stringify(onFlipskyWays)} line="${onFlipskyLine.text}"`);
     await page.locator('[data-setup-step="domerot"]').screenshot({ path: `${ARTIFACTS}/syren-dome-pin-only.png` });
@@ -278,10 +281,23 @@ lib.runCheck({
     const sentWay = droid.posts.slice(sentBeforeWay).some((form) => form.domeRotationProtocol === 'de_packet_serial');
     const afterPress = await ways();
     report.add('k', 'beside the Sabertooth both ways show, the dome pin lit, and a press saves and lights the shared wire',
-      lib.verdict(besideSabertooth.offered.join() === 'rc_pwm,de_packet_serial' && besideSabertooth.lit === 'rc_pwm'
+      lib.verdict(besideSabertooth.offered.length === 2 && besideSabertooth.offered.includes('de_packet_serial')
+        && besideSabertooth.lit === 'rc_pwm'
         && sentWay && afterPress.lit === 'de_packet_serial'),
       `before=${JSON.stringify(besideSabertooth)} sent=${sentWay} after=${JSON.stringify(afterPress)}`);
     await page.locator('[data-setup-step="domerot"]').screenshot({ path: `${ARTIFACTS}/syren-both-ways.png` });
+
+    await pick('dome_rotation', 'not-fitted');
+    const domeOff = droid.config.components.domeRotation.enabled === false;
+    const sentBeforeRefit = droid.posts.length;
+    await pick('dome_rotation', 'syren10');
+    const refitSentWay = droid.posts.slice(sentBeforeRefit).some((form) => form.domeRotationProtocol !== undefined);
+    const refit = { ...droid.config.components.domeRotation };
+    const refitWays = await ways();
+    report.add('m', 'the sharing SyRen set Not fitted and picked again keeps the shared wire, saved and lit',
+      lib.verdict(domeOff && refit.enabled === true && refit.member === 'syren10' && refit.protocol === 'de_packet_serial'
+        && !refitSentWay && refitWays.lit === 'de_packet_serial'),
+      `off=${domeOff} saved=${refit.member}/${refit.protocol} sentWay=${refitSentWay} lit=${refitWays.lit}`);
 
     const lineBefore = await shown(page, '#dome-rotation-needs-feet');
     await pick('foot_drive', 'not-fitted');

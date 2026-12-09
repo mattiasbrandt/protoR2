@@ -772,8 +772,15 @@
     if (member && optionId !== NOT_FITTED) params[member.param] = optionId;
     // A product wired more than one way is picked on its first way, the one
     // offered with any Foot Drive (operator, 2026-12-09 on #607: "On the dome
-    // pin" is pre-selected).
-    if (PRODUCT_SUB_SELECTIONS[optionId]?.ways) params[SYREN_WAYS.param] = SYREN_WAYS.options[0].value;
+    // pin" is pre-selected). The same product fitted again keeps the way the
+    // droid holds while that way is still offered: the lit way is the saved
+    // one (operator, 2026-12-09: "it should always highlight the current
+    // saved selection").
+    if (PRODUCT_SUB_SELECTIONS[optionId]?.ways) {
+      const keeps = member?.saved(config) === optionId
+        && offeredWays().some((way) => way.value === SYREN_WAYS.saved(config));
+      if (!keeps) params[SYREN_WAYS.param] = SYREN_WAYS.options[0].value;
+    }
     // A radio that can only be answered with one RC Receiver writes it in the
     // same save, unless the droid already has it (a second SBUS receiver is
     // kept).
