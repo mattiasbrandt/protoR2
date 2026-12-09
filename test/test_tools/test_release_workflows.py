@@ -229,8 +229,98 @@ class ChangelogJobGatesVerificationTest(unittest.TestCase):
     def test_the_title_reaches_the_check_through_env(self):
         step = next(s for s in self.jobs["changelog"]["steps"] if "release_plan.py" in s.get("run", ""))
         self.assertEqual(step["env"]["TITLE"], "${{ github.event.pull_request.title }}")
-        self.assertIn('--title "$TITLE"', step["run"])
+        self.assertIn('--title="$TITLE"', step["run"])
         self.assertNotIn("${{", step["run"])
+
+
+class ChangelogStepJudgesTheMergeTest(unittest.TestCase):
+    """The `changelog` step's own shell, run in a scratch repository whose
+    checkout is a merge commit shaped like `refs/pull/<n>/merge` (first parent
+    the base branch, second the pull request's head), with the env GitHub
+    gives it. What main receives is the merge, so `[Unreleased]` is read from
+    it and the range is the pull request's commits over current main (#605
+    review of PR #608, finding 1)."""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        self.git("init", "-q", "-b", "main")
+        self.step = next(s for s in _load("verification.yml")["jobs"]["changelog"]["steps"]
+                         if "release_plan.py" in s.get("run", ""))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def git(self, *args):
+        import subprocess
+        return subprocess.check_output(
+            ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", *args],
+            cwd=self.repo, text=True, stderr=subprocess.STDOUT).strip()
+
+    def commit(self, subject, unreleased=None):
+        if unreleased is not None:
+            (self.repo / "CHANGELOG.md").write_text(
+                f"# Changelog\n\n## [Unreleased]\n{unreleased}\n## [1.2.0] - 2026-09-06\n\n- old\n")
+            self.git("add", "CHANGELOG.md")
+        self.git("commit", "-q", "--allow-empty", "-m", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def pull_merge(self, base, head):
+        """Check out the merge GitHub builds for the pull request, detached."""
+        self.git("checkout", "-q", "--detach", base)
+        self.git("merge", "-q", "--no-ff", "-m", f"Merge {head} into {base}", head)
+
+    def run_step(self, base_sha, head_sha, title):
+        import os
+        import subprocess
+        (self.repo / "tools").symlink_to(ROOT / "tools")
+        output = self.repo / "github_output"
+        output.write_text("")
+        env = dict(os.environ, BASE=base_sha, HEAD=head_sha, TITLE=title,
+                   GITHUB_OUTPUT=str(output))
+        return subprocess.run(["bash", "-e", "-c", self.step["run"]], cwd=self.repo, env=env,
+                              capture_output=True, text=True)
+
+    def test_head_non_empty_merge_empty_fails(self):
+        # The branch was cut while [Unreleased] still held the last release's
+        # words; main has since released and emptied it. The head reads
+        # non-empty, but the merge main receives takes main's empty section.
+        self.commit("docs(plan): words for the next release", unreleased="\n- A drive.\n")
+        cut = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "feature")
+        head = self.commit("feat(drive): a new drive")
+        self.git("checkout", "-q", "main")
+        main = self.commit("chore(release): v1.3.0", unreleased="")
+        self.assertNotEqual(cut, main)
+        self.pull_merge(main, head)
+        proc = self.run_step(main, head, "feat(drive): a new drive (#700)")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("[Unreleased]", proc.stdout + proc.stderr)
+
+    def test_stale_base_with_already_released_feat_commits_passes_a_fix_only_pr(self):
+        # base.sha predates a feat main has since released; the branch merged
+        # that main in, then added a fix. Only the fix is this PR's.
+        stale = self.commit("docs(plan): open the section", unreleased="")
+        self.git("checkout", "-q", "-b", "feature")
+        self.git("checkout", "-q", "main")
+        self.commit("feat(web): a released feature")
+        main = self.commit("chore(release): v1.3.0", unreleased="")
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge branch 'main' into feature", "main")
+        head = self.commit("fix(web): stop the thing")
+        self.pull_merge(main, head)
+        proc = self.run_step(stale, head, "fix(web): stop the thing (#701)")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_a_title_starting_with_a_dash_parses(self):
+        self.commit("docs(plan): open the section", unreleased="")
+        main = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "feature")
+        head = self.commit("fix(web): stop the thing")
+        self.pull_merge(main, head)
+        proc = self.run_step(main, head, "-x")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

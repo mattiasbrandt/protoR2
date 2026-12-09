@@ -650,9 +650,9 @@ jobs:
   # A pull request whose merge cuts a minor or major release must carry its
   # words under CHANGELOG.md's `## [Unreleased]`: #589 merged with it empty
   # and the v1.9.0 release failed after the merge (#605). The bump is judged
-  # from the branch's commits (a merge commit) and the title (a squash merge),
-  # since main takes both. A job of its own, on every pull request whatever
-  # its files, Markdown-only included: it needs the branch's history, which
+  # from the pull request's commits (a merge commit) and the title (a squash
+  # merge), since main takes both. A job of its own, on every pull request
+  # whatever its files, Markdown-only included: it needs the history, which
   # the other jobs' shallow checkouts do not have, and no build setup.
   # The workflow does not run on a title edit (no `edited` in `types`, which
   # would restart the board builds on every body edit too), so a title
@@ -666,22 +666,35 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The head, with history but no blobs beyond the head's tree: git log
-      # over the range needs commits only, and CHANGELOG.md is read at head.
-      - name: ⬇️ Checkout the branch with its history
+      # The merge GitHub builds for the pull request, `refs/pull/<n>/merge`,
+      # which is checkout's default ref for this event. main receives the
+      # merge, not the head: a branch cut before a release still carries the
+      # released words under [Unreleased] at its head, and the merge takes
+      # main's emptied section (#605). Its first parent is main as it is now,
+      # so HEAD^1..HEAD is the pull request's own commits, never a released
+      # `feat` a stale base.sha would pull in. History for that range, no
+      # blobs beyond the merge's tree. A conflicted pull request has no merge
+      # ref and this checkout fails; it cannot merge either.
+      - name: ⬇️ Checkout the merge with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           filter: blob:none
 
+      # The title goes through env, and as `--title=`, so a title starting
+      # with `-` is a value, not an option. A HEAD that is not a merge fails
+      # rather than judge a single commit's range.
       - name: 📝 CHANGELOG entry for the release this merge cuts
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
           TITLE: ${{ github.event.pull_request.title }}
-        run: python3 tools/release_plan.py changelog --base "$BASE" --head "$HEAD" --title "$TITLE"
+        run: |
+          if ! git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            echo "HEAD is not the pull request's merge commit, so its [Unreleased] is not what main receives." >&2
+            exit 1
+          fi
+          python3 tools/release_plan.py changelog --base "$(git rev-parse 'HEAD^1')" \
+            --head HEAD --title="$TITLE"
 
   # ── Gate ───────────────────────────────────────────────────────────────────
 
