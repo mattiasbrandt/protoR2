@@ -205,12 +205,25 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         self.assertEqual((handover["old"], handover["new"], handover["issue"], handover["slug"]),
                          ("w605t", "w605t2", 605, "tools"))
 
-    def test_an_agent_for_a_different_issue_does_not_block_a_start(self):
-        self.seed("w604t", 604)
+    def test_another_slice_of_the_same_issue_does_not_block_a_start(self):
+        # #605 itself runs two workers in parallel, slices `skill` and `tools`.
+        self.seed("w605s", 605, slug="skill")
         self.assertEqual(self.start(), 0)
         self.assertEqual(self.started, ["w605t2"])
         record = json.loads(self.record.read_text())
-        self.assertEqual(sorted(a["name"] for a in record["agents"]), ["w604t", "w605t2"])
+        self.assertEqual(sorted(a["name"] for a in record["agents"]), ["w605s", "w605t2"])
+
+    def test_the_reviewer_of_a_slice_whose_worker_is_open_starts(self):
+        # A reviewer brief names the review file make_brief gives it; a worker
+        # brief does not. The worker stays open for the ticket's life (fix 3).
+        self.seed("w605t", 605)
+        self.brief.write_text("You are reviewing #605.\n<!-- worker-status-605-tools -->\n"
+                              "Write /tmp/review-605.md.\n")
+        self.assertEqual(self.start(), 0)
+        self.assertEqual(self.started, ["w605t2"])
+        roles = {a["name"]: a["role"] for a in json.loads(self.record.read_text())["agents"]}
+        self.assertEqual(roles, {"w605t": "worker", "w605t2": "reviewer"})
+
 
 if __name__ == "__main__":
     unittest.main()
