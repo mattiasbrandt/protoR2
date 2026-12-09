@@ -338,6 +338,14 @@ reporting passes that never ran. In the worker's worktree, personally:
    its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
+
+   **One review source per round.** The pane reviewer is the review of a
+   slice and of each of its reworks. Do not add a factory review or Codex on
+   top; Codex runs only when the operator starts it (Epic review, step 2,
+   gives him the line). The PR into `main` has its own rule (Integration).
+   **Why:** #595 and #596 had three sources, each re-run on every new head
+   (#595: 6 `@claude review` requests and 8 factory reviews), and each fresh
+   read of a changed head found something new.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
    symbols present on disk.
 5. Reject by naming concrete defects (file:line, what is wrong, what the bar
@@ -428,6 +436,17 @@ another write order, is `tools/fs_price.py` (`--order` is required, #462).
 That number is not this measurement, and a worker does not grow a private
 imager to answer it.
 Nothing is pushed to origin until the operator explicitly says so.
+
+**The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
+until the pane review of its final head approves. Then mark it ready
+(`gh pr ready`): that starts the factory review once, on that head.
+`.github/workflows/claude-review.yml` reviews when a PR opens or leaves draft,
+and on `@claude review`; a PR opened as a draft starts nothing. Request
+another `@claude review` only after a rework that changed behaviour, never for
+nits (Critic step 8). The factory's own rework loop (`claude-rework.yml`)
+requests its re-review itself; do not add one on top. **Why:** the factory
+review was requested again on new heads while the pane reviews still ran: 6
+requests and 8 reviews on #595, 5 and 8 on #596.
 
 **A slice is not finished until its pane is closed.** The sequence is one
 motion, in this order: accept -> tick the criteria -> merge -> suites green
