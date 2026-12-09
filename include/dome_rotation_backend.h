@@ -186,8 +186,9 @@ struct DomeRotationOutput {
 // domeRotationBackendStart()
 // The start-up rule: what the backend's far end needs before its first turn.
 // For a Dome ESC, the stop on the wire, held for the profile's
-// startupNeutralMs, which blocks for that long. For the SyRen 10, the wake
-// request, which does not block. Call once from setup(), before the Dome
+// startupNeutralMs, which blocks for that long (a SyRen 10 on the dome pin
+// included). For a SyRen 10 sharing the Sabertooth's wire, the wake request,
+// which does not block. Call once from setup(), before the Dome
 // Rotation task's loop starts.
 // thread-safe: no (setup() only, before the Dome Rotation task exists)
 void domeRotationBackendStart(const DomeConfig& cfg);
@@ -213,18 +214,20 @@ DomeRotationOutput domeRotationBackendStop(const DomeConfig& cfg);
 // task tick. The task writes only when the output changes, and a held turn
 // (a timed turn, Go home, a random move) is one write. A pulse holds on its
 // own, so for a Dome ESC this does nothing; a dome packet older than 100 ms is
-// dropped for a stop (include/dome_packet_mailbox.h), so the SyRen 10 restates
-// its last power with a fresh stamp. No wait, no heap.
+// dropped for a stop (include/dome_packet_mailbox.h), so a SyRen 10 sharing
+// the Sabertooth's wire restates its last power with a fresh stamp. No wait, no heap.
 // thread-safe: no (Dome Rotation task only)
 void domeRotationBackendHold();
 
 // -----------------------------------------------------------------------------
-// The backends behind the seam, one set per row. Only the seam's dispatch
+// The backends behind the seam, one set per protocol; rows that share a
+// protocol share its set (#607). Only the seam's dispatch
 // (src/drivers/dome_rotation_backend.cpp) calls these; everything else calls
 // the seam above, so no caller can run a row the boot did not bind.
 // -----------------------------------------------------------------------------
 
-// The Dome ESC: the ISDT ESC70's row (src/drivers/dome_rotation_backend_rc_pwm.cpp).
+// The Dome ESC: the ISDT ESC70's row, and the SyRen 10's on the dome pin
+// (src/drivers/dome_rotation_backend_rc_pwm.cpp).
 void domeRcPwmStart(const DomeConfig& cfg);
 DomeRotationOutput domeRcPwmWrite(const DomeConfig& cfg, float speed, uint8_t speedLimitPct);
 DomeRotationOutput domeRcPwmStop(const DomeConfig& cfg);

@@ -8,9 +8,10 @@
 // of the config store.
 //
 // The mapping is the bound Dome Rotation row's (#600), read here so every one
-// of those readers asks the same question of the same product: a SyRen 10's
-// bearing is planned on its packet power and never judged by the Dome ESC
-// pulse Settings, which it does not read.
+// of those readers asks the same question of the same product: a SyRen 10
+// sharing the Sabertooth's wire has its bearing planned on its packet power
+// and never judged by the Dome ESC pulse Settings, which it does not read. On
+// the dome pin it maps the pulse, as a Dome ESC does (#607).
 // =============================================================================
 #pragma once
 

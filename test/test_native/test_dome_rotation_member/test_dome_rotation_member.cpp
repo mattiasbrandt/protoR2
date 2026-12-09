@@ -89,17 +89,6 @@ void test_the_syren_binds_its_row_by_foot_drive_and_wiring() {
     }
 }
 
-// The SyRen 10 on the dome pin turns the dome exactly as the ISDT ESC70 does:
-// the R/C pulse, its pulse Settings and calibration, the neutral pulse as its
-// stop (#607). Only its name differs.
-void test_the_syren_on_the_dome_pin_is_the_esc70s_pulse_under_its_own_name() {
-    TEST_ASSERT_EQUAL_STRING(kSyren10RegistryId, kSyren10DomePinBackend.id);
-    TEST_ASSERT_EQUAL_STRING(kDomeRotationBackend.protocol, kSyren10DomePinBackend.protocol);
-    TEST_ASSERT_TRUE(kSyren10DomePinBackend.stop == kDomeRotationBackend.stop);
-    TEST_ASSERT_TRUE(kSyren10DomePinBackend.shareMapping == kDomeRotationBackend.shareMapping);
-    TEST_ASSERT_EQUAL(kDomeRotationBackend.reportsPulse, kSyren10DomePinBackend.reportsPulse);
-}
-
 // The ISDT ESC70 has one way of being wired, and ignores the stored one.
 void test_the_isdt_esc70_ignores_the_stored_wiring() {
     const ComponentPartEntry* esc70 = componentPartById(kIsdtEsc70RegistryId);
@@ -108,11 +97,14 @@ void test_the_isdt_esc70_ignores_the_stored_wiring() {
     TEST_ASSERT_NOT_NULL(sabertooth);
     driveBindFootDriveMember(sabertooth->value, (uint8_t)FootDriveProtocol::RcPwm);
 
-    domeRotationBindMember(esc70->value, (uint8_t)DomeRotationProtocol::DePacketSerial);
+    for (uint8_t wiring : {(uint8_t)DomeRotationProtocol::DePacketSerial,
+                           (uint8_t)DomeRotationProtocol::RcPwm}) {
+        domeRotationBindMember(esc70->value, wiring);
 
-    TEST_ASSERT_EQUAL_PTR(esc70, domeRotationActiveMember().part);
-    TEST_ASSERT_EQUAL_PTR(&kDomeRotationBackend, domeRotationActiveMember().profile);
-    TEST_ASSERT_FALSE(domeRotationBoundIsSyren());
+        TEST_ASSERT_EQUAL_PTR(esc70, domeRotationActiveMember().part);
+        TEST_ASSERT_EQUAL_PTR(&kDomeRotationBackend, domeRotationActiveMember().profile);
+        TEST_ASSERT_FALSE(domeRotationBoundIsSyren());
+    }
 }
 
 int main(int, char**) {
@@ -120,7 +112,6 @@ int main(int, char**) {
     RUN_TEST(test_a_value_naming_no_part_binds_the_isdt_esc70);
     RUN_TEST(test_a_product_that_is_not_a_dome_rotation_one_binds_the_isdt_esc70);
     RUN_TEST(test_the_syren_binds_its_row_by_foot_drive_and_wiring);
-    RUN_TEST(test_the_syren_on_the_dome_pin_is_the_esc70s_pulse_under_its_own_name);
     RUN_TEST(test_the_isdt_esc70_ignores_the_stored_wiring);
     return UNITY_END();
 }

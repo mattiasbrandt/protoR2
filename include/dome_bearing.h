@@ -25,8 +25,9 @@
 // UNKNOWN IS ITS OWN VALUE, never 0 and never a number a reader can take
 // without looking: a reading that is not believed carries NaN, so a lost belief
 // cannot render as "pointing front". Only an estop, a lost radio holding the
-// dome with the SyRen bound (domeHeldByKillLine(), include/foot_kill_line.h,
-// #602), Sleep Mode, a boot and a cleared turn calibration make it unknown,
+// dome with a SyRen sharing the Sabertooth's wire (domeHeldByKillLine(),
+// include/foot_kill_line.h, #602), Sleep Mode, a boot and a cleared turn
+// calibration make it unknown,
 // and only the builder's "front is here" makes it believed again.
 //
 // Pure: no Arduino, no FreeRTOS, no RobotState. DomeRotationTask owns the belief and
@@ -98,8 +99,8 @@ struct DomeTurnCalibration {
 // All three recorded, and - for a Dome ESC - a pulse set the mapping can use.
 // Without every one of them a turn cannot be followed, so no belief can be
 // held. The packet mapping reads no pulse Setting, so for it the pulse set is
-// not part of the question: Settings the Dome page hides beside a SyRen cannot
-// make its bearing "not calibrated".
+// not part of the question: Settings the Dome page hides beside a SyRen sharing
+// the Sabertooth's wire cannot make its bearing "not calibrated".
 inline bool domeTurnCalibrated(const DomeTurnCalibration& cal) {
     const bool recorded =
         cal.fullTurnMs > 0 && cal.fullTurnPct > 0 && cal.fullTurnPct <= 100 &&
