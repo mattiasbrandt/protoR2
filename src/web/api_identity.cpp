@@ -128,10 +128,10 @@ void handleComponentsGet(WebRequest& req) {
     }
     // The Dome Rotation product the Dome Rotation task was bound to at boot
     // (#572), pinned the same way: only where the family has a member setting,
-    // an image that carries the SyRen 10 beside the ISDT ESC70. It is the one
-    // the boot runs, so a SyRen stored without the Sabertooth reports the
-    // ISDT ESC70 (domeRotationBindMember()), as GET /api/config's
-    // components.domeRotation.activeMember does.
+    // an image that carries the SyRen 10 beside the ISDT ESC70. It is the
+    // product the boot runs, whichever way it is wired: a SyRen 10 the boot
+    // put on the dome pin is still the SyRen 10 (domeRotationBindMember(),
+    // #607), as GET /api/config's components.domeRotation.activeMember says.
     const ComponentCategoryEntry* domeRotation =
         componentCategory(COMPONENT_CATEGORY_DOME_ROTATION);
     const ComponentPartEntry* domeRotationMember = domeRotationActiveMember().part;

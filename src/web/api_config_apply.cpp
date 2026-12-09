@@ -19,6 +19,7 @@
 #include "config_settings.h"  // every Setting's declaration - the scalar half loops over them
 #include "dome_math.h"  // domePulsesInOrder() - the one order rule for the ESC pulse set
 #include "dome_rotation_backend.h"  // kSyren10RegistryId; kSabertoothRegistryId via drive_backend.h
+#include "dome_rotation_member.h"   // DomeRotationProtocol - the SyRen 10's two ways of wiring
 #include "drive_speed_preset.h"
 #include "ledc_pwm.h"  // SERVO_PULSE_MIN_US/MAX_US - what any servo takes
 #include "pca9685.h"   // pca9685AddressReserved() - the addresses no one expander may take
@@ -909,38 +910,46 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     }
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    // The SyRen 10 on packet serial rides the Sabertooth's wire: DriveTask's
-    // Sabertooth backend is the one thing that carries its packet (#565,
-    // #577). So the pair is refused whichever half a request moves (#572):
-    // storing the SyRen beside any other Foot Drive, and moving the Foot Drive
-    // off the Sabertooth while the SyRen stays (operator, 2026-12-07). Judged
-    // on what will be stored - each member as this request sent it, else as
-    // stored - as the dome pulses are, so a request that changes both to a
-    // pair that works is taken. A droid that reaches the pair anyway (a stored
-    // Foot Drive this image cannot drive) boots the ISDT ESC70's R/C pulse
-    // instead (domeRotationBindMember()).
+    // The SyRen 10 sharing the Sabertooth's wire: DriveTask's Sabertooth
+    // backend is the one thing that carries its packet (#565, #577), so that
+    // way needs the Sabertooth as the Foot Drive. Judged on what will be
+    // stored - each Setting as this request sent it, else as stored - as the
+    // dome pulses are, so a request that changes several to a pair that works
+    // is taken. Which half the request moved decides what happens (operator,
+    // 2026-12-09 on #607):
+    //   - the Foot Drive leaves the Sabertooth while the SyRen shares its
+    //     wire: the change saves, and the SyRen moves to the dome pin, where
+    //     it works with any Foot Drive. Configuration then tells the builder
+    //     to rewire it and set its switches. Nothing is refused.
+    //   - a request that puts the SyRen on the shared wire without a
+    //     Sabertooth (the page cannot send one, since it offers the shared
+    //     wire only beside a Sabertooth): refused, in plain words.
+    // A droid that reaches the pair anyway (a stored Foot Drive this image
+    // cannot drive) boots the SyRen on the dome pin (domeRotationBindMember()).
     const bool domeMemberSent = configParamHas(params, "domeRotationMember");
-    if (domeMemberSent || configParamHas(params, "footDriveMember")) {
-        const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+    const bool domeProtocolSent = configParamHas(params, "domeRotationProtocol");
+    const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+    const auto syrenSharesWire = [&](const SystemConfig& system) {
+        return syren != nullptr && system.dome_rotation_member == syren->value &&
+               system.dome_rotation_protocol == (uint8_t)DomeRotationProtocol::DePacketSerial;
+    };
+    if (domeMemberSent || domeProtocolSent || configParamHas(params, "footDriveMember")) {
         const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
-        const SystemConfig& system = working->system;
-        if (syren != nullptr && system.dome_rotation_member == syren->value &&
+        SystemConfig& system = working->system;
+        if (syrenSharesWire(system) &&
             (sabertooth == nullptr || system.foot_drive_member != sabertooth->value)) {
-            // The sentence follows the half the request moved: the dome
-            // product points to R/C mode on the dome pin, the Foot Drive to
-            // the dome product that holds it.
-            if (domeMemberSent) {
+            if (domeMemberSent || domeProtocolSent) {
                 setError(result,
-                         "The SyRen 10 rides the Sabertooth's wire, and the Foot Drive is not a "
-                         "Sabertooth. Without one, wire it to the dome pin in R/C mode.",
-                         ApplyRefusalReason::Conflict, "domeRotationMember");
-            } else {
-                setError(result,
-                         "The SyRen 10 on the dome rides the Sabertooth's wire. Pick another "
-                         "dome product first.",
-                         ApplyRefusalReason::Conflict, "footDriveMember");
+                         "The SyRen 10 can share the Sabertooth's wire only when the Foot Drive "
+                         "is a Sabertooth. Wire it to the dome pin instead.",
+                         ApplyRefusalReason::Conflict,
+                         domeProtocolSent ? "domeRotationProtocol" : "domeRotationMember");
+                return;
             }
-            return;
+            system.dome_rotation_protocol = (uint8_t)DomeRotationProtocol::RcPwm;
+            appendApplied(&result->applied,
+                          "[CFG] foot drive is not a Sabertooth: "
+                          "the SyRen 10 moves to the dome pin");
         }
     }
 
@@ -953,22 +962,22 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     // through sabertoothBaudRate(), not an index, so a faster rate added to
     // the list later is refused as well. When a request moves a member, the
     // pair above is judged first: a SyRen without a Sabertooth is refused for
-    // that before its rate is weighed.
+    // that before its rate is weighed. A SyRen on the dome pin hears no baud
+    // at all (#607), so only the shared wire is judged.
     const bool baudSent = configParamHas(params, "footDriveBaud");
-    if (domeMemberSent || baudSent) {
+    if (domeMemberSent || domeProtocolSent || baudSent) {
         static constexpr uint32_t kSyren10FastestBaud = 38400;
         // The two refusal sentences below spell this rate out as a literal,
         // so it cannot move without them (#598).
         static_assert(kSyren10FastestBaud == 38400,
                       "the SyRen 10 refusal sentences below say 38400: change them with the rate");
-        const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
         const SystemConfig& system = working->system;
-        if (syren != nullptr && system.dome_rotation_member == syren->value &&
+        if (syrenSharesWire(system) &&
             sabertoothBaudRate(system.sabertooth_baud) > kSyren10FastestBaud) {
             // The sentence follows the half the request moved, as above: the
             // dome product points to the baud, the baud to a slower rate or
             // another dome product.
-            if (domeMemberSent) {
+            if (domeMemberSent || domeProtocolSent) {
                 setError(result,
                          "A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's "
                          "baud to 38400 or slower first.",

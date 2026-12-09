@@ -36,7 +36,7 @@
 #include "config_cache.h"
 #include "console_record.h"   // consoleReasonString() - the Availability Reason token
 #include "dome_bearing_act.h"  // domeBearingStepPlan() - what a bearing step does here
-#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen on the drive wire
+#include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen sharing the drive wire
 #include "dome_turn_calibration.h"  // domeTurnCalibrationOf() - is the full turn recorded
 #include "dome_link.h"
 #include "foot_kill_line.h"  // domeHeldByKillLine() - a lost radio holds the dome as the estop does

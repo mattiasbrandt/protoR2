@@ -23,14 +23,51 @@ static const char* TAG = "DomeRotation";
 // point at another's row. A row exists only where this image links its
 // backend, behind the same Board Capability Gate its registry row consults,
 // so the table and the registry's selectable set are one condition.
+//
+// A member wired more than one way has one row per way, its default first
+// (#607), as a Foot Drive reached over two protocols has
+// (src/tasks/drive_foot_member.cpp): the bind picks among them by the
+// components.domeRotation.protocol Setting. The SyRen 10's default is the
+// shared wire, which every droid that stored it before the Setting existed
+// was on.
 static constexpr const DomeRotationBackendProfile* kDomeRotationMemberRows[] = {
     &kDomeRotationBackend,
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     &kSyren10DomeRotationBackend,
+    &kSyren10DomePinBackend,
 #endif
 };
 static constexpr size_t kDomeRotationMemberRowCount =
     sizeof(kDomeRotationMemberRows) / sizeof(kDomeRotationMemberRows[0]);
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The bind matches the Setting's word against each row's protocol, so the two
+// must be the same words: a drift would put a SyRen meant for the dome pin on
+// the drive wire.
+static_assert(component_registry_detail::idEquals(
+                  kSyren10DomeRotationBackend.protocol,
+                  domeRotationProtocolName((uint8_t)DomeRotationProtocol::DePacketSerial)),
+              "the SyRen 10's shared-wire row does not speak the de_packet_serial word");
+static_assert(component_registry_detail::idEquals(
+                  kSyren10DomePinBackend.protocol,
+                  domeRotationProtocolName((uint8_t)DomeRotationProtocol::RcPwm)),
+              "the SyRen 10's dome-pin row does not speak the rc_pwm word");
+#endif
+
+// How many members the table drives: rows whose id no earlier row has. A
+// member's second way of wiring is a second row, not a second member.
+static constexpr size_t domeRotationMembersInTable() {
+    size_t members = 0;
+    for (size_t i = 0; i < kDomeRotationMemberRowCount; ++i) {
+        bool seen = false;
+        for (size_t j = 0; j < i; ++j) {
+            seen = seen || component_registry_detail::idEquals(kDomeRotationMemberRows[j]->id,
+                                                               kDomeRotationMemberRows[i]->id);
+        }
+        members += seen ? 0 : 1;
+    }
+    return members;
+}
 
 // The order is load-bearing: row 0 is the profile the Dome Rotation task sees
 // before setup() binds, and the family's default (componentCategoryDefaultMember(),
@@ -42,7 +79,7 @@ static_assert(component_registry_detail::idEquals(kDomeRotationMemberRows[0]->id
 // Make a Dome Rotation row selectable in docs/products.yaml without adding its
 // profile here and the build stops, rather than the row becoming a member a
 // builder can pick and nothing can run.
-static_assert(kDomeRotationMemberRowCount ==
+static_assert(domeRotationMembersInTable() ==
                   componentCategorySelectableCount(COMPONENT_CATEGORY_DOME_ROTATION),
               "a selectable Dome Rotation member has no row in kDomeRotationMemberRows");
 
@@ -51,40 +88,60 @@ static_assert(kDomeRotationMemberRowCount ==
 // is documented as never null.
 static ActiveDomeRotationMember s_active = {nullptr, kDomeRotationMemberRows[0]};
 
-void domeRotationBindMember(uint8_t storedMemberValue) {
+// The member's row for the stored way of wiring it: its first row, or a later
+// row of the same member that speaks the stored protocol. A stored protocol
+// none of its rows speaks - the ISDT ESC70's case for every value - leaves the
+// first. nullptr only for a part with no row at all.
+static const DomeRotationBackendProfile* rowFor(const ComponentPartEntry& part,
+                                                uint8_t storedProtocol) {
+    const char* protocol = domeRotationProtocolName(storedProtocol);
+    const DomeRotationBackendProfile* chosen = nullptr;
+    for (size_t i = 0; i < kDomeRotationMemberRowCount; ++i) {
+        const DomeRotationBackendProfile* row = kDomeRotationMemberRows[i];
+        if (strcmp(row->id, part.id) != 0) {
+            continue;
+        }
+        if (chosen == nullptr) {
+            chosen = row;
+        }
+        if (protocol != nullptr && strcmp(row->protocol, protocol) == 0) {
+            return row;
+        }
+    }
+    return chosen;
+}
+
+void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol) {
     // componentResolveMember() has already substituted the default for a
     // stored value this image cannot drive -- 0, which names no part, or a
     // part of another family -- so the only way to reach the error below is a
     // registry row with no profile, which the static_assert above makes
     // unbuildable.
     s_active.part = componentResolveMember(COMPONENT_CATEGORY_DOME_ROTATION, storedMemberValue);
+    const DomeRotationBackendProfile* row =
+        s_active.part != nullptr ? rowFor(*s_active.part, storedProtocol) : nullptr;
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
-    // The SyRen 10 on packet serial is carried by the Sabertooth's send(), and
-    // nothing else drains the dome packet mailbox (#577). With any other Foot
-    // Drive bound its power would reach nobody, so the boot runs the family's
-    // default instead: the R/C pulse on the dome pin, which a SyRen set to R/C
-    // mode answers (#565). The config door refuses storing this pair
-    // (configApply()); this is a droid that reached it anyway, such as one
-    // whose stored Foot Drive this image cannot drive. Needs the Foot Drive
-    // bound first, which setup() does.
-    if (s_active.part != nullptr &&
-        strcmp(s_active.part->id, kSyren10DomeRotationBackend.id) == 0) {
+    // The SyRen 10 on the shared wire is carried by the Sabertooth's send(),
+    // and nothing else drains the dome packet mailbox (#577). With any other
+    // Foot Drive bound its power would reach nobody, so the boot runs it on
+    // the dome pin instead: the R/C pulse, which a SyRen set to R/C mode
+    // answers, still named the SyRen 10 (#607). The config door moves a
+    // stored SyRen to the dome pin when the Foot Drive leaves the Sabertooth
+    // (configApply()); this is a droid that reached the pair anyway, such as
+    // one whose stored Foot Drive this image cannot drive. Needs the Foot
+    // Drive bound first, which setup() does.
+    if (row == &kSyren10DomeRotationBackend) {
         const ComponentPartEntry* feet = driveActiveFootDriveMember().part;
         if (feet == nullptr || strcmp(feet->id, kSabertoothRegistryId) != 0) {
-            s_active.part = componentPartById(kDomeRotationMemberRows[0]->id);
-            PA_LOG_WARN(TAG, "%s needs the %s as the Foot Drive - running %s, the R/C pulse",
-                        kSyren10DomeRotationBackend.id, kSabertoothRegistryId,
-                        kDomeRotationMemberRows[0]->id);
+            row = &kSyren10DomePinBackend;
+            PA_LOG_WARN(TAG, "%s shares the %s's wire, and the Foot Drive is not one - running it on the dome pin, the R/C pulse",
+                        kSyren10DomeRotationBackend.id, kSabertoothRegistryId);
         }
     }
 #endif
-    if (s_active.part != nullptr) {
-        for (size_t i = 0; i < kDomeRotationMemberRowCount; ++i) {
-            if (strcmp(kDomeRotationMemberRows[i]->id, s_active.part->id) == 0) {
-                s_active.profile = kDomeRotationMemberRows[i];
-                return;
-            }
-        }
+    if (row != nullptr) {
+        s_active.profile = row;
+        return;
     }
     // Unreachable while the static_assert above holds. Said out loud rather
     // than left as a silent fallthrough: the symptom would otherwise be a dome

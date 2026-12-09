@@ -58,14 +58,15 @@ void driveTask(void* pvParameters) {
     // Feature toggle: when cfg_enable_drive is false, send no foot frames.
     // Task idles here feeding TWDT. Mirrors the DomeLinkTask disabled path.
     //
-    // One exception, the SyRen 10 bound as Dome Rotation (#586): it has no
+    // One exception, the SyRen 10 bound as Dome Rotation on the Sabertooth's
+    // wire (#586; on the dome pin it is not on this lane at all, #607): it has no
     // serial timeout and holds its last command until it hears another, so a
     // reboot mid-turn would leave the dome turning. The lane is opened TX only
     // and carries dome stops, the SyRen's wake byte alone on its tick, then a
     // dome stop every tick, and nothing else: no foot packet, no command 14, and nothing from the dome
     // packet mailbox, since with the Foot Drive off the dome never turns
-    // (#584). The lane is free for it: the SyRen binds only beside the
-    // Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
+    // (#584). The lane is free for it: the SyRen binds to the shared wire only
+    // beside the Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
     // ever attached to PIN_DRIVE_TX. With no SyRen bound nothing opens the
     // lane and nothing reaches its pins.
     {
@@ -131,8 +132,9 @@ void driveTask(void* pvParameters) {
     // Whether the SyRen 10 shares the drive wire, which leaves the web drive
     // timeout off the line (footKillLineFailsafe(), #599). Both members were
     // bound in setup() and never move, so this is read once. The Dome Rotation
-    // member alone settles it: the SyRen binds only beside the Sabertooth as
-    // the Foot Drive (include/dome_rotation_member.h).
+    // binding alone settles it: the SyRen binds to the shared wire only beside
+    // the Sabertooth as the Foot Drive, and on the dome pin it is not on this
+    // wire (include/dome_rotation_member.h, #607).
     // False on an image without the Sabertooth's gate (domeRotationBoundIsSyren()).
     const bool killLineSyrenOnWire = domeRotationBoundIsSyren();
 #endif

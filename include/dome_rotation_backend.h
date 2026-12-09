@@ -83,15 +83,15 @@ static_assert(componentPartExists(kIsdtEsc70RegistryId),
 
 // A Dome ESC: one standard RC pulse on PIN_DOME_ESC, through the LEDC channel
 // the servo outputs share (src/drivers/dome_rotation_backend_rc_pwm.cpp). The
-// ISDT ESC70 is the row; a SyRen 10 in R/C mode speaks the same signal. The
+// ISDT ESC70 is the row; a SyRen 10 on the dome pin speaks the same signal and
+// has a row of its own below, so it is named as itself (#607). The
 // 2000 ms neutral hold is the ESC70's own start-up rule (ISDT FAQ: "After each
 // startup, return throttle to center position and maintain for two seconds to
 // clear the error"; docs/spec-sheets/isdt-esc70-dome-esc.md).
 //
 // Which row a boot runs is the stored Component Member, bound once in setup()
 // (include/dome_rotation_member.h, #579); the Dome Rotation task reads the
-// bound row, never this one by name. This row is the family's default, and
-// the one a droid runs wherever the SyRen 10 on packet serial cannot be.
+// bound row, never this one by name. This row is the family's default.
 //
 // It has no command timeout and follows the last pulse (spec sheet section
 // 12), and the LEDC channel repeats that pulse on its own, so a Dome Rotation
@@ -139,6 +139,34 @@ inline constexpr DomeRotationBackendProfile kSyren10DomeRotationBackend = {
     .stop = DomeRotationStop::PowerZeroPacket,
     .reportsPulse = false,
     .shareMapping = DomeShareMapping::PacketPower,
+    .starvation = DriveStarvation::Drifts,
+};
+
+// The SyRen 10 on the dome pin (#607): DIP 1 down and 2 up, R/C mode, its own
+// signal wire on PIN_DOME_ESC like any R/C speed controller, so it works with
+// any Foot Drive. It runs the Dome ESC's backend
+// (src/drivers/dome_rotation_backend_rc_pwm.cpp): the same pulse, the same
+// pulse Settings and calibration (DomeShareMapping::EscPulse, #600), the
+// neutral pulse held as its stop. Its own row only so the boot, the log and
+// the API name the product the builder fitted. It is not
+// kSyren10DomeRotationBackend, so domeRotationBoundIsSyren() is false for it:
+// nothing of it is on the drive wire.
+//
+//   - Start-up: the Dome ESC backend holds the neutral pulse for the ESC70's
+//     2000 ms (src/drivers/dome_rotation_backend_rc_pwm.cpp); the SyRen sheet
+//     names no start-up rule for R/C mode, and 1500 us is its stop (sheet
+//     5.1), so the hold costs it only the wait. Stated here as that backend's
+//     figure, so the log says what the wire does.
+//   - Starved, an R/C SyRen follows the last pulse the LEDC channel repeats,
+//     as the ESC70 does: Drifts. The 0.5 s silence stop above the seam is the
+//     dome's.
+inline constexpr DomeRotationBackendProfile kSyren10DomePinBackend = {
+    .id = kSyren10RegistryId,
+    .protocol = kDomeRotationBackend.protocol,
+    .startupNeutralMs = kDomeRotationBackend.startupNeutralMs,
+    .stop = DomeRotationStop::NeutralPulseHeld,
+    .reportsPulse = true,
+    .shareMapping = DomeShareMapping::EscPulse,
     .starvation = DriveStarvation::Drifts,
 };
 #endif
