@@ -82,7 +82,10 @@ decision, its own verification run, or files no open ticket owns. Workers never
 create issues; that call is yours alone, and it is a decision rather than a
 reflex - a pool that grows one-line tickets faster than it closes them is the
 failure this clause exists to prevent. AGENTS.md "Small Finds Ride Along" is
-canonical.
+canonical. A ticket you create with no epic parent (a retro, a tooling fix, a
+follow-up you build locally) is created with `--label built-locally`, so the
+factory neither triages nor builds it; to hand it to the factory, remove that
+label and add `triage`.
 
 **A new mechanism is a new slice.** When an operator decision or a routed
 finding adds a mechanism - a refactor, a backend, a code path of its own - to a
@@ -428,6 +431,12 @@ reporting passes that never ran. In the worker's worktree, personally:
   with WHY at category level so the whole category is fenced off, and any
   verification harness you used with its measured output. This comment is
   what makes the next pickup cheap - maintain it as carefully as the code.
+  The attempt-log line is written by the acceptance check itself, accept or
+  reject: add `--log <n> --slug <s> --agent <worker>` to the
+  `accept_slice.py` line (Critic step 1), and it appends
+  `- <date> <agent> <head> ACCEPT 5/5` (or `REJECT 3/5 (<failed rows>)`)
+  under the pin's "### Attempt log" and reads it back. Add the review verdict
+  and the rejected approaches to that log yourself; the tool knows neither.
 - First rejection: back to the SAME worker with the defect list, written to a
   file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
   Read each instruction in that file against the worker's head before sending
@@ -459,7 +468,7 @@ review completes. Do not re-run the slice gate for its suites (#464).
 python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- env PROTOR2_SUITES=1 make -k test test-web
 ```
 
-`GATE_EXIT=0` is green (about 2 minutes). A red keeps the ticket and pane open
+`GATE_EXIT=0` is green (about 2 minutes). A red keeps the ticket open
 and is routed before the next merge (critic step 7): to this slice if it caused
 it, else to the ticket whose merge did, reopened (`git bisect start
 --first-parent <base> <last green merge>`, `git bisect run env PROTOR2_SUITES=1
@@ -477,7 +486,9 @@ A question about what a modified stage would cost, or the same bytes in
 another write order, is `tools/fs_price.py` (`--order` is required, #462).
 That number is not this measurement, and a worker does not grow a private
 imager to answer it.
-Nothing is pushed to origin until the operator explicitly says so.
+Nothing is pushed to origin until the operator has said so: once per epic,
+recorded on the epic as its standing push approval, which `epic_slice.py
+close` then uses on every merge (`--no-push` until it is given).
 
 **The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
 until the pane review of its final head approves. Then mark it ready
@@ -496,15 +507,35 @@ requests and 8 reviews on #595, 5 and 8 on #596.
 `CHANGELOG.md`.** #589 merged with it empty: Auto Release worked out a minor
 bump, `promote_changelog.py` refused it, and v1.9.0 failed after the merge.
 
-**A slice is not finished until its pane is closed.** The sequence is one
-motion, in this order: accept -> tick the criteria -> merge -> suites green
-on `<base>` -> close the ticket -> **close the worker's and the reviewer's
-Herdr panes** (and their tab once that was its last pane). Before closing,
-check the worker is genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
-`git branch --merged <base>`, its ticket closed. An idle pane left open reads
-as a worker still holding the slice, and the next wave's tab lands beside a
-ghost. Close only panes and tabs you created; another session may be in a
-neighbouring workspace.
+**A slice closes in one call, after the accept.** Once accept_slice exits 0
+and the review approved, from anywhere in the repository:
+
+```
+python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s> \
+    --met <i,j,...|all> --comment-file <file> --tabs <worker>,<reviewer> [--no-push]
+```
+
+Before it changes anything, it refuses (exit 2) a `--met` the body does not
+have, a comment file without its `//` signature, a `<base>` checked out
+nowhere or with uncommitted tracked changes, a slice worktree with changes
+beyond the version stamps, a missing pin and a tab label that is not exactly
+one tab in your own workspace. Then it merges `--no-ff` (aborting a failed
+merge), checks `is-ancestor`, pushes `<base>` (the epic's standing approval;
+`--no-push` without one), ticks only the `--met` criteria (numbered from 1
+under the Acceptance heading; it prints the list), posts the comment, appends
+the merge to the pin's attempt log, removes `in-progress`, closes the worker's
+and the reviewer's tabs, and removes the slice's worktree after restoring the
+version stamps. Each step prints OK, FAIL or SKIP; nothing after a failed merge
+runs, and a failed later step does not stop the others. Exit 1 lists what is
+left; a re-run repeats nothing that already happened. Never tick with a blanket
+`sed` over the body: #572 got a box it never met that way.
+
+Then, by hand: the suites on `<base>` (above), and the ticket is closed
+(`gh issue close <n>`) once they are green and every slice of the ticket has
+merged. The tool closes the panes at the merge, so a red suite goes to the
+open ticket and a fresh worker, started with the same `--brief` (critic
+step 7 routes it). Close only tabs you created; another session may be in a
+neighbouring workspace, which is why `--tabs` looks in yours alone.
 
 **A merge that reverses or replaces an earlier decision updates the closure
 text in the same pass.** Re-read the closure PR's body and the Closing
@@ -515,7 +546,7 @@ caught the PR body; nothing caught the criterion.
 
 **A web slice's worker may also have left a browser open.** Playwright runs
 HEADED here, so a visual check leaves a real window on the operator's desktop.
-Check before you close the pane:
+Check before `epic_slice.py close` closes its pane:
 
 ```
 ps -o pid=,cmd= -C chrome | grep ms-playwright     # the browsers
