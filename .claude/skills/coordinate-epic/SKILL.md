@@ -209,7 +209,8 @@ from the epic's coordination section rather than from memory.
 - One sub-issue per worker. A worker operates ONLY inside its own worktree;
   any out-of-tree edit, checkout, stash, restore, or clean is an automatic
   reject. This repo has lost work to exactly that.
-- **One worker and one reviewer per ticket, for its whole life.** Every
+- **One worker and one reviewer per ticket (per slice, when a ticket has
+  several), for its whole life.** Every
   rework, fold-in and re-review goes to the same agent with `--prompt-file`
   (below). Its pane closes only when the work merges or the ticket closes, or
   when `python3 tools/worker_context.py --agent <name> --warn 80` exits 3; then
@@ -228,8 +229,12 @@ from the epic's coordination section rather than from memory.
   In the Herdr app (`HC_TERMINAL_ID`), with no pane to make first:
   `python3 tools/herdr_capped_agent.py --name <agent> --cwd <worktree> --brief <brief-file> [-- --resume <session-id>]`
   (a new tab; `--place right` puts it beside you; the worker outlives you).
-  A `--brief` start is refused while another agent for the same issue is
-  open; `--replaces <old-name>` overrides it and logs the hand-over (#605:
+  A `--brief` start is refused while another agent of the same role is open
+  for the same issue and slug: at most one live worker and one live reviewer
+  per slice. The issue and slug come from the brief's status marker, the
+  role from the review file only a reviewer brief names, so a slice's own
+  reviewer and a parallel slice of the same issue are not refused.
+  `--replaces <old-name>` overrides the refusal and logs the hand-over (#605:
   six cold workers on one PR).
   A `git commit` that stages `docs/pin_map.md` or `include/config.h` first
   runs `make check-pin-drift check-board-label-drift` (a PreToolUse hook) and
@@ -357,7 +362,7 @@ reporting passes that never ran. In the worker's worktree, personally:
    `python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <base> --focus <file>`
    writes `/tmp/brief-review-<s>.md`. Start the reviewer with
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
-   slice's worktree, once per ticket; a re-review goes to the same reviewer
+   slice's worktree, once per slice; a re-review goes to the same reviewer
    with `--prompt-file`, naming the new head (Assignment). It reads
    `.claude/agents/code-reviewer.md` for the standard, edits nothing, and
    writes `/tmp/review-<n>.md` ending in
