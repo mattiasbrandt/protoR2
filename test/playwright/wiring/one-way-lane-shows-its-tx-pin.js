@@ -30,7 +30,9 @@
 //      boxes, the Sabertooth at address 128 and the SyRen at 129, and the
 //      line under the wire names both products (#606).
 //   i  The Foot Drive not fitted with the SyRen bound: the drive wire is still
-//      drawn, to the SyRen only, and reads stops only with its reason (#606).
+//      drawn, to the SyRen only, with no address on its one box, and its note
+//      says what the SyRen's links row says (cards image; the legacy image
+//      has no such row, and there the note is only required) (#606).
 //
 // RUN, the default set: make pw-fixture DIR=wiring
 // The legacy set:
@@ -118,6 +120,12 @@ const read = (page) => page.evaluate(() => {
     notes: wire ? [...wire.querySelectorAll('.wd-note')].map(text) : [],
     drive: cells('drive'),
     syren: cells('product:syren10'),
+    // The SyRen's links row as paper joins it (partsSheetHtml()): its wire
+    // cell, then the note under its output.
+    syrenSays: row('product:syren10')
+      ? [text(row('product:syren10').children[2]), text(row('product:syren10').children[1]?.querySelector('.parts-detail'))]
+        .filter(Boolean).join(' · ')
+      : null,
     esc70: cells('product:isdt_esc70'),
     sabertoothPins: pins('sabertooth_2x32'),
     syrenPins: pins('syren10'),
@@ -187,10 +195,13 @@ lib.runCheck({
     await painted();
     const stops = await read(page);
     await page.locator('#wiring-wires').screenshot({ path: `${ARTIFACTS}/stops-only-${droid.board}.png` });
-    report.add('i', 'the Foot Drive not fitted: the drive wire goes to the SyRen only, stops only',
+    const saysAsTable = droid.cards
+      ? stops.syrenSays !== null && stops.notes.length === 1 && stops.notes[0] === stops.syrenSays
+      : stops.notes.length === 1 && stops.notes[0] !== '';
+    report.add('i', 'the Foot Drive not fitted: the drive wire goes to the SyRen only, as its links row reads',
       lib.verdict(txOnly(stops.wire, droid.pins) && stops.fork === 0 && stops.boxes.length === 1
-        && /^SyRen 10.*address 129$/.test(stops.boxes[0]) && stops.notes.includes('stops only · Foot Drive not fitted')),
-      `wire="${stops.wire}" boxes=${JSON.stringify(stops.boxes)} notes=${JSON.stringify(stops.notes)}`);
+        && /^SyRen 10 \| /.test(stops.boxes[0]) && !/address/.test(stops.boxes[0]) && saysAsTable),
+      `wire="${stops.wire}" boxes=${JSON.stringify(stops.boxes)} notes=${JSON.stringify(stops.notes)} row="${stops.syrenSays}"`);
 
     droid.pick('hoverboard', 'isdt_esc70');
     await painted();

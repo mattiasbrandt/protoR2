@@ -607,22 +607,26 @@
   const SHARED_EXPLAIN = "Each listens only to messages for its address, set by DIP switch.";
 
   // The lane's wire to each controller on it, the lane's own product first,
-  // each box named with its job and its address. With the lane switched off
-  // only the riders are on it, and the wire reads stops only with its reason,
-  // as the links table's row does (linkRows()), with no box to tick there
-  // either: the table's row has none (#601).
+  // each box named with its job, and with its address only where two share
+  // the wire: the address tells them apart, and only there does the line
+  // under the last branch say what it means. A box alone on its wire has no
+  // such line under it (it would print over the wire's own note), so it names
+  // no address; its wiring card has it. With the lane switched off only the
+  // riders are on it, and the wire reads stops only with its reason, as the
+  // links table's row does (linkRows()), with no box to tick there either:
+  // the table's row has none (#601).
   const sharedLaneWire = (lane, order, products) => {
-    const ends = products
+    const on = products
       .filter((product) => product.lane === lane.key && (lane.on || ridesOn(product, lane)))
-      .sort((a, b) => Number(ridesOn(a, lane)) - Number(ridesOn(b, lane)))
-      .map((product) => {
-        const address = PACKET_SERIAL_ADDRESS[product.family];
-        const job = ridesOn(product, lane) ? product.title || product.name : lane.name;
-        return {
-          name: product.name,
-          role: [job, address ? `address ${address}` : ""].filter(Boolean).join(" · "),
-        };
-      });
+      .sort((a, b) => Number(ridesOn(a, lane)) - Number(ridesOn(b, lane)));
+    const ends = on.map((product) => {
+      const address = on.length > 1 ? PACKET_SERIAL_ADDRESS[product.family] : undefined;
+      const job = ridesOn(product, lane) ? product.title || product.name : lane.name;
+      return {
+        name: product.name,
+        role: [job, address ? `address ${address}` : ""].filter(Boolean).join(" · "),
+      };
+    });
     const wire = { ...laneWire(lane, order), ends };
     if (!lane.on) return { ...wire, note: `${STOPS_ONLY} · ${laneOffReason(lane)}`, tick: false };
     return ends.length > 1 ? { ...wire, note: sharedNote(ends), explain: SHARED_EXPLAIN } : wire;
