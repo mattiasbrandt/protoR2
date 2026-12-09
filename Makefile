@@ -103,7 +103,7 @@ FLOCK := python3 tools/pio_lock.py
 
 -include user.mk
 
-.PHONY: all help build test test-web test-tools check check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
+.PHONY: all help build test test-web test-tools check precheck check-ascii check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
         flash-monitor \
         setup setup-wifi clean monitor console bench-rows bench-auto check-deps
 
@@ -165,6 +165,26 @@ check-protocol-mirror: ## Browser half of the protocol-check corpus (firmware ha
 # and cppcheck exits 0 whatever it finds without it (#473).
 check: ## Static analysis with cppcheck (fails on a HIGH defect, as CI does)
 	$(FLOCK) pio check -e artoo_esp32 --fail-on-defect=high
+
+# The seconds-long checks to run before the slice gate (#594), which catches
+# the same things only after minutes. check-action-drift also runs the products,
+# wiring-cards, console-catalog and Setting-words checks, so they are not listed
+# again. Every check runs, and the failed ones are named at the end. BASE is the
+# branch the work forks from, for check-ascii (default origin/main).
+PRECHECKS = check-ascii check-action-drift check-board-label-drift \
+            check-vocabulary-drift check-color-drift check-surface-anatomy
+
+precheck: ## Seconds-long checks to run before the slice gate  (BASE=<branch the work forks from>)
+	@failed=""; \
+	for t in $(PRECHECKS); do \
+	  echo "==> $$t"; \
+	  $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "precheck: FAILED:$$failed"; exit 1; fi; \
+	echo "precheck: ok"
+
+check-ascii: ## Check that lines added since the merge base with BASE (default origin/main) are ASCII
+	python3 tools/check_ascii.py $(if $(BASE),--base $(BASE))
 
 check-action-drift: ## CI-gated check that action YAML, C++, and RC fallback metadata align
 	python3 tools/check_action_registry_drift.py
