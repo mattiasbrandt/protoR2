@@ -214,8 +214,9 @@ from the epic's coordination section rather than from memory.
   several), for its whole life.** Every
   rework, fold-in and re-review goes to the same agent with `--prompt-file`
   (below). Its pane closes only when the work merges or the ticket closes, or
-  when `python3 tools/worker_context.py --agent <name> --warn 80` exits 3; then
-  say so in the pin's attempt log. Freeing a slot is never a reason to close a
+  when `python3 tools/worker_context.py --agent <name> --warn 80` exits 3, or
+  when a failing worker is escalated to a stronger model or effort (Rejection
+  bookkeeping); then say so in the pin's attempt log. Freeing a slot is never a reason to close a
   pane that still owns open work. **Why:** #596 had six workers (w592,
   w592b..f) and three reviewers, #595 six and three: a pane closed after each
   round, and each cold agent re-learned the PR.
@@ -434,10 +435,13 @@ reporting passes that never ran. In the worker's worktree, personally:
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
-  yourself and require its output pasted verbatim in the report, or take the
-  design decision back and re-slice. A new model or effort means a new agent,
-  so it needs the operator's ok (Assignment, one worker per ticket). A third
-  variation of a rejected category is never assigned.
+  yourself and require its output pasted verbatim in the report, escalate the
+  model or effort, or take the design decision back and re-slice. Escalation
+  is a new agent, started with the same `--brief`, `--replaces <old-name>`
+  and `-- --model <id> --effort <level>`: the tool logs the hand-over, and you
+  record it in the pin's attempt log and your report. It needs no operator
+  approval (#605, operator 2026-12-09). A third variation of a rejected
+  category is never assigned.
 
 ## Integration (serialized - you alone)
 
