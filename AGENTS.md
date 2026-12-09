@@ -939,6 +939,7 @@ or change anything under `.github/` or `tools/factory*.py`.
 | `claude-review` | operator, any agent | Run a fresh review; so does a comment `@claude review` |
 | `claude-rework` | automatically after a review with `[fix]` findings; operator (or a writer's `@claude rework` comment) to start one by hand | Fix the latest review's `[fix]` findings, minus those struck with `skip 2, 3`; capped at two runs |
 | `ready-for-agent` | triage (filed with write access, acceptance criteria, no firmware or hardware), the operator, or the coordinator on an approved epic | Build it: the cloud implementer for a standalone ticket, the coordinator for an epic's sub-issue |
+| `built-locally` | the coordinator, at creation, on a ticket it builds with no epic parent | The same as a sub-issue: triage skips it when opened and the cloud implementer refuses it. To hand it to the factory, remove it, then add `triage` |
 | `in-progress` | the cloud implementer or the coordinator, at the start | A run or worker holds this ticket |
 | `ready-to-merge` | the review, when it found nothing | The operator can merge; the next push removes it |
 | `triage` | operator | Run triage on this issue |
