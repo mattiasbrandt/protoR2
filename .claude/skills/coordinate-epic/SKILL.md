@@ -366,6 +366,17 @@ reporting passes that never ran. In the worker's worktree, personally:
    for most findings it is the whole of the handling - see Reporting for what
    is left to escalate and what is not.
 
+8. **Classify every finding before you send a rework, and stop on nits.** A
+   finding that blocks, changes behaviour, or would mislead a builder goes
+   back through rework and review. A review that APPROVEs with only LOW or
+   nit findings (wording, a comment, a name) gets one fold-in, sent to the
+   same worker; you read that fold-in's diff yourself, and the work then
+   merges, or for a PR into `main` goes to the operator. No new reviewer and
+   no new `@claude review` for it. **Why:** #596 went through 11 rounds and
+   #595 through 9. Their real defects (a POST sent twice, the `pio_lock` core
+   mix-up, the short-option clusters, `pio check`) surfaced in the first
+   rounds and the two Codex reviews; most later rounds found wording only.
+
 ## Rejection bookkeeping and escalation
 
 - On every rejection, update ONE pinned coordinator comment on the sub-issue:
