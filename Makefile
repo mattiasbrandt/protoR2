@@ -166,11 +166,12 @@ check-protocol-mirror: ## Browser half of the protocol-check corpus (firmware ha
 check: ## Static analysis with cppcheck (fails on a HIGH defect, as CI does)
 	$(FLOCK) pio check -e artoo_esp32 --fail-on-defect=high
 
-# The seconds-long checks to run before the slice gate (#594), which catches
-# the same things only after minutes. check-action-drift also runs the products,
-# wiring-cards, console-catalog and Setting-words checks, so they are not listed
-# again. Every check runs, and the failed ones are named at the end. BASE is the
-# branch the work forks from, for check-ascii (default origin/main).
+# The seconds-long checks to run before the slice gate (#594). The gate
+# reaches the drift checks only after minutes, and reads no ASCII at all.
+# check-action-drift also runs the products, wiring-cards, console-catalog and
+# Setting-words checks, so they are not listed again. Every check runs, and the
+# failed ones are named at the end. BASE is the branch the work forks from, for
+# check-ascii (default origin/main).
 PRECHECKS = check-ascii check-action-drift check-board-label-drift \
             check-vocabulary-drift check-color-drift check-surface-anatomy
 
