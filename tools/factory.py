@@ -66,6 +66,12 @@ RETRO_BRANCH = "chore/factory-retro"
 
 FAILURE_LABEL = "factory-failure"
 
+# The same as having a parent (ADR 0071, amended 2026-12-10): a ticket the
+# coordinator builds locally with no epic to hang under. Triage skips it when
+# it is opened and the implementer refuses it. To hand one to the factory,
+# remove this label, then add `triage`.
+LOCAL_LABEL = "built-locally"
+
 # Release binaries Verification downloads by version rather than through a
 # `uses:`, so Dependabot cannot see them. The retro checks them weekly.
 PINNED_TOOLS = {"ACTIONLINT_VERSION": "rhysd/actionlint", "ZIZMOR_VERSION": "zizmorcore/zizmor"}
@@ -252,6 +258,8 @@ def decide_triage(issue: dict, operator: str, action: str, comments: list[dict])
             return False, "opened by a bot"
         if issue.get("parent"):
             return False, f"a sub-issue of #{issue['parent']}"
+        if LOCAL_LABEL in {l["name"] for l in issue.get("labels", [])}:
+            return False, f"labelled {LOCAL_LABEL}"
         if any(marked(c, TRIAGE_MARK) for c in comments):
             return False, "already triaged"
     return True, ""
@@ -324,6 +332,11 @@ def decide_implement(issue: dict, comments: list[dict], open_agent_prs: list[str
     if issue.get("parent"):
         return {"proceed": False, "reason":
                 f"a sub-issue of #{issue['parent']}: its epic's coordinator builds it"}
+    # Before the factory-failure branch: the coordinator's own ready-for-agent
+    # and in-progress on such a ticket must never start a cloud run.
+    if LOCAL_LABEL in labels:
+        return {"proceed": False, "reason":
+                f"labelled `{LOCAL_LABEL}`: the coordinator builds it on the operator's machine"}
     failure = "factory-failure" in labels
     if not failure and "ready-for-agent" not in labels:
         return {"proceed": False, "reason": "not labelled `ready-for-agent`"}

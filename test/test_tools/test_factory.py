@@ -232,6 +232,17 @@ class Implement(unittest.TestCase):
         self.assertFalse(d["proceed"])
         self.assertTrue(d["handoff"])
 
+    def test_built_locally_is_refused_whatever_else_it_carries(self):
+        for labels in (("built-locally", "ready-for-agent"), ("built-locally", "factory-failure")):
+            d = f.decide_implement(self.issue(labels=labels), [], [])
+            self.assertFalse(d["proceed"], labels)
+            self.assertIn("built-locally", d["reason"])
+            self.assertNotIn("handoff", d, "a built-locally refusal is silent")
+
+    def test_without_built_locally_implement_is_unchanged(self):
+        for labels in (("ready-for-agent", "in-progress"), ("factory-failure",)):
+            self.assertTrue(f.decide_implement(self.issue(labels=labels), [], [])["proceed"], labels)
+
     def test_firmware_paths(self):
         self.assertEqual(f.firmware_touched(["src/a.cpp", "platformio.ini", "tools/x.py",
                                              "test/test_native/t.cpp", "docs/a.md"]),
@@ -260,6 +271,15 @@ class Triage(unittest.TestCase):
     def test_the_triage_label_always_runs(self):
         done = [c("github-actions[bot]", f"{f.TRIAGE_MARK} x", "t")]
         self.assertTrue(f.decide_triage(self.issue(OP, 175), OP, "labeled", done)[0])
+
+    def test_built_locally_skips_on_opened_and_runs_on_the_triage_label(self):
+        local = {**self.issue(OP), "labels": [{"name": "built-locally"}]}
+        self.assertEqual(f.decide_triage(local, OP, "opened", []), (False, "labelled built-locally"))
+        self.assertEqual(f.decide_triage(local, OP, "labeled", []), (True, ""))
+
+    def test_without_built_locally_triage_is_unchanged(self):
+        other = {**self.issue(OP), "labels": [{"name": "ready-for-agent"}]}
+        self.assertEqual(f.decide_triage(other, OP, "opened", []), (True, ""))
 
     def test_output_label_is_allowlisted(self):
         ok = f.check_triage_output(json.dumps({"label": "needs-info", "comment": "why"}))
