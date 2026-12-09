@@ -242,7 +242,19 @@
     return selectable.length === 1 ? selectable[0] : null;
   };
 
-  const toggleFor = (entry) => (entry.toggleId ? document.getElementById(entry.toggleId) : null);
+  // The Component Toggle's control, as found when the host was mounted. Never
+  // looked up again by id: the shell keeps a surface it leaves and takes it
+  // out of the document (data/shell.js mount()), and Wiring hands this module
+  // the config while Configuration is out of it, where no id is found (#606).
+  const toggleFor = (entry) => entry.toggle;
+
+  // Whether the droid holds the family's Component Toggle off, read from the
+  // config it answered (`components.<key>.enabled`, docs/api.md "GET
+  // /api/config") and never from the checkbox, which only Configuration's own
+  // read sets and which may not be set yet: the lit card is the saved answer
+  // (operator, 2026-12-09 on #606: "it should always highlight the current
+  // saved selection").
+  const savedOff = (entry) => Boolean(entry.toggleKey) && config?.components?.[entry.toggleKey]?.enabled === false;
 
   // The Radio Controller has no Component Toggle: its Not fitted answer is the
   // receiver type above, with no radio stored beside it. A radio stored while
@@ -271,8 +283,7 @@
   // Which option the droid holds for a family, or null for none.
   const chosenOption = (entry) => {
     if (!config || !isChoosable(entry)) return null;
-    const toggle = toggleFor(entry);
-    if (toggle && !toggle.checked) return NOT_FITTED;
+    if (savedOff(entry)) return NOT_FITTED;
     if (entry.family === RADIO_FAMILY && radioNotFitted()) return NOT_FITTED;
     const member = memberOf(entry.family);
     if (member) return member.saved(config) || null;
@@ -692,8 +703,8 @@
       enabled: optionId !== NOT_FITTED,
       params,
     });
-    // Drawn from the toggle straight away; the member is drawn once the droid
-    // has answered, because until then it is not the droid's answer.
+    // Drawn again once the droid has answered (adopt()), toggle and member
+    // alike: until then the pick is not the droid's answer.
     renderAll();
   };
 
@@ -711,9 +722,8 @@
   // Feeding it
   // ---------------------------------------------------------------------------
 
-  // The config payload Configuration read or saved. The toggles are read from
-  // Configuration's own controls, which that payload has just set; the member
-  // is read from here.
+  // The config payload a surface read or saved: the toggles and the members
+  // are both read from here (savedOff(), memberOf()).
   const adopt = (payload) => {
     config = payload || null;
     renderAll();
@@ -743,6 +753,11 @@
         host,
         family: host.dataset.componentFamily,
         toggleId: host.dataset.componentToggle || "",
+        // The toggle's control, found once while the host is in the document
+        // (toggleFor()), and the key GET /api/config reports it under
+        // (savedOff()).
+        toggle: host.dataset.componentToggle ? document.getElementById(host.dataset.componentToggle) : null,
+        toggleKey: host.dataset.componentToggleKey || "",
         notFitted: host.dataset.componentNotFitted || "",
         // Products that have no picture in any asset set, by design rather
         // than for want of one (test/test_tools/test_product_art.py
