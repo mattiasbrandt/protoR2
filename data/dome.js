@@ -54,6 +54,8 @@
   const domeSettings = document.querySelector(".dome-settings");
   const domeEscOnly = Array.from(domeSettings?.querySelectorAll("[data-dome-esc]") || []);
   const domeNoPulseHints = Array.from(domeSettings?.querySelectorAll("[data-no-pulse]") || []);
+  const domeIsdtOnly = Array.from(document.querySelectorAll("[data-isdt]"));
+  const domeNotIsdtHints = Array.from(domeSettings?.querySelectorAll("[data-not-isdt]") || []);
   const domeTurnState = document.getElementById("dome-turn-state");
   const domeTurnMs = document.getElementById("dome-turn-ms");
   const domeTurnPct = document.getElementById("dome-turn-pct");
@@ -105,6 +107,13 @@
   };
   const takesPulse = () => boundNoPulsePart() === null;
 
+  // The ISD Go app, the ESC's fault LED and the beep calibration are the ISDT
+  // ESC70's own (#607): a SyRen 10 on the dome pin takes the same pulse, and
+  // the pulse rows, but none of them. Keyed off the bound product, never the
+  // protocol, which the two share. An image with no member runs the ESC70.
+  const ISDT_MEMBER = "isdt_esc70";
+  const boundIsIsdt = () => !boundMember || boundMember === ISDT_MEMBER;
+
   // The hints' own words, read once, for a product that takes a pulse.
   const hintWords = new Map(domeNoPulseHints.map((hint) => [hint, hint.textContent]));
 
@@ -114,6 +123,11 @@
       element.hidden = noPulse !== null;
     });
     setText(domeEscHeading, noPulse ? noPulse.name : ESC_HEADING);
+    const isdt = boundIsIsdt();
+    domeIsdtOnly.forEach((element) => {
+      if (element !== domeCalibrate) element.hidden = noPulse !== null || !isdt;
+    });
+    paintCalibrate();
     paintSlowHints();
   };
 
@@ -209,7 +223,9 @@
 
   const paintCalibrate = () => {
     if (!domeCalibrate) return;
-    const esc = isDomeEsc();
+    // The helper is the ISDT procedure: a Dome ESC that is not the ESC70
+    // gets none of it (#607).
+    const esc = isDomeEsc() && boundIsIsdt();
     domeCalibrate.hidden = !esc;
     // The limit is unknown until a config load succeeds; until then the
     // helper waits rather than asking for a change that may already be made.
@@ -400,6 +416,7 @@
       return;
     }
     domeNoPulseHints.forEach((hint) => setText(hint, hintWords.get(hint)));
+    if (!boundIsIsdt()) domeNotIsdtHints.forEach((hint) => setText(hint, hint.dataset.notIsdt));
     const off = typed(domeSmallestTurn) !== "" && Number(typed(domeSmallestTurn)) === 0;
     const full = off ? nearerPulseUs(1) : null;
     setText(domeSpeedLimitHint, full !== null

@@ -82,7 +82,7 @@
            nothing in the browser refreshes it. The lit choice
            is what the droid reports sending, not the last press. The ESC
            counts its own beeps; the steps are the vendor's order. -->
-      <div id="dome-calibrate" class="dome-calibrate" hidden>
+      <div id="dome-calibrate" class="dome-calibrate" data-isdt hidden>
         <div class="dome-calibrate-row">
           <span class="dome-calibrate-name" id="dome-calibrate-name">Calibrate</span>
           <div class="seg seg-sm" id="dome-calibrate-holds" role="group" aria-labelledby="dome-calibrate-name">
@@ -112,14 +112,18 @@
              the Dome Rotation product this boot runs takes no pulse (the
              SyRen 10 on packet serial, #580), names that product in the
              heading instead, and puts a hint's data-no-pulse words in place
-             of words that name an ESC or a pulse. -->
+             of words that name an ESC or a pulse. The parts marked data-isdt
+             are the ISDT ESC70's alone (the ISD Go app, its fault LED and its
+             beep calibration): a SyRen 10 on the dome pin takes the pulse but
+             shows none of them, and a hint's data-not-isdt words replace any
+             that name ISD Go (#607). -->
         <div class="sect"><h2 id="dome-esc-heading">Dome ESC</h2><span class="sub">saved as you change</span></div>
         <!-- What the droid cannot see (#504). The ESC is write-only: its
              running mode, curve and faults live in the ISD Go app and its own
              LED, so the two traps that look like a broken dome are named here,
              the one maker text both asset sets carry. Folded, because a set-up
              droid never needs them; the wiring card holds the same facts. -->
-        <details class="dome-more" data-dome-esc>
+        <details class="dome-more" data-dome-esc data-isdt>
           <summary><svg class="i chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg>Set up in the ISD Go app</summary>
           <ol class="dome-more-list">
             <li>Calibrate the throttle first. Nothing else can be set until it is done.</li>
@@ -130,7 +134,7 @@
             <li>Active brake: off.</li>
           </ol>
         </details>
-        <details class="dome-more" data-dome-esc>
+        <details class="dome-more" data-dome-esc data-isdt>
           <summary><svg class="i chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg>Dome not turning?</summary>
           <dl class="dome-more-list">
             <dt>One way only</dt><dd>Running mode, before the mechanics.</dd>
@@ -219,7 +223,7 @@
             <span class="setting-number"><input id="dome-turn-ms" class="number-cell" name="domeRotationFullTurnMs" type="number" step="10" placeholder="-"><span class="setting-unit">ms</span></span>
           </label>
           <label class="setting-row">
-            <span class="setting-name">Timed at<span class="hint" id="dome-turn-pct-hint" data-no-pulse="The % the readout shows while you time it. Re-time after a Speed limit change.">The % the readout shows while you time it. Re-time after an ISD Go, Speed limit or Smallest turn change.</span></span>
+            <span class="setting-name">Timed at<span class="hint" id="dome-turn-pct-hint" data-no-pulse="The % the readout shows while you time it. Re-time after a Speed limit change." data-not-isdt="The % the readout shows while you time it. Re-time after a Speed limit or Smallest turn change.">The % the readout shows while you time it. Re-time after an ISD Go, Speed limit or Smallest turn change.</span></span>
             <span class="setting-number"><input id="dome-turn-pct" class="number-cell" name="domeRotationFullTurnPct" type="number" step="1" placeholder="-"><span class="setting-unit">%</span></span>
           </label>
           <div class="setting-row">
