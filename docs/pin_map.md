@@ -124,7 +124,7 @@ The DFR1237 IO expansion shield routes all UART lanes to dedicated headers. Stan
 
 | Silkscreen | Function | TX GPIO | RX GPIO | Baud | Protocol | Notes |
 |--------|----------|---------|---------|------|----------|-------|
-| main field rows `20` + `21` | Foot Drive (UART1): hoverboard (default), Flipsky Mini V6 MK5 or Sabertooth 2x32 | 20 | 21 | 115200 hoverboard; 9600 Sabertooth by default | Hoverboard: Gen2.x 8-byte frames. Flipsky Mini V6 MK5: VESC UART to ESC 1, or an R/C pulse per foot. Sabertooth: packet serial, TX only, RX unclaimed; a SyRen 10 may share the TX line at address 129 (#607) | Picked at runtime, takes effect at the next boot (#574); ADR 0029 |
+| main field rows `20` + `21` | Foot Drive (UART1) | 20 | 21 | 115200 hoverboard; 9600 Sabertooth by default | One of: hoverboard (default), Flipsky Mini V6 MK5 or Sabertooth 2x32. Hoverboard: Gen2.x 8-byte frames. Flipsky Mini V6 MK5: VESC UART to ESC 1, or an R/C pulse per foot. Sabertooth: packet serial, TX only, RX unclaimed; a SyRen 10 may share the TX line at address 129 (#607) | Picked at runtime, takes effect at the next boot (#574); ADR 0029 |
 | main field rows `22` + `23` | protoR2link (UART2) | 22 | 23 | 9600 | Marcduino ASCII | Owned by DomeLinkTask for the whole boot; not shared |
 | main field rows `34` + `36` | Sound module (UART3) | 34 | 36 | 9600 | The fitted module's serial protocol: DY-SV5W, MP3 Trigger or CHIRP | Hardware UART both directions |
 
