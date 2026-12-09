@@ -25,6 +25,24 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+### Added
+
+#### Foot Drive and Dome Rotation
+- **Sabertooth 2x32 as the Foot Drive, on both boards.** A Sabertooth 2x25
+  V2 works too. Pick it in the Component Picker, and pick its baud
+  (9600 unless you changed the Sabertooth). It applies at the next start.
+  On a FireBeetle 2 the optional kill switch wire stops it as well.
+- **SyRen 10 for Dome Rotation, with or without a Sabertooth.** Pick how
+  it is wired: on the dome pin like any R/C speed controller, or sharing
+  the Sabertooth's wire, where each one answers only its own messages. Move
+  the Foot Drive away from the Sabertooth and the SyRen moves to the dome
+  pin, and the page tells you.
+- **Wiring shows a shared wire as one.** It forks to both products and
+  says in plain words why they can share it. The setup card lists the DIP
+  switches for the way you picked.
+- Built from the spec. Not yet run on a droid: if you run either one, post
+  on #588.
+
 ## [1.8.0] - 2026-12-06
 
 ### Added
