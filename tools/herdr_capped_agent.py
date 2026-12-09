@@ -60,10 +60,10 @@ re-send. TUI only for now: the Herdr app path refuses.
 One live agent per dispatch (#605): --brief reads the brief's make_brief
 status marker (`<!-- worker-status-<n>-<s> -->`) for the issue and slug, and
 its role from the review file only a reviewer brief names
-(`/tmp/review-<n>.md`, make_brief.review_file(), which fills
+(`/tmp/review-<n>-<s>.md`, make_brief.review_file(issue, slug), which fills
 reviewer-brief.md's {REVIEW_FILE} and appears nowhere in worker-brief.md):
-a value make_brief computes, rather than a line of the templates' prose,
-which the skill text is free to reword. While an agent started for that issue, slug and role
+a value make_brief computes per slice, rather than a line of the templates'
+prose, which the skill text is free to reword. While an agent started for that issue, slug and role
 is still open, it refuses, printing that agent's name and the --prompt-file
 line that sends it the work instead: a rework goes to the agent that holds the
 context, not a cold one. --replaces <old-name> overrides the refusal for that
@@ -226,7 +226,7 @@ def brief_dispatch(text: str) -> Dispatch | None:
                          f"dispatches ({', '.join(f'#{i} {s}' for i, s in sorted(found))}); "
                          "render one brief per dispatch with tools/make_brief.py")
     issue, slug = found.pop()
-    return Dispatch(issue, slug, "reviewer" if review_file(issue) in text else "worker")
+    return Dispatch(issue, slug, "reviewer" if review_file(issue, slug) in text else "worker")
 
 
 def _live_tui_names() -> set[str]:

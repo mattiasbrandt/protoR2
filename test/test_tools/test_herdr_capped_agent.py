@@ -222,16 +222,48 @@ class OneLiveAgentPerDispatch(unittest.TestCase):
         record = json.loads(self.record.read_text())
         self.assertEqual(sorted(a["name"] for a in record["agents"]), ["w605s", "w605t2"])
 
+    def real_brief(self, slug, review):
+        """A brief as tools/make_brief.py renders it: the reviewer's through the
+        CLI (--review --focus); the worker's through the same render() on the
+        real template, since the worker CLI reads the pin from GitHub."""
+        import make_brief
+        out = Path(self._tmp.name) / f"brief-{'review-' if review else ''}{slug}.md"
+        if review:
+            focus = Path(self._tmp.name) / "focus.md"
+            focus.write_text("## What the slice does\nx\n\n## Check specifically\ny\n")
+            subprocess.run([sys.executable, str(Path(make_brief.__file__)), "--review",
+                            "--issue", "605", "--slug", slug, "--worktree", self._tmp.name,
+                            "--base", "chore/605-retro-process", "--focus", str(focus),
+                            "--out", str(out)], check=True, capture_output=True)
+        else:
+            out.write_text(make_brief.render(make_brief.TEMPLATE.read_text(encoding="utf-8"),
+                                             issue=605, slug=slug, worktree=self._tmp.name,
+                                             base="chore/605-retro-process"))
+        return out
+
+    def test_real_briefs_of_a_two_slice_issue_get_their_slice_and_role(self):
+        for slug in ("skill", "tools"):
+            for review, role in ((False, "worker"), (True, "reviewer")):
+                with self.subTest(slug=slug, role=role):
+                    text = self.real_brief(slug, review).read_text()
+                    self.assertEqual(herdr_capped_agent.brief_dispatch(text),
+                                     herdr_capped_agent.Dispatch(605, slug, role))
+
     def test_the_reviewer_of_a_slice_whose_worker_is_open_starts(self):
-        # A reviewer brief names the review file make_brief gives it; a worker
-        # brief does not. The worker stays open for the ticket's life (fix 3).
+        # The worker stays open for the ticket's life (fix 3), and the other
+        # slice's reviewer is open too: neither blocks this reviewer.
         self.seed("w605t", 605)
-        self.brief.write_text("You are reviewing #605.\n<!-- worker-status-605-tools -->\n"
-                              "Write /tmp/review-605.md.\n")
+        record = json.loads(self.record.read_text())
+        record["agents"].append(dict(record["agents"][0], name="r605s", slug="skill",
+                                     role="reviewer"))
+        self.record.write_text(json.dumps(record))
+        self.brief = self.real_brief("tools", review=True)
         self.assertEqual(self.start(), 0)
         self.assertEqual(self.started, ["w605t2"])
-        roles = {a["name"]: a["role"] for a in json.loads(self.record.read_text())["agents"]}
-        self.assertEqual(roles, {"w605t": "worker", "w605t2": "reviewer"})
+        roles = {a["name"]: (a["slug"], a["role"])
+                 for a in json.loads(self.record.read_text())["agents"]}
+        self.assertEqual(roles, {"w605t": ("tools", "worker"), "r605s": ("skill", "reviewer"),
+                                 "w605t2": ("tools", "reviewer")})
 
 
 if __name__ == "__main__":
