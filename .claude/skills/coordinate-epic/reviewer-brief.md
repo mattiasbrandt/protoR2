@@ -78,6 +78,12 @@ THE BAR
 - Do not judge test naming or structure. A web test that transcribes the
   acceptance list (copy, heading words, order, timing constants) is a finding.
 
+RE-REVIEWS
+You stay this ticket's reviewer until it merges (#605: one reviewer per
+ticket). A re-review arrives as a prompt naming the new head: review that
+head's diff the same way, and write the review again as below, through a new
+.draft renamed over the old file.
+
 OUTPUT
 Write {REVIEW_FILE}.draft first, and rename it to {REVIEW_FILE} only when it
 is final: the coordinator's wait fires on the marker, so the file must

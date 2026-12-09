@@ -199,6 +199,14 @@ from the epic's coordination section rather than from memory.
 - One sub-issue per worker. A worker operates ONLY inside its own worktree;
   any out-of-tree edit, checkout, stash, restore, or clean is an automatic
   reject. This repo has lost work to exactly that.
+- **One worker and one reviewer per ticket, for its whole life.** Every
+  rework, fold-in and re-review goes to the same agent with `--prompt-file`
+  (below). Its pane closes only when the work merges or the ticket closes, or
+  when `python3 tools/worker_context.py --agent <name> --warn 80` exits 3; then
+  say so in the pin's attempt log. Freeing a slot is never a reason to close a
+  pane that still owns open work. **Why:** #596 had six workers (w592,
+  w592b..f) and three reviewers, #595 six and three: a pane closed after each
+  round, and each cold agent re-learned the PR.
 - **One command each, so the next session does not re-read `--help`.** Herdr is two
   products (AGENTS.md "Flashing and Monitoring" says how to tell which one you are in).
   In the Herdr TUI (`HERDR_ENV=1`), the tool makes the tab itself, in your own
@@ -332,8 +340,9 @@ reporting passes that never ran. In the worker's worktree, personally:
    `python3 tools/make_brief.py --review --issue <n> --slug <s> --worktree <path> --base <base> --focus <file>`
    writes `/tmp/brief-review-<s>.md`. Start the reviewer with
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
-   slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
-   standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
+   slice's worktree, once per ticket; a re-review goes to the same reviewer
+   with `--prompt-file`, naming the new head (Assignment). It reads
+   `.claude/agents/code-reviewer.md` for the standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
    `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
    its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
@@ -400,9 +409,9 @@ reporting passes that never ran. In the worker's worktree, personally:
 - Second rejection with the same failure signature: stop resending prose.
   The bottleneck is usually the worker's ability to judge its own
   verification, not implementation skill. Either supply a ready-made harness
-  yourself and require its output pasted verbatim in the report, escalate the
-  model or effort for the test-design step, or take the design decision back
-  and re-slice. A third variation of a rejected category is never assigned.
+  yourself and require its output pasted verbatim in the report, or take the
+  design decision back and re-slice. A new model or effort means a new agent,
+  so it needs the operator's ok (Assignment, one worker per ticket). A third variation of a rejected category is never assigned.
 
 ## Integration (serialized - you alone)
 
@@ -450,8 +459,8 @@ requests and 8 reviews on #595, 5 and 8 on #596.
 
 **A slice is not finished until its pane is closed.** The sequence is one
 motion, in this order: accept -> tick the criteria -> merge -> suites green
-on `<base>` -> close the ticket -> **close the worker's Herdr pane** (and its
-tab once that was its last pane). Before closing, check the worker is
+on `<base>` -> close the ticket -> **close the worker's and the reviewer's
+Herdr panes** (and their tab once that was its last pane). Before closing, check the worker is
 genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
 `git branch --merged <base>`, its ticket closed. An idle pane left open reads
 as a worker still holding the slice, and the next wave's tab lands beside a
