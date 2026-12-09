@@ -586,14 +586,18 @@
   // the only product that rides a lane not its own.
   const ridesOn = (product, lane) => product.lane === lane.key && product.home !== lane.key;
 
-  // The packet serial wire, shared (#606). One TX lands on S1 of every
+  // The packet serial wire, shared (#606). One TX lands on the input of every
   // controller on it, and each answers only its own address, set on its DIP
   // switches: the Foot Drive's Sabertooth at 128, the dome's SyRen 10 at 129
   // (include/de_packet.h kDeAddressFeet and kDeAddressDome; each one's wiring
   // card, docs/products.yaml). No payload reports either number, so this is a
   // copy that moves with that header. Keyed by family, as the firmware picks
   // the address by the job and never by the product.
-  const PACKET_SERIAL_INPUT = "S1";
+  //
+  // The input's own name, S1 on each of them, is its wiring card's to say
+  // (the card's `wires[].from`, the one place a product terminal may be
+  // named, tools/check_board_label_drift.py): here it would read as the
+  // Artoo PCB's S1 header, which is the lane's label and a different fact.
   const PACKET_SERIAL_ADDRESS = Object.freeze({ foot_drive: 128, dome_rotation: 129 });
   // In plain words, with no Dimension Engineering term left unexplained
   // (operator, 2026-12-09: "Most does not know what 'packet-serial' is"):
@@ -616,7 +620,7 @@
         const job = ridesOn(product, lane) ? product.title || product.name : lane.name;
         return {
           name: product.name,
-          role: [job, PACKET_SERIAL_INPUT, address ? `address ${address}` : ""].filter(Boolean).join(" · "),
+          role: [job, address ? `address ${address}` : ""].filter(Boolean).join(" · "),
         };
       });
     const wire = { ...laneWire(lane, order), ends };
