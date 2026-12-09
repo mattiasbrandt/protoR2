@@ -69,6 +69,10 @@ close without the third:
 3. **Sign-off - the operator.** One explicit sign-off, a comment on the Closing
    Ticket, after phases 1 and 2. Anything he rejected goes back through its
    slice first, or is cut in writing with his agreement.
+   When he signs off in chat, the coordinator posts his words, quoted, on the
+   Closing Ticket in that same turn and ticks the box. A decision held only
+   in chat does not survive compaction: on #558 he said "look is approved",
+   the session was compacted, and he was asked for the look again (#605).
 
 So the Closing Ticket names the phase 2 functions to try alongside its looks,
 and carries the sign-off as an acceptance criterion. Automated evidence alone,
