@@ -80,11 +80,13 @@
   // ---------------------------------------------------------------------------
   // Which kind of Dome Rotation product this boot runs (#580). A Dome ESC
   // takes the R/C pulse, and its pulse calibration and the ISD Go app are its
-  // own; the SyRen 10 on packet serial takes no pulse, so those rows are
-  // hidden, the section is named for it, and the hints that name an ESC or a
-  // pulse say their data-no-pulse words. Read off the bound product's
-  // protocol (components.domeRotation.activeMember through the lineup,
-  // data/component_picker.js), never its id, and never off the reported
+  // own; the SyRen 10 sharing the Sabertooth's wire takes no pulse, so those
+  // rows are hidden, the section is named for it, and the hints that name an
+  // ESC or a pulse say their data-no-pulse words. A SyRen 10 on the dome pin
+  // takes the pulse and is a Dome ESC here (#607). Read off the protocol the
+  // boot bound (components.domeRotation.activeProtocol), else the bound
+  // product's lineup row (activeMember through data/component_picker.js) for
+  // a firmware older than that field; never its id, and never off the reported
   // pulse: that is 0 whenever the Dome Rotation task is not running, which an
   // ESC70 with Dome Rotation switched off would read as no pulse. An image
   // with no member (one that builds the ESC70 alone) runs the ISDT ESC70, and
@@ -93,11 +95,13 @@
   const PULSE_PROTOCOL = "rc_pwm";
   const ESC_HEADING = domeEscHeading?.textContent || "";
   let boundMember = null;
+  let boundProtocol = null;
 
   const boundNoPulsePart = () => {
     if (!boundMember) return null;
     const part = window.ComponentPicker?.partOf?.(boundMember) || null;
-    return part && part.protocol !== PULSE_PROTOCOL ? part : null;
+    const protocol = boundProtocol || part?.protocol;
+    return part && protocol !== PULSE_PROTOCOL ? part : null;
   };
   const takesPulse = () => boundNoPulsePart() === null;
 
@@ -612,6 +616,7 @@
     if (domeRndPauseMax && domeRotation.rndPauseMax !== undefined) domeRndPauseMax.value = domeRotation.rndPauseMax;
     if (domeRndMoveMs && domeRotation.rndMoveMs !== undefined) domeRndMoveMs.value = domeRotation.rndMoveMs;
     boundMember = components.domeRotation?.activeMember || null;
+    boundProtocol = components.domeRotation?.activeProtocol || null;
     paintDomeProduct();
     renderTurnSnapshot(domeRotation);
 

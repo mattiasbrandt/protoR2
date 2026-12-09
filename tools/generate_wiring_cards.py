@@ -38,6 +38,8 @@ This generator refuses, each because the alternative ships something wrong:
     reads a bare `5` or `off` as a number or a boolean, and a card is text;
   - a `source` naming a section its sheet does not have. Every line of a
     card is proven by a section, so a citation of nothing is a guess;
+  - a line's `when` naming a protocol no product in the lineup speaks: the
+    page would never show the line (#607);
   - "lead", "driven" or "drives" (GLOSSARY.md "Wiring" _Avoid_), and anything
     outside ASCII, which is where a pictograph would arrive from.
 
@@ -82,6 +84,7 @@ from wiring_card_schema import (  # noqa: E402  (beside this file, on sys.path w
     FIELDS,
     OPTIONAL_FIELDS,
     SETUP_FIELDS,
+    WHEN_KEY,
     WIRE_FIELDS,
 )
 
@@ -134,8 +137,25 @@ def _text(where, key, value, problems):
     return value.strip()
 
 
-def read_card(where, card, headings, problems):
-    """One card as the page gets it, or None when it cannot be generated."""
+def _when(where, at, entry, protocols, problems):
+    """A line's `when`, checked against the lineup's protocols, or None."""
+    if WHEN_KEY not in entry:
+        return None
+    value = entry[WHEN_KEY]
+    if not isinstance(value, str) or value not in protocols:
+        problems.append(
+            f"{where}: `{at}.{WHEN_KEY}` must name a protocol a product in the lineup speaks, "
+            f"not {value!r}"
+        )
+        return None
+    return value
+
+
+def read_card(where, card, headings, problems, protocols=frozenset()):
+    """One card as the page gets it, or None when it cannot be generated.
+
+    `protocols` is every Component Protocol the lineup's products speak: what
+    a line's `when` may name."""
     before = len(problems)
     if not isinstance(card, dict):
         problems.append(f"{where}: `wiring_card` holds no mapping")
@@ -161,11 +181,14 @@ def read_card(where, card, headings, problems):
     for position, wire in enumerate(wires):
         at = f"wires[{position}]"
         if not isinstance(wire, dict) or any(key not in WIRE_FIELDS for key in wire):
-            problems.append(f"{where}: `{at}` must be a mapping of from, to and an optional note")
+            problems.append(f"{where}: `{at}` must be a mapping of from, to, an optional note and an optional when")
             continue
         row = {key: _text(where, f"{at}.{key}", wire.get(key), problems) for key in ("from", "to")}
         if "note" in wire:
             row["note"] = _text(where, f"{at}.note", wire["note"], problems)
+        when = _when(where, at, wire, protocols, problems)
+        if when is not None:
+            row[WHEN_KEY] = when
         out["wires"].append(row)
 
     if "setup" in card:
@@ -177,11 +200,16 @@ def read_card(where, card, headings, problems):
         for position, entry in enumerate(setup):
             at = f"setup[{position}]"
             if not isinstance(entry, dict) or any(key not in SETUP_FIELDS for key in entry):
-                problems.append(f"{where}: `{at}` must be a mapping of item, setting and an optional note")
+                problems.append(
+                    f"{where}: `{at}` must be a mapping of item, setting, an optional note and an optional when"
+                )
                 continue
             row = {key: _text(where, f"{at}.{key}", entry.get(key), problems) for key in ("item", "setting")}
             if "note" in entry:
                 row["note"] = _text(where, f"{at}.note", entry["note"], problems)
+            when = _when(where, at, entry, protocols, problems)
+            if when is not None:
+                row[WHEN_KEY] = when
             out["setup"].append(row)
 
     hazards = card["hazards"]
@@ -213,6 +241,10 @@ def load_cards(products_path=None, sheets_dir=None):
     problems = []
     cards = {}
     seen = set()
+    protocols = frozenset(
+        product["protocol"] for product in products
+        if isinstance(product, dict) and isinstance(product.get("protocol"), str)
+    )
     for position, product in enumerate(products):
         if not isinstance(product, dict):
             problems.append(f"{rel(products_path)}: products[{position}] is no mapping")
@@ -235,7 +267,7 @@ def load_cards(products_path=None, sheets_dir=None):
             continue
         where = f"{where} wiring_card, against {rel(sheet)}"
         headings = sheet_headings(sheet.read_text(encoding="utf-8"))
-        card = read_card(where, product["wiring_card"], headings, problems)
+        card = read_card(where, product["wiring_card"], headings, problems, protocols)
         if card is not None and product.get("status") == SUPPORTED:
             cards[product_id] = card
     if problems:
