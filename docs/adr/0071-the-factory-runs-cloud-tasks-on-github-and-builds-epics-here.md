@@ -100,7 +100,6 @@ required checks pass. Unchanged: the operator merges every other PR, and no
 run merges one. Auto-merge needs `verification` to be a required check on
 `main`, which only the operator can set; until then it stays off and says so.
 
-
 ## Amendment, 2026-12-10: `built-locally` counts as a sub-issue
 
 "Sub-issues of an epic are never built in the cloud" now also covers a ticket
