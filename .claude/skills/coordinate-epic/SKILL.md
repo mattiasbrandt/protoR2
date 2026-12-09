@@ -31,6 +31,20 @@ duplicates them:
   links, blocked-by edges, develop branches, status comments. Invoke it
   before any issue action.
 
+## Session start
+
+Before new work, list your workspace's stopped agents:
+
+```
+ws=$(herdr pane get "$HERDR_PANE_ID" | jq -r .result.pane.workspace_id)
+herdr agent list | jq -r --arg ws "$ws" '.result.agents[] | select(.workspace_id == $ws and .agent_status != "working") | "\(.name // "-") \(.pane_id) \(.cwd)"'
+```
+
+(App: `hc ls --all`.) Read each finished worker or review pane
+(`herdr agent read <name or pane id> --source recent-unwrapped --lines 200`;
+`/tmp/review-<n>.md`, or its `.draft` if never finished); route what never
+reached a ticket (critic step 7) before anything else.
+
 ## Epic creation (when starting from findings or a plan)
 
 On top of the `to-tickets` breakdown, add what only the coordinator knows:
@@ -197,7 +211,7 @@ from the epic's coordination section rather than from memory.
   (sent as "Read <file> in full, then carry it out end to end.") or
   `--prompt "<text>"` (sent as it is).
   It waits for `working` and, on a stall, prints the screen without re-sending.
-  TUI only; in the Herdr app it refuses.
+  TUI only; in the Herdr app it refuses. Start the wait on it first (Reporting).
   A worker's own transcript, when it is idle: TUI `herdr agent read <agent> --source recent-unwrapped --lines 200`
   (Herdr scrolls a full-screen agent's history for that read; `pane read` without `--lines` shows one screen);
   app `hc read <agent> --lines 200`.
@@ -249,7 +263,7 @@ A date-limited caveat names the command whose output retires it. "Comment PATCH 
 
 ## Critic protocol (before accepting any slice - no exceptions)
 
-**The suite is not the acceptance (#464).** The operator ran this as an experiment from 2026-10-02 through 2026-10-31 and kept it on 2026-11-03: the suites found no product defect in that window, and the reviews found the defects. Do not require a pasted suite block, a mutation table, a red run, or a per-wave re-run of `slice_verify` for the suites. Step 0 below is the acceptance. A worker who added tests or mutation patches the ticket did not name goes back to delete them. A missing `make test` is not a reject. The build still matters when the diff compiles. CI runs the native and web suites on the pull request into `main`.
+**The suite is not the acceptance (#464).** The operator ran this as an experiment from 2026-10-02 through 2026-10-31 and kept it on 2026-11-03: the suites found no product defect in that window, and the reviews found the defects. Do not require a pasted suite block, a mutation table, a red run, or a per-wave re-run of `slice_verify` for the suites. Step 0 below is the acceptance. A worker who added tests or mutation patches the ticket did not name goes back to delete them. A missing `make test` is not a reject. The build still matters when the diff compiles. You run the native and web suites on `<base>` once per merge (Integration), and CI runs them on the pull request into `main`.
 
 Worker summaries are claims, not evidence; this repo has caught agents
 reporting passes that never ran. In the worker's worktree, personally:
@@ -306,7 +320,8 @@ reporting passes that never ran. In the worker's worktree, personally:
    `tools/herdr_capped_agent.py --brief /tmp/brief-review-<s>.md` in the
    slice's worktree: it reads `.claude/agents/code-reviewer.md` for the
    standard, edits nothing, and writes `/tmp/review-<n>.md` ending in
-   `REVIEW_DONE`; wait on that with `wait_worker.py --review` (Reporting). The operator asked for this on 2026-12-05 (#543): a
+   `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
+   its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
 4. Verify the tree, not the narrative: `git log`, clean `git status`, new
@@ -357,9 +372,20 @@ reporting passes that never ran. In the worker's worktree, personally:
 
 Merge reviewed branches into `<base>` one at a time, oldest-reviewed
 first; later conflicting branches rebase onto the updated base before their
-review completes. After the final merge, do not re-run the slice gate for its
-suites (#464). The production diffs were the acceptance. The native
-and web suites run when the epic's pull request into `main` opens.
+review completes. Do not re-run the slice gate for its suites (#464).
+
+**You run the suites once per merge** (close sequence below), from the
+`<base>` checkout:
+
+```
+python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- env PROTOR2_SUITES=1 make -k test test-web
+```
+
+`GATE_EXIT=0` is green (about 2 minutes). A red keeps the ticket and pane open
+and is routed before the next merge (critic step 7): to this slice if it caused
+it, else to the ticket whose merge did, reopened (`git bisect start
+--first-parent <base> <last green merge>`, `git bisect run env PROTOR2_SUITES=1
+make test` or `make test-web`, whichever is red, `git bisect reset`). Workers never run them.
 
 **Measure the filesystem image in the same pass**, with `make
 check-build-budgets` - it images the filesystem and counts allocated blocks for
@@ -376,10 +402,10 @@ imager to answer it.
 Nothing is pushed to origin until the operator explicitly says so.
 
 **A slice is not finished until its pane is closed.** The sequence is one
-motion, in this order: accept -> tick the criteria -> merge -> close the
-ticket -> **close the worker's Herdr pane** (and its tab once that was its
-last pane). Before closing, check the worker is genuinely done rather than
-merely idle: `git status` clean in its worktree, its branch listed by
+motion, in this order: accept -> tick the criteria -> merge -> suites green
+on `<base>` -> close the ticket -> **close the worker's Herdr pane** (and its
+tab once that was its last pane). Before closing, check the worker is
+genuinely done rather than merely idle: `git status` clean in its worktree, its branch listed by
 `git branch --merged <base>`, its ticket closed. An idle pane left open reads
 as a worker still holding the slice, and the next wave's tab lands beside a
 ghost. Close only panes and tabs you created; another session may be in a
@@ -400,6 +426,30 @@ running is IN USE - never kill it mid-slice.** One owned by the slice you are
 closing should die with its pane; if it does not, kill the browser process and
 say so in the status comment. Never kill a browser you cannot trace to a
 worktree you own - it may be the operator's own session.
+
+## Epic review (before the Closing Ticket's bench)
+
+Slice reviews miss what falls between slices (#558). Once the last build
+slice merges, review `git diff <epic-base>..<tip>`, where `<epic-base>` is
+`git merge-base main <base>` and `<tip>` is `<base>`'s tip.
+
+1. One capped reviewer pane. Focus file `/tmp/focus-epic-<epic>.md`: the
+   merged sub-issues under `## What the slice does`; under `## Check
+   specifically`, combinations - pairs of Settings, a component switched off,
+   boot order, a refusal and the page that words it. From the epic checkout at the tip:
+
+   ```
+   python3 tools/make_brief.py --review --issue <epic> --slug epic-<epic> --worktree <epic checkout> --base <epic-base> --focus /tmp/focus-epic-<epic>.md
+   since=$(date -u +%FT%TZ)
+   python3 tools/herdr_capped_agent.py --name review-epic-<epic> --cwd <epic checkout> --brief /tmp/brief-review-epic-<epic>.md
+   python3 tools/wait_worker.py --review /tmp/review-<epic>.md --since "$since"
+   ```
+
+   The instant comes before the reviewer starts (Reporting). Route each
+   finding.
+2. Then give the operator the exact line for Codex, run from the epic
+   checkout: `/codex:adversarial-review --background --base <epic-base sha>
+   challenge <the combinations, one line>`. Check each finding, then route it.
 
 ## Device verification (serialized - coordinator + operator, never workers)
 
@@ -547,15 +597,17 @@ or `WORKER_DONE: blocked` (a trailing `//` signature does not count). The gate
 JSON alone is not that signal: a gate run made mid-slice writes
 `{"ok": true}` while the worker is still writing its report, and a `--file`
 watcher fired on exactly that on 2026-10-05. Wait on the comment, adding the
-file when the brief names one - with both, ok needs both:
+file when the brief names one: the comment alone says blocked; ok needs the
+gate file to say ok too:
 `python3 tools/wait_worker.py --issue <n> --marker '<!-- worker-status-<n>-<s> -->' [--file /tmp/slice-<s>.json]`.
 Pass `--file` only when a gate runs, or the wait never fires; under
 `--new-head` a commit made after the gate run also keeps it from firing, since
 the file then names an older HEAD. An idle pane is not that signal: the gate
 runs in a sibling pane. On a rework the old done line and gate file are still
-there, so start the wait before you send the rework; `--clear-done` drops the
-old done line, and a worker that blocks without committing is then seen at once:
-`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$(date -u +%FT%TZ)" --new-head <worktree> [--file ...]`.
+there, so the wait starts before you send the rework (the rule below);
+`--clear-done` drops the old done line, and a worker that blocks without
+committing is then seen at once:
+`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$since" --new-head <worktree> [--file ...]`.
 
 **Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
 #531 coordinator wrote 14 of them in one session). It waits for the first of
@@ -565,9 +617,26 @@ of several worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.
 A review, whose file ends in `REVIEW_DONE`; `--since` keeps a re-review written
 to the same path from firing on the last one:
-`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$(date -u +%FT%TZ)"`.
-Start either wait before the commit or the review it waits for: the start HEAD
-and the `--since` instant are taken when it starts.
+`python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"`.
+
+**A wait's instant is taken before the dispatch it waits for.** This is the
+one rule for every wait on a reviewer or a worker: a first start, a re-review,
+a rework. `--since` counts only what changed after its instant, and
+`--new-head` and `--gate` only a HEAD that moved after the wait started. A
+review or a gate that ends before that instant (after an interruption, say)
+is never fresh enough, and the wait times out after two hours (`--timeout`,
+default 7200 s). Dropping `--since` instead lets the last round's file end
+the wait. So record the instant, then dispatch, then wait:
+
+```
+since=$(date -u +%FT%TZ)
+python3 tools/herdr_capped_agent.py --name <agent> ...
+python3 tools/wait_worker.py --review /tmp/review-<n>.md --since "$since"
+```
+
+A wait with `--new-head` or `--gate` reads the worktree's HEAD when it starts,
+so it starts before the dispatch: record `since`, start the wait in the
+background, then send the brief or the rework.
 
 Check a running worker's context fill with `python3 tools/worker_context.py --agent <name> --warn 80` each time you look in on it and before you send it a rework, since a worker past the threshold (exit 3) will not finish a large slice; exit 1: unreadable (narrow pane, Herdr app session, or herdr error; stderr says which).
 

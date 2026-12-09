@@ -18,11 +18,16 @@ the per-slice part, two headings and the text under each:
     <the risks this slice carries: invariants, call sites, copy, ADRs>
 
 Start the reviewer with `tools/herdr_capped_agent.py --brief` in the slice's
-worktree, and wait with `tools/wait_worker.py --review {REVIEW_FILE}`.
+worktree, and wait with `tools/wait_worker.py --review {REVIEW_FILE} --since`,
+its instant recorded before the reviewer starts (SKILL.md "Reporting").
+
+The pre-closure epic review (SKILL.md "Epic review") renders from this same
+template: `--issue <epic>`, `--worktree <epic checkout>`, `--base <epic-base>`,
+and a focus file whose `## Check specifically` names the combinations.
 
 ---
 
-You are reviewing sub-issue #{ISSUE}, implemented in the worktree {WORKTREE}.
+You are reviewing #{ISSUE}, implemented in the worktree {WORKTREE}.
 You are a reviewer, not an implementer. READ-ONLY.
 
 RULES
@@ -49,7 +54,10 @@ Issue #{ISSUE}: its body and acceptance criteria, the coordinator pin (the
 comment whose first line is {PIN_MARKER}), the comments routed onto it from
 other tickets, and the worker's status comment (first line {STATUS_MARKER}).
 The worker's status comment is claims, not facts: check each against the
-code. `gh issue view {ISSUE} --comments` shows them all.
+code. `gh issue view {ISSUE} --comments` shows them all. When #{ISSUE} is an
+epic, it has no coordinator pin and no worker status comment: its sub-issues
+are the spec, their pins and status comments are the record to read, and what
+you look for is what breaks between them.
 
 WHAT THE SLICE DOES
 {SLICE_DOES}
@@ -71,10 +79,14 @@ THE BAR
   acceptance list (copy, heading words, order, timing constants) is a finding.
 
 OUTPUT
-Write {REVIEW_FILE}:
+Write {REVIEW_FILE}.draft first, and rename it to {REVIEW_FILE} only when it
+is final: the coordinator's wait fires on the marker, so the file must
+never end in it before you are done. Two #558 reviewers edited after writing
+the marker. The final file:
 1. Findings, ranked by severity. Each: `file:line`, what is wrong, the bar it
    misses, and your confidence.
 2. What you checked and found correct, each with its evidence.
 3. The verdict, APPROVE or REJECT.
-The file's last line is exactly `REVIEW_DONE`, written once the rest is
-there: the coordinator's wait ends on it.
+Its last line is exactly `REVIEW_DONE`. Write that in the draft, then
+`mv {REVIEW_FILE}.draft {REVIEW_FILE}` and touch neither file again. The
+renamed file is final; the coordinator's wait ends on it.
