@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: a commit carrying the pin map runs its drift checks first.
+
+When a `git commit` in this project would carry docs/pin_map.md or
+include/config.h, this runs `make check-pin-drift check-board-label-drift` in
+the commit's worktree and denies the commit when they fail (#605 fix 13). The
+two files are each other's truth (AGENTS.md, docs/pin_map.md), and a commit that
+moves one without the other otherwise reaches the gate or CI first.
+
+Which files the commit carries: the index, from `git diff --cached
+--name-only` in the directory the commit runs in. The hook runs before the
+whole Bash call, though, so `git add docs/pin_map.md && git commit -m ...` -
+the explicit per-file add the slice workflow teaches - has not staged anything
+yet when it looks. So when the command also stages (a `git add` before the
+commit, `commit -a`/`--all`, or either path named in the command), the files
+that differ from HEAD in the working tree count too. Both drift tools read the
+working tree, not the index, so that is also what they check.
+
+A failure of the make call is never swallowed: a drift failure denies with the
+checks' own output, and a make that cannot run (no such target, no make, a
+timeout) denies with that error. So does a commit whose directory cannot be
+worked out (a `cd $VAR`), since its files cannot be listed. A commit that
+provably lands in another repository is left alone, the rule
+commit_message_guard.py applies to the commit format.
+
+The make timeout sits under the hook's own timeout in .claude/settings.json.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# The sibling hook owns the parsing of a git commit command: where it runs and
+# which repository it lands in. Run as a hook this directory is already on
+# sys.path; imported from elsewhere (a test) it is not.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from commit_message_guard import (  # noqa: E402
+    COMMIT_CMD_PATTERN,
+    _git_args_and_cwd,
+    _targets_other_repo,
+)
+
+PIN_FILES = ("docs/pin_map.md", "include/config.h")
+CHECKS = ("check-pin-drift", "check-board-label-drift")
+# The two checks take about 1.5 s; settings.json gives this hook 60 s.
+MAKE_TIMEOUT_S = 45
+# A `git add` earlier in the same command line.
+GIT_ADD_PATTERN = re.compile(r"(^|[;&|(]\s*|\s)git(\s+-\S+(\s+\S+)?)*\s+add(\s|$)")
+# commit -a / --all, alone or in a short cluster (-am, -qam).
+COMMIT_ALL_PATTERN = re.compile(r"(?:^|\s)(?:--all|-[A-Za-z]*a[A-Za-z]*)(?=\s|$|=|[\"'])")
+OUTPUT_TAIL_LINES = 20
+
+
+def _deny(reason: str) -> None:
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }))
+
+
+class GitError(Exception):
+    """A git call this hook needs failed."""
+
+
+def _git(git_args: list[str], cwd: str, *args: str) -> str:
+    try:
+        proc = subprocess.run(["git", *git_args, *args], cwd=cwd, capture_output=True,
+                              text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as err:
+        raise GitError(f"git {' '.join(args)}: {err}") from err
+    if proc.returncode != 0:
+        raise GitError(f"git {' '.join(args)} exited {proc.returncode}: "
+                       f"{(proc.stderr or proc.stdout).strip()}")
+    return proc.stdout
+
+
+def _stages_in_command(cmd: str, commit: re.Match) -> bool:
+    """True when this command line can stage files before its commit runs."""
+    if GIT_ADD_PATTERN.search(cmd[: commit.start()]):
+        return True
+    if COMMIT_ALL_PATTERN.search(cmd[commit.end():]):
+        return True
+    return any(path in cmd for path in PIN_FILES)
+
+
+def _pin_files_in_commit(cmd: str, commit: re.Match, git_args: list[str], cwd: str) -> list[str]:
+    names = set(_git(git_args, cwd, "diff", "--cached", "--name-only").splitlines())
+    if _stages_in_command(cmd, commit):
+        names |= set(_git(git_args, cwd, "diff", "HEAD", "--name-only").splitlines())
+    return [path for path in PIN_FILES if path in names]
+
+
+def _tail(text: str) -> str:
+    return "\n".join(text.strip().splitlines()[-OUTPUT_TAIL_LINES:])
+
+
+def main() -> int:
+    try:
+        data = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0
+    if data.get("tool_name") != "Bash":
+        return 0
+    cmd = str(data.get("tool_input", {}).get("command", "")).strip()
+    commit = COMMIT_CMD_PATTERN.search(cmd)
+    if not commit:
+        return 0
+
+    session_cwd = str(data.get("cwd") or os.getcwd())
+    if _targets_other_repo(cmd, commit, session_cwd):
+        return 0
+    located = _git_args_and_cwd(cmd, commit, session_cwd)
+    if located is None:
+        _deny("Commit blocked: the pin map guard could not work out the directory this commit "
+              "runs in (a `cd` or `-C` with an unresolved variable), so it cannot tell whether "
+              f"{' or '.join(PIN_FILES)} is in it. Commit from a literal path.")
+        return 0
+    git_args, cwd = located
+
+    try:
+        pin_files = _pin_files_in_commit(cmd, commit, git_args, cwd)
+        if not pin_files:
+            return 0
+        toplevel = _git(git_args, cwd, "rev-parse", "--show-toplevel").strip()
+    except GitError as err:
+        _deny(f"Commit blocked: the pin map guard could not list the commit's files: {err}")
+        return 0
+
+    make = ["make", "-C", toplevel, *CHECKS]
+    try:
+        proc = subprocess.run(make, capture_output=True, text=True, timeout=MAKE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        _deny(f"Commit blocked: `{' '.join(make)}` did not finish in {MAKE_TIMEOUT_S} s, so "
+              f"{' and '.join(pin_files)} went unchecked. Run it yourself and commit when it passes.")
+        return 0
+    except OSError as err:
+        _deny(f"Commit blocked: could not run `{' '.join(make)}` for {' and '.join(pin_files)}: {err}")
+        return 0
+    if proc.returncode != 0:
+        _deny(f"Commit blocked: {' and '.join(pin_files)} is in this commit and "
+              f"`make {' '.join(CHECKS)}` exited {proc.returncode}. Fix what it reports, then "
+              f"commit:\n{_tail(proc.stdout + proc.stderr)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
