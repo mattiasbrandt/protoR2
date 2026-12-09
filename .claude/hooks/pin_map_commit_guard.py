@@ -72,8 +72,10 @@ class GitError(Exception):
 
 def _git(git_args: list[str], cwd: str, *args: str) -> str:
     try:
+        # LC_ALL=C: _unresolved_may_carry_pins() matches git's "not a git
+        # repository", which a translated locale would reword (review L2).
         proc = subprocess.run(["git", *git_args, *args], cwd=cwd, capture_output=True,
-                              text=True, timeout=10)
+                              text=True, timeout=10, env=dict(os.environ, LC_ALL="C"))
     except (OSError, subprocess.SubprocessError) as err:
         raise GitError(f"git {' '.join(args)}: {err}") from err
     if proc.returncode != 0:
