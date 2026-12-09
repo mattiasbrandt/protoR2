@@ -1370,6 +1370,35 @@ _HTTP_SAVE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # /api/config answer (up to 6,144 B, #371) to two reads.
 _HTTP_READ_CHUNK = 4096
 
+# The droid admits new connections through a token bucket (PA_ACCEPT_BURST 6,
+# PA_ACCEPT_PER_SECOND 8 in src/web/web_admission_psychic.cpp) and resets the
+# ones it will not take. Back-to-back steps drained it: ten resets in a row on
+# a real bench run. The client therefore leaves at least the refill interval
+# (1/8 s, plus margin) between the start of one connection and the next, and
+# retries a GET's reset once after a backoff. Pacing is the client's job, so
+# a sheet carries no `listen` lines for it and --check-sheet says nothing
+# about it.
+# A reset does not prove no handler ran, even one raised while the request
+# was still being sent: the response-deadline override
+# (src/web/web_response_deadline_psychic.cpp) RSTs a connection whose handler
+# has already acted, and PsychicHttp 3.1.2's PsychicRequest::loadBody()
+# replaces a failed body read with ESP_OK, so the route runs on a body cut
+# short (#604). So only a GET is retried, on any reset before an answer; a
+# POST is never sent again (see _RetryableReset).
+HTTP_MIN_GAP_SECONDS = 0.15
+HTTP_RESET_BACKOFF_SECONDS = 0.5
+
+
+class _RetryableReset(Exception):
+    """A GET's reset out of urlopen itself, before any status line arrived,
+    which the one retry may resend. Its text is the original exception's,
+    which is chained as __cause__; `why` says which case it was, for the
+    [HTTP-RETRY] line."""
+
+    def __init__(self, text: str, why: str):
+        super().__init__(text)
+        self.why = why
+
 
 class HttpStep:
     """One parsed `http` directive. `form` keeps the pairs in written order
@@ -1468,10 +1497,75 @@ class HttpSideChannel:
     never silent, and never a verdict either way.
     """
 
-    def __init__(self, base_url: str | None, run_dir: str | None, skip: bool = False):
+    def __init__(self, base_url: str | None, run_dir: str | None, skip: bool = False,
+                 min_gap: float = HTTP_MIN_GAP_SECONDS,
+                 reset_backoff: float = HTTP_RESET_BACKOFF_SECONDS):
         self.base_url = base_url.rstrip("/") if base_url else None
         self.run_dir = run_dir
         self.skip = skip
+        self.min_gap = min_gap
+        self.reset_backoff = reset_backoff
+        self._last_connect: float | None = None
+
+    def _pace(self) -> None:
+        """Wait until min_gap has passed since the last connection was opened."""
+        if self._last_connect is not None:
+            wait = self._last_connect + self.min_gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        self._last_connect = time.monotonic()
+
+    @staticmethod
+    def _retryable_reset(e: BaseException, method: str) -> str | None:
+        """Why an exception out of urlopen may be retried, or None when it
+        may not. Only a GET is ever resent: a POST may run a sequence, and no
+        reset proves its route never ran (see the comment above
+        HTTP_MIN_GAP_SECONDS).
+        urllib wraps a failure while it connects and sends the request in a
+        URLError, and lets one while it waits for the status line through
+        bare (AbstractHTTPHandler.do_open); a bare RemoteDisconnected is a
+        ConnectionResetError subclass: the droid closed without answering."""
+        if method != "GET":
+            return None
+        if isinstance(e, urllib.error.URLError):
+            if isinstance(e.reason, ConnectionResetError):
+                return "reset while the request was sent"
+            return None
+        if isinstance(e, ConnectionResetError):
+            return "closed before any answer"
+        return None
+
+    def _fetch(self, request: urllib.request.Request, timeout: float):
+        """One connection: (status, reason, content type, body), or None when
+        the answer did not finish within timeout. A reset that may be resent
+        (see _retryable_reset) is raised as _RetryableReset; any other, and
+        any reset in the body read, after the status line, propagates as
+        itself, because the droid's handler may already have acted."""
+        deadline = time.monotonic() + timeout
+        try:
+            resp = urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            # A 4xx/5xx is the droid answering, not a failure: read it
+            # like any other answer. (HTTPError is a URLError: caught first.)
+            resp = e
+        except (urllib.error.URLError, OSError) as e:
+            why = self._retryable_reset(e, request.get_method())
+            if why is not None:
+                raise _RetryableReset(str(e), why) from e
+            raise
+        with resp:
+            status_code = resp.getcode()
+            reason = getattr(resp, "reason", "") or ""
+            content_type = resp.headers.get("Content-Type", "") if resp.headers else ""
+            chunks = []
+            while True:
+                if time.monotonic() > deadline:
+                    return None
+                chunk = resp.read(_HTTP_READ_CHUNK)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        return status_code, reason, content_type, b"".join(chunks)
 
     def request(self, step: HttpStep, timeout: float) -> bool:
         """Run one step and print it into the transcript. True when an answer
@@ -1500,36 +1594,53 @@ class HttpSideChannel:
             request.add_header("Content-Type",
                                "application/x-www-form-urlencoded;charset=UTF-8")
 
-        deadline = time.monotonic() + timeout
-        try:
+        answer = None
+        # One bound for the step: the retry gets what is left, not a new
+        # timeout. It starts once the first pacing gap is behind the step,
+        # because that wait is the client's, not the droid's: taken before it,
+        # a step timeout at or under the gap was spent before anything went out.
+        step_deadline = None
+        for attempt in (1, 2):
+            self._pace()
+            if step_deadline is None:
+                step_deadline = time.monotonic() + timeout
+            left = step_deadline - time.monotonic()
+            if left <= 0:
+                # On the retry, the pacing gap used up what the backoff check
+                # below left; on the first attempt, only a sheet `timeout` of
+                # 0 or less. urlopen takes 0 as non-blocking, so send nothing.
+                why = ("no time left for the retry" if attempt == 2
+                       else "no time to send")
+                print(f"[HTTP-FAILED] {what}: {why} within {timeout}s", flush=True)
+                return False
             try:
-                resp = urllib.request.urlopen(request, timeout=timeout)
-            except urllib.error.HTTPError as e:
-                # A 4xx/5xx is the droid answering, not a failure: read it
-                # like any other answer.
-                resp = e
-            with resp:
-                status_code = resp.getcode()
-                reason = getattr(resp, "reason", "") or ""
-                content_type = resp.headers.get("Content-Type", "") if resp.headers else ""
-                chunks = []
-                while True:
-                    if time.monotonic() > deadline:
-                        print(f"[HTTP-FAILED] {what}: the answer did not finish within "
-                              f"{timeout}s", flush=True)
-                        return False
-                    chunk = resp.read(_HTTP_READ_CHUNK)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-            # URLError: refused, DNS, unreachable. HTTPException: a malformed
-            # or truncated answer (IncompleteRead, RemoteDisconnected).
-            # OSError: a reset or a socket timeout (TimeoutError is one).
-            print(f"[HTTP-FAILED] {what}: {e}", flush=True)
+                answer = self._fetch(request, left)
+            except _RetryableReset as e:
+                # The only retried failure (see _retryable_reset for which).
+                if attempt == 1 and step_deadline - time.monotonic() > self.reset_backoff:
+                    print(f"[HTTP-RETRY] {what}: {e}; trying once more in "
+                          f"{self.reset_backoff}s ({e.why})", flush=True)
+                    time.sleep(self.reset_backoff)
+                    continue
+                print(f"[HTTP-FAILED] {what}: {e}", flush=True)
+                return False
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                # URLError: refused, DNS, unreachable, or a POST's reset while
+                # it was sent. HTTPException: a malformed or truncated answer
+                # (IncompleteRead, RemoteDisconnected on a POST). OSError: a
+                # socket timeout (TimeoutError is one), a POST's reset after it
+                # was sent, or a reset during the body read, after the droid
+                # answered: never retried, because the droid may already have
+                # acted on the request.
+                print(f"[HTTP-FAILED] {what}: {e}", flush=True)
+                return False
+            break
+        if answer is None:
+            print(f"[HTTP-FAILED] {what}: the answer did not finish within "
+                  f"{timeout}s", flush=True)
             return False
+        status_code, reason, content_type, data = answer
 
-        data = b"".join(chunks)
         head = f"HTTP {status_code}"
         if reason:
             head += f" {reason}"
@@ -1941,8 +2052,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--run-dir", default=None, metavar="DIR",
-        help="Scripted mode: directory `http ... > FILE` keeps answers in (created if missing). "
-             "A file already there is never overwritten."
+        help="Scripted mode: directory `http ... > FILE` keeps answers in (created, and named on "
+             "the header, only when the selected rows keep an answer, and never under --no-http, "
+             "which keeps nothing). A file already there is never overwritten."
     )
     parser.add_argument(
         "--no-http", action="store_true",
@@ -2050,6 +2162,13 @@ def main() -> int:
         if refusal:
             print(f"ERROR: {refusal}", file=sys.stderr)
             return EXIT_TOOL_FAILURE
+        # A run directory holds answers kept with `> FILE`, nothing else.
+        # `make bench-rows` always names one, so a run whose selected rows keep
+        # no answer (or that skips every `http` step with --no-http) neither
+        # creates it nor names it on the header: no empty folder per replay.
+        _using, saving = http_step_rows(script_directives)
+        if not saving or args.no_http:
+            args.run_dir = None
         if args.run_dir:
             try:
                 os.makedirs(args.run_dir, exist_ok=True)

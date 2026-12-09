@@ -46,6 +46,20 @@ origin. When origin has no `<base>`, the script stops before creating anything
 and exits 2, with one line saying to push `<base>` first. `--dry-run` reports
 the same refusal.
 
+GITIGNORED BUILD INPUTS
+-----------------------
+`src/secrets.h` and `user.mk` are gitignored, so `git worktree add` leaves them
+behind, and a build without `src/secrets.h` falls back to placeholder Wi-Fi
+credentials with no error (the #558 bench image booted with no home Wi-Fi).
+After the reset, the script copies each from the primary checkout - found
+through the common git dir, not the worktree it runs in - when the primary has
+it, the new worktree does not, and git ignores it there. It prints one line
+saying what it did with each, plus a warning when the worktree ends up with no
+`src/secrets.h`. A repository with no primary checkout (a `--separate-git-dir`
+clone, a bare repository) copies nothing and says "NOT copied (no primary
+checkout found)"; the worktree, the push and `worktree ready` still happen.
+`--dry-run` and `--check` copy nothing.
+
 WHAT IT DOES NOT DO
 -------------------
 It does not push `<base>` itself. The first push of a new integration branch
@@ -65,6 +79,7 @@ Exit codes: 0 = the worktree is on the base tip; 1 = it is not, or a step failed
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -225,12 +240,95 @@ def verdict(head: str, base_sha: str) -> tuple[bool, str]:
     return False, f"FAIL HEAD {head[:8]} != base tip {base_sha[:8]}"
 
 
+# Gitignored files a build needs and a fresh worktree therefore lacks. Without
+# src/secrets.h the build silently falls back to placeholder Wi-Fi credentials
+# (AGENTS.md "Flashing and Monitoring"); user.mk carries the bench overrides.
+LOCAL_ONLY_FILES = ("src/secrets.h", "user.mk")
+
+
+def copy_local_files(root: Path | None, wt: Path) -> str:
+    """Copy the primary checkout's gitignored build inputs into a new worktree.
+
+    `root` is the primary checkout (primary_root()), never the worktree the
+    coordinator happens to stand in: linked worktrees are exactly the ones that
+    lack these files. None means there is no primary checkout to read from (a
+    --separate-git-dir clone, a bare repository): each absent file is a
+    "NOT copied" note, and nothing raises - the copy is a convenience, and the
+    worktree is already made. Returns the one line that says what happened, naming the
+    checkout it read from. A file is copied only when the
+    primary has it, never over one the worktree already has, and never when git
+    would not ignore it at the destination (a copy that shows up in `git status`
+    is one `git add` away from a commit). A file git would not ignore is a
+    "NOT copied" note and the other file is still copied: the worktree exists by
+    now, and raising here would skip the push and the `worktree ready` line too.
+    Only a `git check-ignore` that fails outright (exit other than 0 or 1)
+    raises StepFailed.
+    """
+    notes: list[str] = []
+    for rel in LOCAL_ONLY_FILES:
+        dst = wt / rel
+        src = root / rel if root is not None else None
+        if dst.exists():
+            notes.append(f"{rel} already present")
+            continue
+        if root is None:
+            notes.append(f"{rel} NOT copied (no primary checkout found)")
+            continue
+        if not src.is_file():
+            notes.append(f"{rel} MISSING (the primary checkout {root} has none)")
+            continue
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", rel], cwd=str(wt), capture_output=True, text=True
+        )
+        if ignored.returncode == 1:
+            notes.append(f"{rel} NOT copied (not gitignored in {wt}; a copy would show "
+                         f"in git status)")
+            continue
+        if ignored.returncode != 0:
+            raise StepFailed(
+                f"git check-ignore {rel} failed in {wt} (exit {ignored.returncode}): "
+                f"{ignored.stderr.strip()}"
+            )
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        notes.append(f"{rel} copied from the primary checkout {root} "
+                     f"(gitignored, stays out of commits)")
+    line = "; ".join(notes)
+    if not (wt / "src/secrets.h").exists():
+        # The per-file note above says why (missing in the primary, or not
+        # ignored here); this line only says what it costs.
+        line += ("\n[epic-worktree] WARNING: the new worktree has no src/secrets.h; "
+                 "a build here uses placeholder Wi-Fi credentials")
+    return line
+
+
+def primary_root(cwd: Path | None = None) -> Path | None:
+    """The primary checkout, from whichever worktree `cwd` is in, or None when
+    there is none to find.
+
+    `--show-toplevel` names the current worktree; the common git dir is the
+    primary's `.git`, so its parent is the primary. A common dir not named
+    `.git` (a --separate-git-dir clone, a bare repository with worktrees) has
+    no checkout beside it: None, and the copy step says so rather than the
+    whole run failing over a convenience. No fallback to the current worktree:
+    that is the guess that made "the primary checkout has none" a false line
+    on #593.
+    """
+    common = Path(run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd))
+    if common.name != ".git":
+        return None
+    return common.parent
+
+
 def default_path(issue: int) -> str:
     return f"../wt-{issue}"
 
 
 def create(args: argparse.Namespace) -> int:
     root = Path(run(["git", "rev-parse", "--show-toplevel"]))
+    # Resolved before anything is created, from where the coordinator stands.
+    # None (no primary checkout) only costs the copy step, never the worktree.
+    primary = primary_root()
     synced, sync_line = sync_base(args.base, dry_run=args.dry_run)
     print(f"[epic-worktree] {sync_line}")
     if not synced:
@@ -265,6 +363,9 @@ def create(args: argparse.Namespace) -> int:
     print(f"[epic-worktree] {line}")
     if not ok:
         return 1
+
+    # Before the push: a failed push must not leave the tree without its inputs.
+    print(f"[epic-worktree] {copy_local_files(primary, wt)}")
 
     if args.push:
         # Fast-forward, never a force: origin/<name> is at the stale base, which

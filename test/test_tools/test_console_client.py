@@ -36,6 +36,7 @@ import threading
 import time
 import types
 import unittest
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import mock
@@ -2194,6 +2195,265 @@ class HttpStepsAgainstAStub(unittest.TestCase):
             console_client.run_scripted(_NoTransport(), directives, 1.0, None)
 
 
+class _ResettingServer:
+    """Accepts a connection and resets it (RST, as the droid's accept limiter
+    does) for the first `resets` connections, then answers 200. Records the
+    monotonic time each connection was accepted."""
+
+    def __init__(self, resets: int):
+        self.resets = resets
+        self.accepted: list[float] = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.2)
+        self._stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+
+    def _serve(self):
+        import struct
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.accepted.append(time.monotonic())
+            if len(self.accepted) <= self.resets:
+                # SO_LINGER 0 makes close() send RST instead of FIN.
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                conn.close()
+                continue
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            conn.close()
+
+    def close(self):
+        self._stop.set()
+        self.thread.join(timeout=2)
+        self.sock.close()
+
+
+class _AnswerThenDropServer:
+    """Reads each request and records its request line, then ends it one of
+    three ways: `answer-then-rst` answers a status line and part of a body and
+    RSTs; `close` closes with no answer (FIN: RemoteDisconnected on the
+    client); `rst` RSTs with no answer (a bare ECONNRESET, as the droid's
+    response-deadline override sends after its handler ran). Every way the
+    request reached the handler, so the client must not send a POST again."""
+
+    def __init__(self, end: str):
+        assert end in ("answer-then-rst", "close", "rst"), end
+        self.end = end
+        self.requests: list[bytes] = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.2)
+        self._stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+
+    def _serve(self):
+        import struct
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.requests.append(self._read_request(conn).split(b"\r\n")[0])
+            if self.end == "answer-then-rst":
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+            if self.end != "close":
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            conn.close()
+
+    @staticmethod
+    def _read_request(conn) -> bytes:
+        """The whole request, head and body. http.client sends the body in a
+        second send(); closing with it unread would RST instead of FIN, so
+        `close` would test a reset rather than a close without an answer."""
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = conn.recv(65536)
+            if not chunk:
+                return data
+            data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = 0
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"content-length":
+                length = int(value.strip())
+        while len(body) < length:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            body += chunk
+        return data
+
+    def close(self):
+        self._stop.set()
+        self.thread.join(timeout=2)
+        self.sock.close()
+
+
+class HttpStepPacing(unittest.TestCase):
+    """The droid's accept limiter (PA_ACCEPT_BURST 6, PA_ACCEPT_PER_SECOND 8)
+    resets connections that arrive faster than 8/s, so the client paces its own
+    steps and retries a GET's reset once."""
+
+    def side(self, server, **kw):
+        self.addCleanup(server.close)
+        return console_client.HttpSideChannel(server.base_url, None, **kw)
+
+    def request(self, side, path="/api/status"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(f"GET {path}", "t"), 2.0)
+        return ok, out.getvalue()
+
+    def test_the_default_gap_is_at_or_above_the_limiters_refill_interval(self):
+        self.assertGreaterEqual(console_client.HTTP_MIN_GAP_SECONDS, 1 / 8)
+
+    def test_back_to_back_steps_are_spaced_by_the_gap(self):
+        server = _ResettingServer(resets=0)
+        side = self.side(server, min_gap=0.2)
+        for _ in range(3):
+            self.assertTrue(self.request(side)[0])
+        gaps = [b - a for a, b in zip(server.accepted, server.accepted[1:])]
+        self.assertEqual(len(gaps), 2)
+        for gap in gaps:
+            self.assertGreaterEqual(gap, 0.18)
+
+    def test_one_reset_is_retried_after_the_backoff(self):
+        server = _ResettingServer(resets=1)
+        side = self.side(server, min_gap=0.0, reset_backoff=0.2)
+        ok, out = self.request(side)
+        self.assertTrue(ok)
+        self.assertIn("[HTTP-RETRY]", out)
+        self.assertNotIn("[HTTP-FAILED]", out)
+        self.assertIn("HTTP 200 OK", out)
+        self.assertEqual(len(server.accepted), 2)
+        self.assertGreaterEqual(server.accepted[1] - server.accepted[0], 0.18)
+
+    def test_a_second_reset_fails_the_step_rather_than_looping(self):
+        server = _ResettingServer(resets=5)
+        side = self.side(server, min_gap=0.0, reset_backoff=0.0)
+        ok, out = self.request(side)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertEqual(len(server.accepted), 2, "one retry, no more")
+
+    def test_a_refused_connection_is_not_retried(self):
+        side = console_client.HttpSideChannel(_closed_port_url(), None, min_gap=0.0)
+        ok, out = self.request(side)
+        self.assertFalse(ok)
+        self.assertNotIn("[HTTP-RETRY]", out)
+
+    def post_once(self, server):
+        self.addCleanup(server.close)
+        side = console_client.HttpSideChannel(
+            server.base_url, None, min_gap=0.0, reset_backoff=0.0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(
+                "POST /api/seq/test name=DM:SE30", "t"), 2.0)
+        return ok, out.getvalue()
+
+    def test_a_reset_after_the_status_line_fails_and_sends_the_post_once(self):
+        # The droid answered, so its handler ran: a retry would run the
+        # sequence twice. The limiter never resets after a status line.
+        server = _AnswerThenDropServer("answer-then-rst")
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_post_closed_without_an_answer_is_not_sent_again(self):
+        # RemoteDisconnected: the whole request went out before the close.
+        server = _AnswerThenDropServer("close")
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_post_reset_after_it_was_read_is_not_sent_again(self):
+        # No status line, but the handler had the request: the droid's
+        # response-deadline override resets after the handler acted.
+        server = _AnswerThenDropServer("rst")
+        ok, out = self.post_once(server)
+        self.assertFalse(ok)
+        self.assertIn("[HTTP-FAILED]", out)
+        self.assertNotIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"POST /api/seq/test HTTP/1.1"])
+
+    def test_a_get_reset_after_it_was_read_is_retried(self):
+        server = _AnswerThenDropServer("rst")
+        side = self.side(server, min_gap=0.0, reset_backoff=0.0)
+        ok, out = self.request(side, "/api/config")
+        self.assertIn("[HTTP-RETRY]", out)
+        self.assertEqual(server.requests, [b"GET /api/config HTTP/1.1"] * 2)
+
+    def test_only_a_get_is_ever_resent(self):
+        # urllib wraps a failure while it connects and sends in a URLError.
+        # Even that reset does not prove the droid never ran the route: its
+        # HTTP library calls the handler on a body cut short (#604).
+        while_sending = urllib.error.URLError(ConnectionResetError(104, "reset"))
+        after_sending = ConnectionResetError(104, "reset")
+        retryable = console_client.HttpSideChannel._retryable_reset
+        self.assertIsNone(retryable(while_sending, "POST"))
+        self.assertIsNone(retryable(after_sending, "POST"))
+        self.assertIsNotNone(retryable(while_sending, "GET"))
+        self.assertIsNotNone(retryable(after_sending, "GET"))
+        self.assertIsNone(retryable(urllib.error.URLError(ConnectionRefusedError()), "GET"))
+
+    def test_a_post_reset_while_it_was_sent_is_sent_once(self):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request.get_method())
+            raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        side = console_client.HttpSideChannel(
+            "http://127.0.0.1:9", None, min_gap=0.0, reset_backoff=0.0)
+        out = io.StringIO()
+        with mock.patch.object(console_client.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stdout(out):
+            ok = side.request(console_client.parse_http_step(
+                "POST /api/seq/test name=DM:SE30", "t"), 2.0)
+        self.assertFalse(ok)
+        self.assertEqual(sent, ["POST"])
+        self.assertNotIn("[HTTP-RETRY]", out.getvalue())
+        self.assertIn("[HTTP-FAILED] POST", out.getvalue())
+        self.assertIn("Connection reset by peer", out.getvalue())
+
+    def test_the_step_timeout_starts_after_the_pacing_gap(self):
+        # A step timeout under the gap used to be spent on the gap itself.
+        server = _ResettingServer(resets=0)
+        side = self.side(server, min_gap=0.3)
+        step = console_client.parse_http_step("GET /api/status", "t")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            first = side.request(step, 2.0)
+            second = side.request(step, 0.2)
+        self.assertTrue(first)
+        self.assertTrue(second, out.getvalue())
+        self.assertNotIn("[HTTP-FAILED]", out.getvalue())
+
+
 class HttpStepsEndToEnd(unittest.TestCase):
     """main(): the base and run-directory refusals, decided on the rows
     actually selected and before any port is opened, and a whole run that
@@ -2267,6 +2527,23 @@ class HttpStepsEndToEnd(unittest.TestCase):
         self.assertIn("HTTP 404 Not Found", r.stdout)  # the stub has no /api/status
         with open(os.path.join(self.run_dir, "before-flash-config.json"), "rb") as f:
             self.assertEqual(f.read(), b'{"rc":{"member":"rc_radio"}}')
+
+    def test_a_run_dir_is_neither_created_nor_named_when_no_selected_row_keeps_an_answer(self):
+        # make bench-rows always passes one; a replay that keeps nothing must
+        # not leave an empty folder behind (factory review of #595, finding 5).
+        r = self.client("--http", self.console.base_url, "--http-base", self.droid.base_url,
+                        "--run-dir", self.run_dir, "--rows", "discovery,the-image")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("RUN-DIR:", r.stdout)
+        self.assertFalse(os.path.exists(self.run_dir))
+
+    def test_no_http_keeps_no_answer_so_it_creates_no_run_dir(self):
+        # --no-http goes with the serial transport only; the run directory is
+        # decided before the port opens, so a missing port still shows it.
+        r = self.client("--port", "/dev/ttyNONEXISTENT", "--no-http", "--run-dir", self.run_dir)
+        self.assertEqual(r.returncode, console_client.EXIT_TOOL_FAILURE)
+        self.assertIn("could not open", r.stderr)
+        self.assertFalse(os.path.exists(self.run_dir))
 
     def test_the_http_base_defaults_to_the_http_transport(self):
         # One stub serving both: --http's base is the droid, so an `http`

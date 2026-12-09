@@ -12,6 +12,7 @@ Run via `make test-tools` or `python3 -m unittest discover -s test/test_tools`.
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -210,6 +211,147 @@ class Cli(unittest.TestCase):
 
     def test_default_path_follows_the_wt_convention(self):
         self.assertEqual(epic_worktree.default_path(338), "../wt-338")
+
+
+class CopyLocalFiles(unittest.TestCase):
+    """src/secrets.h and user.mk are gitignored, so a new worktree lacks them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.root, self.wt = base / "primary", base / "wt"
+        for d in (self.root, self.wt):
+            (d / "src").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+            (d / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_both_files_are_copied_and_stay_ignored(self):
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        (self.root / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("src/secrets.h", line)
+        self.assertIn("user.mk", line)
+        self.assertEqual((self.wt / "user.mk").read_text(), "OTA_IP=10.0.0.9\n")
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=self.wt, capture_output=True, text=True
+        ).stdout
+        self.assertNotIn("secrets.h", status)
+        self.assertNotIn("user.mk", status)
+
+    def test_a_primary_without_them_copies_nothing_and_says_so(self):
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("src/secrets.h MISSING", line)
+        self.assertIn("WARNING", line)
+        self.assertFalse((self.wt / "user.mk").exists())
+
+    def test_an_existing_file_in_the_worktree_is_not_overwritten(self):
+        (self.root / "user.mk").write_text("primary\n")
+        (self.wt / "user.mk").write_text("mine\n")
+        epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertEqual((self.wt / "user.mk").read_text(), "mine\n")
+
+    def test_a_file_git_would_not_ignore_is_noted_and_the_other_still_copied(self):
+        (self.wt / ".gitignore").write_text("src/secrets.h\n")
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        (self.root / "user.mk").write_text("x\n")
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("user.mk NOT copied (not gitignored", line)
+        self.assertFalse((self.wt / "user.mk").exists())
+        self.assertIn("src/secrets.h copied", line)
+        self.assertTrue((self.wt / "src" / "secrets.h").exists())
+
+    def test_a_secrets_h_git_would_not_ignore_is_noted_and_warned_about(self):
+        # The primary has it, so the warning must not say it is missing there.
+        (self.wt / ".gitignore").write_text("user.mk\n")
+        (self.root / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        line = epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("src/secrets.h NOT copied (not gitignored", line)
+        self.assertIn("WARNING: the new worktree has no src/secrets.h", line)
+        self.assertNotIn("neither", line)
+        self.assertFalse((self.wt / "src" / "secrets.h").exists())
+
+    def test_a_check_ignore_that_fails_outright_stops_the_step(self):
+        # Not a repository: check-ignore exits 128, which is not "not ignored".
+        shutil.rmtree(self.wt / ".git")
+        (self.root / "user.mk").write_text("x\n")
+        with self.assertRaises(epic_worktree.StepFailed) as raised:
+            epic_worktree.copy_local_files(self.root, self.wt)
+        self.assertIn("exit 128", str(raised.exception))
+        self.assertFalse((self.wt / "user.mk").exists())
+
+
+
+class PrimaryRootFromALinkedWorktree(unittest.TestCase):
+    """create() runs from whichever worktree the coordinator stands in. From a
+    linked worktree, the files come from the primary checkout, not from it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.primary = base / "primary"
+        (self.primary / "src").mkdir(parents=True)
+        git = lambda *a, cwd=self.primary: subprocess.run(
+            ["git", *a], cwd=cwd, check=True, capture_output=True)
+        git("init", "-q")
+        (self.primary / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+        git("add", ".gitignore")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+        (self.primary / "src" / "secrets.h").write_text("#define BENCH_SSID \"x\"\n")
+        (self.primary / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        # The worktree the coordinator stands in, which lacks both files,
+        # and the new one being created.
+        self.here, self.new = base / "wt-here", base / "wt-new"
+        git("worktree", "add", "-q", "--detach", str(self.here))
+        git("worktree", "add", "-q", "--detach", str(self.new))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_primary_is_resolved_not_the_current_worktree(self):
+        self.assertEqual(epic_worktree.primary_root(self.here).resolve(),
+                         self.primary.resolve())
+
+    def test_files_reach_the_new_worktree_from_the_primary(self):
+        line = epic_worktree.copy_local_files(epic_worktree.primary_root(self.here), self.new)
+        self.assertNotIn("MISSING", line)
+        self.assertEqual((self.new / "user.mk").read_text(), "OTA_IP=10.0.0.9\n")
+        self.assertTrue((self.new / "src" / "secrets.h").is_file())
+
+
+class NoPrimaryCheckout(unittest.TestCase):
+    """A --separate-git-dir clone: the common git dir is not a checkout's
+    `.git`, so there is no primary to copy from. That costs the copy, never
+    the worktree (#595 rework 6)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.checkout, self.new = base / "checkout", base / "wt-new"
+        git = lambda *a, cwd=base: subprocess.run(
+            ["git", *a], cwd=cwd, check=True, capture_output=True)
+        git("init", "-q", "--separate-git-dir", str(base / "store"), str(self.checkout))
+        (self.checkout / ".gitignore").write_text("src/secrets.h\nuser.mk\n")
+        (self.checkout / "user.mk").write_text("OTA_IP=10.0.0.9\n")
+        git("add", ".gitignore", cwd=self.checkout)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init",
+            cwd=self.checkout)
+        git("worktree", "add", "-q", "--detach", str(self.new), cwd=self.checkout)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_there_is_no_primary_and_that_is_not_a_failure(self):
+        self.assertIsNone(epic_worktree.primary_root(self.checkout))
+
+    def test_the_copy_says_so_and_warns_without_raising(self):
+        line = epic_worktree.copy_local_files(epic_worktree.primary_root(self.checkout), self.new)
+        self.assertIn("src/secrets.h NOT copied (no primary checkout found)", line)
+        self.assertIn("user.mk NOT copied (no primary checkout found)", line)
+        self.assertIn("WARNING: the new worktree has no src/secrets.h", line)
+        self.assertFalse((self.new / "user.mk").exists())
 
 
 if __name__ == "__main__":

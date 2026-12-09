@@ -414,8 +414,9 @@ Six rules the Makefile cannot enforce for you:
   failing. The resolution order is `-DBENCH_SSID`/`-DBENCH_PASS` -> `src/secrets.h`
   -> placeholder; the middle term simply vanishes in a new tree. This produced an
   uninformative `wifi=DISCONNECTED everConnected=false` on a bench characterisation
-  that had been built against the placeholder SSID. Copy it in when you create a
-  worktree, and never commit it.
+  that had been built against the placeholder SSID. `tools/epic_worktree.py` copies
+  it (and `user.mk`) from the primary checkout into each worktree it creates; copy
+  it in yourself for a worktree made any other way, and never commit it.
 - **Device and build work runs where the operator can watch it**, wherever a pane
   multiplexer is available. This bench uses Herdr, which is two products: you are
   inside the Herdr TUI (`herdr`) when `HERDR_ENV=1`, and inside the Herdr app
