@@ -195,5 +195,43 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertEqual(checkout["with"]["fetch-depth"], 0)
 
 
+class ChangelogJobGatesVerificationTest(unittest.TestCase):
+    """The `changelog` job (#605) only protects main while the required
+    `verification` gate needs it and fails on it; removing either passed
+    every other suite (review F7)."""
+
+    def setUp(self):
+        self.jobs = _load("verification.yml")["jobs"]
+        steps = self.jobs["verification"]["steps"]
+        self.gate = next(step for step in steps if step.get("name", "").startswith("🚦 Gate"))
+
+    def gate_exit(self, changelog, event):
+        import os
+        import subprocess
+        env = dict(os.environ, CHANGES_RESULT="success", CHECKS_RESULT="success",
+                   ARTOO_RESULT="success", FIREBEETLE2_RESULT="success", BOARDS="true",
+                   CHANGELOG_RESULT=changelog, EVENT=event)
+        return subprocess.run(["bash", "-e", "-c", self.gate["run"]], env=env,
+                              capture_output=True, text=True).returncode
+
+    def test_the_gate_needs_the_job(self):
+        self.assertIn("changelog", self.jobs["verification"]["needs"])
+        self.assertEqual(self.gate["env"]["CHANGELOG_RESULT"], "${{ needs.changelog.result }}")
+
+    def test_the_gate_fails_a_skipped_or_failed_job_on_a_pull_request_only(self):
+        self.assertEqual(self.gate_exit("success", "pull_request"), 0)
+        for result in ("skipped", "failure", "cancelled"):
+            with self.subTest(result=result):
+                self.assertEqual(self.gate_exit(result, "pull_request"), 1)
+        self.assertEqual(self.gate_exit("skipped", "push"), 0)
+        self.assertEqual(self.gate_exit("failure", "push"), 1)
+
+    def test_the_title_reaches_the_check_through_env(self):
+        step = next(s for s in self.jobs["changelog"]["steps"] if "release_plan.py" in s.get("run", ""))
+        self.assertEqual(step["env"]["TITLE"], "${{ github.event.pull_request.title }}")
+        self.assertIn('--title "$TITLE"', step["run"])
+        self.assertNotIn("${{", step["run"])
+
+
 if __name__ == "__main__":
     unittest.main()
