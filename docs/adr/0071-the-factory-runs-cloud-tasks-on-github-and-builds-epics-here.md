@@ -100,3 +100,21 @@ required checks pass. Unchanged: the operator merges every other PR, and no
 run merges one. Auto-merge needs `verification` to be a required check on
 `main`, which only the operator can set; until then it stays off and says so.
 
+
+## Amendment, 2026-12-10: `built-locally` counts as a sub-issue
+
+"Sub-issues of an epic are never built in the cloud" now also covers a ticket
+labelled `built-locally`. Having a parent was the factory's only sign that an
+issue was not its job, and a retro ticket, a tooling fix or a follow-up the
+coordinator builds has no epic to hang under. On 2026-12-08 four such tickets
+(#591-#594) were triaged `ready-for-agent` within seconds of being created;
+three cloud runs stopped with no PR and one opened a PR out of turn.
+
+- Triage skips a `built-locally` issue when it is opened; the `triage` label
+  still runs it. The implementer refuses one silently, whatever else it
+  carries, so the coordinator's own `ready-for-agent` and `in-progress` never
+  start a cloud run.
+- The check lives in `tools/factory.py` beside the parent check, not in the
+  workflows' `if:` expressions, so it has one home and that home is tested.
+- To hand such a ticket to the factory, remove `built-locally`, then add
+  `triage`.
