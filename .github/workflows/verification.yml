@@ -658,6 +658,11 @@ jobs:
   # would restart the board builds on every body edit too), so a title
   # changed to `feat` after the last push is first judged by the next push,
   # or by auto-release's own promotion, which fails on the same empty section.
+  # A run started by hand (`workflow_dispatch`), even on a pull request's
+  # branch, skips this job, and the gate accepts that skip on any event but
+  # `pull_request`: such a run can report a green `verification` without a
+  # CHANGELOG judgment. The pull request's own required check still comes
+  # from its `pull_request` run, which always judges.
   changelog:
     name: changelog
     if: github.event_name == 'pull_request'
