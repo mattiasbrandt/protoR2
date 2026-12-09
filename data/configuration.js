@@ -92,10 +92,22 @@ const BOARD_LABELS = {
   const linkSlipRing = document.getElementById("protor2link-slip-ring");
   const linkSlipRingFacts = document.getElementById("protor2link-slip-ring-facts");
   const linkFeedback = document.getElementById("protor2link-feedback");
-  // The Flipsky Mini V6 MK5's Settings on the Foot Drive host (#541, #544,
-  // #547), each a declared Setting saved on its own.
+  // The picked Foot Drive's Settings on the Foot Drive host: the Flipsky Mini
+  // V6 MK5's (#541, #544, #547), the Sabertooth's baud (#578), and the Swap
+  // and Reverse both take (#580), each a declared Setting saved on its own.
   const footSettings = document.getElementById("foot-drive-settings");
   const footProtocol = document.getElementById("foot-drive-protocol");
+  const footBaud = document.getElementById("foot-drive-baud");
+  // The line a Dome Rotation product on the Foot Drive's wire owes while the
+  // Foot Drive is not fitted (#580).
+  const domeNeedsFeet = document.getElementById("dome-rotation-needs-feet");
+  // The line a SyRen 10 moved off the Sabertooth's wire owes: rewire it to the
+  // dome pin (operator, 2026-12-09 on #607).
+  const domeRewire = document.getElementById("dome-rotation-rewire");
+  // Set when a save this page made took the dome product off the shared wire
+  // and onto the dome pin: a Foot Drive picked away from the Sabertooth, or
+  // the builder's own pick of the way (renderFeatures()).
+  let domeMovedToPin = false;
   const footSwitches = ["footSwap", "footReverseLeft", "footReverseRight"].map((field) => ({
     field,
     input: footSettings?.querySelector(`input[name="${field}"]`) || null,
@@ -161,6 +173,13 @@ const BOARD_LABELS = {
     setFeedbackState(featureFeedback, message, variant);
   };
 
+  // A step's own line for a pick the droid refused, keyed as guided Setup
+  // keys its steps: the form's line is at its foot, a screen below the cards
+  // the pick was made on, so the refusal is said beside them too (#580).
+  const pickFeedback = new Map([...document.querySelectorAll("[data-pick-feedback]")]
+    .map((line) => [line.dataset.pickFeedback, line]));
+  const clearPickFeedback = () => pickFeedback.forEach((line) => setFeedbackState(line, ""));
+
   // What a builder calls the protocol the firmware names on a lane. A word
   // this table does not know is shown as the firmware sent it.
   const PROTOCOL_WORDS = { marcduino: "Marcduino" };
@@ -187,35 +206,44 @@ const BOARD_LABELS = {
     if (linkSettings) linkSettings.hidden = !(toggle?.input?.checked && toggle.available);
   };
 
-  // ---- The Flipsky Mini V6 MK5's Settings ----
+  // ---- The picked Foot Drive's Settings ----
   //
-  // Shown while the picked Foot Drive speaks a protocol the connection Setting
-  // chooses between (its entry's values, data/web_api.js) and the droid
-  // declares that Setting at all: the Flipsky Mini V6 MK5, on firebeetle2. No
-  // member id is named here; a hoverboard, whose protocol is not one of those
-  // values, gets none of it.
+  // Each kind of row shows while the picked Foot Drive is the kind of product
+  // it belongs to and the droid declares its Setting, read off the picked
+  // product's protocol (the lineup's row) and never its id:
+  //   connection  a product that speaks a protocol the connection Setting
+  //               chooses between (its entry's values, data/web_api.js): the
+  //               Flipsky Mini V6 MK5. ESC 2's id and the pole pairs under it
+  //               only on VESC UART.
+  //   serial      a product on DE packet serial: the Sabertooth, whose baud is
+  //               the wire's rate (#578).
+  // Swap and Reverse show for either (#580); a hoverboard is neither, and
+  // gets none of it.
   const PROTOCOL_SETTING = "footDriveProtocol";
+  const BAUD_SETTING = "footDriveBaud";
+  // The registry's word for DE packet serial (include/component_registry.inc):
+  // the Sabertooth's protocol, and the SyRen 10's, which rides its wire.
+  const PACKET_SERIAL = "de_packet_serial";
   // ESC 2's id Setting's "find it at start" value (kVescEsc2CanIdFind,
   // include/vesc_uart_link.h): shown as an empty box, never as 255.
   const ESC2_CAN_ID_FIND = 255;
   const protocolWords = () => window.PAApi.valuesOf(PROTOCOL_SETTING);
+  const baudWords = () => window.PAApi.valuesOf(BAUD_SETTING);
 
   const footDriveOf = (payload) => payload?.components?.footDrive || null;
+  const pickedFootDrive = () => window.ComponentPicker?.chosenPart?.("foot_drive") || null;
   const pickedFootDriveSpeaksProtocols = () => {
-    const part = window.ComponentPicker?.chosenPart?.("foot_drive");
+    const part = pickedFootDrive();
     return Boolean(part) && Object.hasOwn(protocolWords(), part.protocol);
   };
+  const pickedFootDriveIsSerial = () => pickedFootDrive()?.protocol === PACKET_SERIAL;
 
-  const paintFootProtocol = (saved) => {
-    if (!footProtocol) return;
-    footProtocol.querySelectorAll("button").forEach((button) => {
+  // One segmented choice lit at the droid's value.
+  const paintSeg = (seg, saved) => {
+    seg?.querySelectorAll("button").forEach((button) => {
       const on = button.dataset.value === saved;
       button.setAttribute("aria-checked", on ? "true" : "false");
       button.setAttribute("aria-pressed", on ? "true" : "false");
-    });
-    // ESC 2's id and the pole pairs are read over VESC UART only.
-    footSettings?.querySelectorAll("[data-foot-drive-uart]").forEach((row) => {
-      row.hidden = saved !== "vesc_uart";
     });
   };
 
@@ -224,10 +252,22 @@ const BOARD_LABELS = {
   const paintFootSettings = ({ readBack = false } = {}) => {
     if (!footSettings) return;
     const footDrive = footDriveOf(lastSaved);
-    const declared = typeof footDrive?.protocol === "string";
-    footSettings.hidden = !(declared && featureToggles.drive?.input?.checked && pickedFootDriveSpeaksProtocols());
-    if (!declared) return;
-    paintFootProtocol(footDrive.protocol);
+    const connection = typeof footDrive?.protocol === "string" && pickedFootDriveSpeaksProtocols();
+    const serial = typeof footDrive?.baud === "string" && pickedFootDriveIsSerial();
+    footSettings.hidden = !(featureToggles.drive?.input?.checked && (connection || serial));
+    footSettings.querySelectorAll("[data-foot-drive-connection]").forEach((row) => {
+      row.hidden = !connection;
+    });
+    footSettings.querySelectorAll("[data-foot-drive-serial]").forEach((row) => {
+      row.hidden = !serial;
+    });
+    // ESC 2's id and the pole pairs are read over VESC UART only.
+    footSettings.querySelectorAll("[data-foot-drive-uart]").forEach((row) => {
+      row.hidden = !(connection && footDrive.protocol === "vesc_uart");
+    });
+    if (!connection && !serial) return;
+    if (connection) paintSeg(footProtocol, footDrive.protocol);
+    if (serial) paintSeg(footBaud, footDrive.baud);
     footSwitches.forEach(({ field, input }) => {
       const value = lastSaved?.drive?.[field];
       if (input && typeof value === "boolean") input.checked = value;
@@ -241,17 +281,74 @@ const BOARD_LABELS = {
     }
   };
 
-  // Drawn once: the connection's choices are its entry's values.
-  const drawFootProtocol = () => {
-    if (!footProtocol || footProtocol.childElementCount > 0) return;
-    Object.entries(protocolWords()).forEach(([value, word]) => {
+  // The wire the picked Dome Rotation product is on, as a Component Protocol:
+  // its lineup row's, or the way the droid holds for a product wired more
+  // than one way, the SyRen 10 (#607, data/component_picker.js
+  // wireProtocolOf()). null with none picked.
+  const domeWireProtocol = () => window.ComponentPicker?.wireProtocolOf?.("dome_rotation") ?? null;
+
+  // "Wire it to <the dome pin>" is true of a product on the dome pin's R/C
+  // pulse, and false of the SyRen 10 sharing the Sabertooth's wire (#572,
+  // #607). Read off the wire the picked product is on, never its id.
+  const paintDomeWireNote = () => {
+    const note = document.getElementById("label-desc-enable_dome_esc")?.parentNode;
+    if (!note) return;
+    const wire = domeWireProtocol();
+    if (wire && wire !== "rc_pwm") note.classList.add("hidden");
+    else note.classList.remove("hidden");
+  };
+
+  // A SyRen 10 moved from the Sabertooth's wire to the dome pin - by a Foot
+  // Drive picked away from the Sabertooth, which the droid answers by moving
+  // it (configApply(), decision 4 on #607), or by the builder's own pick - is
+  // still wired to the Sabertooth until the builder rewires it. Said while the
+  // droid still runs it on the shared wire, or once this page's save moved
+  // it. Read off the picked product's lineup protocol against the wire it is
+  // on now, never its id.
+  const paintDomeRewire = () => {
+    if (!domeRewire) return;
+    const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
+    const dome = lastSaved?.components?.domeRotation;
+    const stillShared = Boolean(dome?.member && dome.member === dome.activeMember)
+      && dome?.activeProtocol === PACKET_SERIAL;
+    const owed = picked?.protocol === PACKET_SERIAL && domeWireProtocol() === "rc_pwm"
+      && Boolean(featureToggles.domeRotation?.input?.checked)
+      && (stillShared || domeMovedToPin);
+    if (owed) domeRewire.textContent = `Rewire the ${picked.name} to the dome pin, and set its switches for that.`;
+    domeRewire.classList.toggle("hidden", !owed);
+  };
+
+  // A Dome Rotation product on DE packet serial rides the Foot Drive's wire,
+  // and DriveTask, the wire's one writer, sends it dome stops, the wake byte
+  // alone on its tick, then a stop every tick, and nothing else while the
+  // Foot Drive is not fitted (#586, #598): the dome then stays still, and no
+  // firmware fallback turns it (#572, operator). Said where the two answers
+  // meet - Dome Rotation fitted with that product, the Foot Drive not - and
+  // read off the picked product's protocol, never its id.
+  const paintDomeNeedsFeet = () => {
+    if (!domeNeedsFeet) return;
+    const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
+    const owed = domeWireProtocol() === PACKET_SERIAL
+      && Boolean(featureToggles.domeRotation?.input?.checked)
+      && featureToggles.drive?.input?.checked === false;
+    if (owed) {
+      domeNeedsFeet.textContent =
+        `The ${picked.name} rides the Foot Drive's wire. With the Foot Drive not fitted, the dome stays still.`;
+    }
+    domeNeedsFeet.classList.toggle("hidden", !owed);
+  };
+
+  // Drawn once: a choice's options are its entry's values.
+  const drawSeg = (seg, words, field) => {
+    if (!seg || seg.childElementCount > 0) return;
+    Object.entries(words).forEach(([value, word]) => {
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("role", "radio");
       button.dataset.value = value;
       button.textContent = word;
-      button.addEventListener("click", () => saveFootSetting({ [PROTOCOL_SETTING]: value }));
-      footProtocol.appendChild(button);
+      button.addEventListener("click", () => saveFootSetting({ [field]: value }));
+      seg.appendChild(button);
     });
   };
 
@@ -573,6 +670,10 @@ const BOARD_LABELS = {
     }
     if (key === "protoR2link") paintLinkSettings();
     if (key === "drive") paintFootSettings();
+    if (key === "drive" || key === "domeRotation") {
+      paintDomeNeedsFeet();
+      paintDomeRewire();
+    }
   };
 
   const updateAllToggleStatuses = () => {
@@ -597,6 +698,13 @@ const BOARD_LABELS = {
 
     const isInitialLoad = lastSaved === null;
     readBootActiveState(payload);
+    // A save that took the dome product off the shared wire and onto the dome
+    // pin, and kept it there since (paintDomeRewire()).
+    const domeBefore = lastSaved?.components?.domeRotation;
+    const domeAfter = payload?.components?.domeRotation;
+    const onPin = Boolean(domeAfter?.member) && domeAfter.protocol === "rc_pwm";
+    domeMovedToPin = onPin && (domeMovedToPin
+      || (domeBefore?.member === domeAfter.member && domeBefore?.protocol === PACKET_SERIAL));
     lastSaved = payload || null;
     if (typeof payload?.rc?.inputMode === "string") savedRcMode = payload.rc.inputMode;
     // The dome's IP as the droid holds it, unless the builder is typing one.
@@ -657,6 +765,9 @@ const BOARD_LABELS = {
 
     updateEnabledSummary();
     paintFootSettings();
+    paintDomeWireNote();
+    paintDomeNeedsFeet();
+    paintDomeRewire();
     paintRowTimings();
     notifyTimingChange();
   };
@@ -719,7 +830,16 @@ const BOARD_LABELS = {
         && footDrive.protocol !== runningFootProtocol);
       return toggleWaiting("drive") || memberWaiting || protocolWaiting;
     },
-    domerot: () => toggleWaiting("domeRotation"),
+    // The Dome Rotation product and the way it is wired (#607) are read once
+    // at start too: the wire against the one the droid reports it runs, for
+    // the product it runs.
+    domerot: () => {
+      const dome = lastSaved?.components?.domeRotation;
+      const memberWaiting = Boolean(dome?.member && dome?.activeMember && dome.member !== dome.activeMember);
+      const wire = domeWireProtocol();
+      const wireWaiting = Boolean(!memberWaiting && dome?.activeProtocol && wire && wire !== dome.activeProtocol);
+      return toggleWaiting("domeRotation") || memberWaiting || wireWaiting;
+    },
     domectl: () => toggleWaiting("protoR2link"),
     sound: () => {
       const audio = lastSaved?.components?.audio;
@@ -741,8 +861,8 @@ const BOARD_LABELS = {
   const STEP_SETTINGS = {
     // The Droid Build is a Record: its fields' entries say when they bite.
     build: ["domeDesign", "domeVariant", "bodyDesign", "bodyVariant", "fittedParts"],
-    drive: ["enableDrive", "footDriveMember", "footDriveProtocol"],
-    domerot: ["enableDomeRotation"],
+    drive: ["enableDrive", "footDriveMember", "footDriveProtocol", "footDriveBaud"],
+    domerot: ["enableDomeRotation", "domeRotationMember", "domeRotationProtocol"],
     domectl: ["enableProtoR2link"],
     sound: ["enableAudio", "soundMember"],
     _servos: ["bodyServoMember"],
@@ -811,8 +931,9 @@ const BOARD_LABELS = {
     const requestEditGeneration = featureEditGeneration;
     const requestRcChangeGeneration = rcChangeGeneration;
     setFeatureFeedback("Saving...");
+    // Outside the try: a refusal is worded with what was sent.
+    const body = new URLSearchParams();
     try {
-      const body = new URLSearchParams();
       Object.values(featureToggles).forEach((toggle) => {
         if (toggle.input && toggle.available) {
           body.set(toggle.form, toggle.input.checked ? "true" : "false");
@@ -837,6 +958,7 @@ const BOARD_LABELS = {
       const savedAt = new Date().toLocaleTimeString();
       const timing = waitingTiming();
       setFeatureFeedback(TIMING.saved(timing, savedAt), "success");
+      clearPickFeedback();
       paintRowTimings();
       notifyTimingChange();
     } catch (error) {
@@ -846,6 +968,12 @@ const BOARD_LABELS = {
       // the saved line reads it, so a next start is not lost any more than a
       // restart is.
       setFeatureFeedback(TIMING.failed(window.PAApi.messageFor(error), waitingTiming()), "error");
+      // The step whose Setting the droid named says it too, beside its cards.
+      const refusedStep = Object.keys(STEP_SETTINGS).find((key) => STEP_SETTINGS[key].includes(error?.field));
+      if (refusedStep && pickFeedback.has(refusedStep)) {
+        const said = window.PAApi.messageFor(error, body).replace(/\.$/, "");
+        setFeedbackState(pickFeedback.get(refusedStep), `${said}.`, "error");
+      }
       // A refused pick is read back rather than left on screen: the cards
       // then show what the droid holds, not the answer it did not take.
       if (carriedPick) loadFeatures({ afterRefusal: true });
@@ -944,8 +1072,8 @@ const BOARD_LABELS = {
   }
 
 
-  // The Flipsky Mini V6 MK5's Settings save as they change; a number box when
-  // the builder leaves it or presses Enter. ESC 2's id left empty is "find it".
+  // The Foot Drive's Settings save as they change; a number box when the
+  // builder leaves it or presses Enter. ESC 2's id left empty is "find it".
   footSwitches.forEach(({ field, input }) => {
     input?.addEventListener("change", () => saveFootSetting({ [field]: input.checked ? "true" : "false" }));
   });
@@ -954,10 +1082,16 @@ const BOARD_LABELS = {
     saveFootSetting({ footDriveEsc2CanId: typed === "" ? String(ESC2_CAN_ID_FIND) : typed });
   });
   footPolePairs?.addEventListener("change", () => saveFootSetting({ footDrivePolePairs: footPolePairs.value.trim() }));
-  drawFootProtocol();
+  drawSeg(footProtocol, protocolWords(), PROTOCOL_SETTING);
+  drawSeg(footBaud, baudWords(), BAUD_SETTING);
   // A pick of the Foot Drive changes which rows show, and the lineup that
   // says what the picked product speaks can answer after the config.
-  window.ComponentPicker?.onChange?.(() => paintFootSettings());
+  window.ComponentPicker?.onChange?.(() => {
+    paintFootSettings();
+    paintDomeWireNote();
+    paintDomeNeedsFeet();
+    paintDomeRewire();
+  });
 
   // The Droid Build step, drawn into its host on this surface; guided Setup
   // shows that same host as a step of its run (data/setup.js).

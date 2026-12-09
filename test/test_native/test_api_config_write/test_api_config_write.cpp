@@ -34,6 +34,8 @@
 #include "../../../test/stubs/config/setting_samples.h"
 #include "config_settings.h"
 #include "drive_speed_preset.h"
+#include "dome_rotation_backend.h"  // kSyren10RegistryId
+#include "sabertooth_baud.h"
 #include "commanded_modes_test_hooks.h"  // g_test_commanded_stationary, g_test_status_broadcast_count
 
 namespace {
@@ -538,8 +540,8 @@ Configuration configurationUnlikeSetUp(const Configuration& base) {
     }
 
     // The rules across Settings, as configApply() judges them beside its loop:
-    // the dome pulses in order, the idle pauses shortest first, and the active
-    // preset the limit names.
+    // the dome pulses in order, the idle pauses shortest first, a SyRen 10
+    // beside a baud it hears, and the active preset the limit names.
     if (want.snap.dome.dome_rnd_pause_min > want.snap.dome.dome_rnd_pause_max) {
         const uint8_t shortest = want.snap.dome.dome_rnd_pause_max;
         want.snap.dome.dome_rnd_pause_max = want.snap.dome.dome_rnd_pause_min;
@@ -559,6 +561,27 @@ Configuration configurationUnlikeSetUp(const Configuration& base) {
     dome.dome_min_pulse_us = pulses[0];
     dome.dome_neutral_us = pulses[1];
     dome.dome_max_pulse_us = pulses[2];
+    // A SyRen 10 on the dome hears 38400 baud or slower (spec sheet 6.4), and
+    // configApply() refuses it beside a faster Sabertooth baud (#585). When the
+    // Settings above leave that pair, the baud takes the fastest rate the SyRen
+    // hears other than setUp()'s, so both fields still move off setUp() and
+    // dropping either one's POST handling still turns the round trip red.
+    static constexpr uint32_t kSyren10FastestBaud = 38400;
+    const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+    SystemConfig& system = want.snap.system;
+    if (syren != nullptr && system.dome_rotation_member == syren->value &&
+        sabertoothBaudRate(system.sabertooth_baud) > kSyren10FastestBaud) {
+        bool picked = false;
+        for (uint8_t i = 0; i < kSabertoothBaudCount; ++i) {
+            if (i != base.snap.system.sabertooth_baud &&
+                sabertoothBaudRate(i) <= kSyren10FastestBaud &&
+                (!picked || sabertoothBaudRate(i) > sabertoothBaudRate(system.sabertooth_baud))) {
+                system.sabertooth_baud = i;
+                picked = true;
+            }
+        }
+        TEST_ASSERT_TRUE_MESSAGE(picked, "no Sabertooth baud a SyRen 10 hears other than setUp()'s");
+    }
     DriveConfig& drive = want.snap.drive;
     if (!resolveSpeedPresetForLimit(drive.speedLimitMax, drive.speedPresetSlow,
                                     drive.speedPresetNormal, drive.speedPresetTurbo,

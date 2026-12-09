@@ -373,6 +373,9 @@
   //   clash  - what a conflict with the Settings beside it says
   //   valueOnly - worded only when its value is refused; any other refusal
   //            naming it keeps the droid's own sentence
+  //   ownClash - a conflict naming it keeps the droid's own sentence: the
+  //            droid words its conflict for the half the request moved, so
+  //            one clash here would be wrong
   //   refused - what a refusal with nothing to accept says, where "was not
   //            saved" says too little: a part the droid does not list, an
   //            address that is not one
@@ -427,7 +430,13 @@
     enableAudio: { label: "Sound", applies: "at-reboot", word: "Sound", path: "components.audio.enabled" },
     soundMember: { applies: "at-reboot", word: "sound module", path: "components.audio.member", refused: NOT_LISTED },
     bodyServoMember: { applies: "at-reboot", word: "body servo controller", path: "components.bodyServo.member", refused: NOT_LISTED },
-    footDriveMember: { applies: "at-reboot", word: "foot drive", path: "components.footDrive.member", refused: NOT_LISTED },
+    footDriveMember: {
+      applies: "at-reboot",
+      word: "foot drive",
+      path: "components.footDrive.member",
+      refused: NOT_LISTED,
+      ownClash: true,
+    },
     footDriveProtocol: {
       applies: "at-reboot",
       word: "foot drive connection",
@@ -436,6 +445,31 @@
     },
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
+    // The rates the droid takes, kSabertoothBauds (include/sabertooth_baud.h),
+    // each said as its own digits; Configuration draws the choice from here.
+    footDriveBaud: {
+      applies: "at-reboot",
+      word: "Sabertooth baud",
+      path: "components.footDrive.baud",
+      values: { 9600: "9600", 19200: "19200", 38400: "38400", 115200: "115200" },
+      ownClash: true,
+    },
+    domeRotationMember: {
+      applies: "at-reboot",
+      word: "dome rotation product",
+      path: "components.domeRotation.member",
+      refused: NOT_LISTED,
+      ownClash: true,
+    },
+    // How the SyRen 10 is wired (#607), in the operator's words; the
+    // Component Picker draws the choice (data/component_picker.js SYREN_WAYS).
+    domeRotationProtocol: {
+      applies: "at-reboot",
+      word: "dome wiring",
+      path: "components.domeRotation.protocol",
+      values: { de_packet_serial: "Shares the Sabertooth's wire", rc_pwm: "On the dome pin" },
+      ownClash: true,
+    },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
     domeRotationNeutralUs: { applies: "immediate", word: "neutral pulse", unit: US, path: "domeRotation.neutralUs", clash: PULSE_CLASH },
@@ -776,6 +810,10 @@
     // A part named only for its value: "bank and page must be provided
     // together" is not a refusal of the bank the builder chose.
     if (words.valueOnly && error.reason !== "out-of-range") return null;
+    // A SyRen 10 refused on the shared wire without a Sabertooth (#607) or
+    // beside its baud (#585): the droid's sentence names which, and
+    // messageFor() shows it verbatim.
+    if (words.ownClash && error.reason === "conflict") return null;
     const about = address || (words.on ? sentValue(sent, words.on) : null);
     const owner = about ? outputName(about) || "This output" : null;
     const subject = words.subject ? outputName(sentValue(sent, key)) : null;

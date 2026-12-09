@@ -22,6 +22,7 @@
 
 #include "config.h"
 #include "config_cache.h"
+#include "dome_rotation_member.h"  // domeRotationBoundIsSyren() - the SyRen on the drive wire
 #include "drive_arbiter.h"
 #include "drive.h"
 #include "drive_backend.h"
@@ -54,16 +55,41 @@ void driveTask(void* pvParameters) {
     esp_task_wdt_add(NULL);
     esp_task_wdt_reset();
 
-    // Feature toggle: when cfg_enable_drive is false, do not open the drive
-    // lane or send any frames. Task idles here feeding TWDT only.
-    // Mirrors the DomeLinkTask disabled path.
+    // Feature toggle: when cfg_enable_drive is false, send no foot frames.
+    // Task idles here feeding TWDT. Mirrors the DomeLinkTask disabled path.
+    //
+    // One exception, the SyRen 10 bound as Dome Rotation on the Sabertooth's
+    // wire (#586; on the dome pin it is not on this lane at all, #607): it has no
+    // serial timeout and holds its last command until it hears another, so a
+    // reboot mid-turn would leave the dome turning. The lane is opened TX only
+    // and carries dome stops, the SyRen's wake byte alone on its tick, then a
+    // dome stop every tick, and nothing else: no foot packet, no command 14, and nothing from the dome
+    // packet mailbox, since with the Foot Drive off the dome never turns
+    // (#584). The lane is free for it: the SyRen binds to the shared wire only
+    // beside the Sabertooth (include/dome_rotation_member.h), so no Flipsky PWM channel is
+    // ever attached to PIN_DRIVE_TX. With no SyRen bound nothing opens the
+    // lane and nothing reaches its pins.
     {
         ConfigSnapshot cfg = {};
         configCacheRead(&cfg);
         bool enabled = cfg.system.enable_drive;
         if (!enabled) {
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+            const bool syrenStops = domeRotationBoundIsSyren();
+            if (syrenStops) {
+                const uint32_t baud = sabertoothSyrenStopsBegin(driveSerial);
+                PA_LOG_INFO(TAG, "Foot Drive off \u2014 %s stops only on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
+                            kSyren10DomeRotationBackend.id, (unsigned)UART_PORT_DRIVE,
+                            (unsigned long)baud, PIN_DRIVE_TX);
+            }
+#endif
             for (;;) {
                 esp_task_wdt_reset();
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+                if (syrenStops) {
+                    sabertoothSyrenStopsSend(driveSerial);
+                }
+#endif
                 vTaskDelay(pdMS_TO_TICKS(DRIVE_FRAME_PERIOD_MS));
             }
         }
@@ -73,13 +99,21 @@ void driveTask(void* pvParameters) {
     // read once here, so the loop below calls one fixed row every tick.
     const DriveBackend& backend = *driveActiveFootDriveMember().backend;
     const DriveBackendProfile& profile = *backend.profile;
-    backend.begin(driveSerial);
+    // The rate begin() opened the UART at: the profile's, or the builder's
+    // where a Setting overrides it (the Sabertooth's baud, #578).
+    const uint32_t baud = backend.begin(driveSerial);
     // A baud of 0 is a backend that speaks no serial (an R/C pulse per foot):
     // its begin() left the UART closed, so naming one here would be false.
-    if (profile.baud != 0) {
+    // A serial backend that reads nothing back (the Sabertooth's one-way
+    // packet serial, #571) opened TX alone and left the RX pin unclaimed.
+    if (baud != 0 && profile.reportsFeedback) {
         PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d RX=%d",
                     profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
-                    (unsigned long)profile.baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+                    (unsigned long)baud, PIN_DRIVE_TX, PIN_DRIVE_RX);
+    } else if (baud != 0) {
+        PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, UART%u, %lu baud, GPIO TX=%d, no RX",
+                    profile.id, profile.protocol, (unsigned)UART_PORT_DRIVE,
+                    (unsigned long)baud, PIN_DRIVE_TX);
     } else {
         PA_LOG_INFO(TAG, "started \u2014 %s (%s) on the drive lane, no UART, GPIO %d and %d",
                     profile.id, profile.protocol, PIN_DRIVE_TX, PIN_DRIVE_RX);
@@ -91,10 +125,18 @@ void driveTask(void* pvParameters) {
 
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_FOOT_KILL_LINE
     // The Foot Kill Line's "drive path up": false until this loop has sent its
     // first frame, so the line stays low through the first tick.
     bool killLineFrameSent = false;
+    // Whether the SyRen 10 shares the drive wire, which leaves the web drive
+    // timeout off the line (footKillLineFailsafe(), #599). Both members were
+    // bound in setup() and never move, so this is read once. The Dome Rotation
+    // binding alone settles it: the SyRen binds to the shared wire only beside
+    // the Sabertooth as the Foot Drive, and on the dome pin it is not on this
+    // wire (include/dome_rotation_member.h, #607).
+    // False on an image without the Sabertooth's gate (domeRotationBoundIsSyren()).
+    const bool killLineSyrenOnWire = domeRotationBoundIsSyren();
 #endif
     while (true) {
         // Feed TWDT  --  if this line is not reached within WATCHDOG_TIMEOUT_S, chip resets
@@ -124,6 +166,13 @@ void driveTask(void* pvParameters) {
 
         // Sync resolved web-timeout state into FailsafeGate once per 50 Hz tick.
         failsafeUpdateWebTimeout(driveOut.webTimedOut);
+#if PA_CAP_FOOT_KILL_LINE
+        // The gate without its web timeout layer, for the Foot Kill Line below.
+        // Read here, not in the section below: the gate takes robotStateMux
+        // itself. A latch or a radio loss landing after this read is still seen
+        // there, through the mirrors read under the lock.
+        const bool killLineGateExceptWeb = failsafeIsActiveExceptWebTimeout();
+#endif
 
         // Mirror resolved output to robotState for SSE status reporting.
         // Written here (post-resolve) so the values match what is actually sent
@@ -133,7 +182,7 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_FOOT_KILL_LINE
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or
         // WATCHDOG_RESET), written in the section that reads the estop. The latch
@@ -146,9 +195,14 @@ void driveTask(void* pvParameters) {
         // and the line is never written high over it. Only this loop ever writes the line high,
         // and only after a frame has gone out; the drive-disabled idle path
         // above never reaches here, so with drive disabled the line stays low.
+        // With a SyRen on the wire the web drive timeout is left out, and
+        // nothing else (footKillLineFailsafe()): the arbiter has zeroed the feet
+        // for it already, and on the line it held only the dome.
         footKillLineDrive(killLineFrameSent, robotState.estop,
-                          driveOut.failsafeActive || robotState.sbusSignalLost ||
-                              robotState.sbusHwFailsafe);
+                          footKillLineFailsafe(driveOut.failsafeActive, killLineGateExceptWeb,
+                                               robotState.sbusSignalLost ||
+                                                   robotState.sbusHwFailsafe,
+                                               killLineSyrenOnWire));
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 
@@ -193,7 +247,7 @@ void driveTask(void* pvParameters) {
         // it is starved. Even a zero-speed frame goes out every cycle
         // (DriveArbiter has already zeroed speed/steer when failsafe is active).
         backend.send(driveSerial, speed, steer);
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_FOOT_KILL_LINE
         killLineFrameSent = true;
 #endif
 

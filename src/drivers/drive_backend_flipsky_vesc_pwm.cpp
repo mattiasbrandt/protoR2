@@ -60,7 +60,7 @@ static const char* TAG = "FootPwm";
 // logged here, once; send() then writes to that foot are refused by
 // ledcPwmSetPulseWidth() without a log, and that ESC sees no pulse at all,
 // which it reads as a lost signal and does not drive.
-static void flipskyVescPwmBegin(HardwareSerial& /*uart*/) {
+static uint32_t flipskyVescPwmBegin(HardwareSerial& /*uart*/) {
     if (!ledcPwmAttachFoot(LEDC_CH_FOOT_LEFT, FOOT_PULSE_NEUTRAL_US)) {
         PA_LOG_ERROR(TAG, "left foot pulse (GPIO %d) not attached - that foot will not drive",
                      PIN_DRIVE_TX);
@@ -69,6 +69,7 @@ static void flipskyVescPwmBegin(HardwareSerial& /*uart*/) {
         PA_LOG_ERROR(TAG, "right foot pulse (GPIO %d) not attached - that foot will not drive",
                      PIN_DRIVE_RX);
     }
+    return 0;  // the UART stays closed
 }
 
 // One pulse per foot, every tick, a zero frame included: (0, 0) mixes to

@@ -49,16 +49,16 @@ struct TaskStackFigure {
 // that turns the capability on elsewhere fails config.h's static_assert rather
 // than inheriting a figure measured on someone else's silicon.
 #if defined(PA_CHIP_TARGET_ESP32P4)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4928;
-constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4928 -> 6160 -> 6656
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4960;
+constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4960 -> 6200 -> 6656
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3984;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 5120;  // the rule: 3984 -> 4980 -> 5120
 constexpr uint32_t SERVO_TASK_MEASURED_CHAIN_BYTES = 3632;
 constexpr uint32_t SERVO_TASK_STACK_BYTES = 4608;  // the rule: 3632 -> 4540 -> 4608
-constexpr uint32_t DOME_ROTATION_TASK_MEASURED_CHAIN_BYTES = 3760;
-constexpr uint32_t DOME_ROTATION_TASK_STACK_BYTES = 5120;  // the rule: 3760 -> 4700 -> 5120
-constexpr uint32_t AUDIO_TASK_MEASURED_CHAIN_BYTES = 6944;
-constexpr uint32_t AUDIO_TASK_STACK_BYTES = 8704;  // the rule: 6944 -> 8680 -> 8704
+constexpr uint32_t DOME_ROTATION_TASK_MEASURED_CHAIN_BYTES = 3824;
+constexpr uint32_t DOME_ROTATION_TASK_STACK_BYTES = 5120;  // the rule: 3824 -> 4780 -> 5120
+constexpr uint32_t AUDIO_TASK_MEASURED_CHAIN_BYTES = 6960;
+constexpr uint32_t AUDIO_TASK_STACK_BYTES = 8704;  // the rule: 6960 -> 8700 -> 8704
 constexpr uint32_t AUX_LED_TASK_MEASURED_CHAIN_BYTES = 5264;
 constexpr uint32_t AUX_LED_TASK_STACK_BYTES = 6656;  // the rule: 5264 -> 6580 -> 6656
 constexpr uint32_t DOME_LINK_TASK_MEASURED_CHAIN_BYTES = 7648;

@@ -151,8 +151,10 @@ struct DriveBackend {
     // decode state it keeps. Called once by DriveTask, before the first send. A
     // backend that programs a hardware timeout of its own does it here. A
     // backend that does not speak serial leaves `uart` closed: the lane's pins
-    // are then its own.
-    void (*begin)(HardwareSerial& uart);
+    // are then its own. Returns the baud it opened `uart` at, 0 when it left it
+    // closed: the profile's, or the builder's where a Setting overrides it (the
+    // Sabertooth's, #578), so DriveTask's start line names the rate on the wire.
+    uint32_t (*begin)(HardwareSerial& uart);
 
     // send()
     // Emit one command. Called every tick by DriveTask, including the zero
@@ -178,7 +180,8 @@ constexpr bool driveBackendFedInTime(const DriveBackendProfile& profile) {
     return DRIVE_FRAME_PERIOD_MS <= profile.continuityDeadlineMs;
 }
 
-#if !PA_CAP_DRIVE_BACKEND_HOVERBOARD && !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if !PA_CAP_DRIVE_BACKEND_HOVERBOARD && !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC && \
+    !PA_CAP_DRIVE_BACKEND_SABERTOOTH
   #error "no Board Capability Gate selects a drive backend: add a row and select it here"
 #endif
 
@@ -312,3 +315,84 @@ static_assert(driveBackendFedInTime(kFlipskyVescUartDriveProfile),
 // Defined in src/drivers/drive_backend_flipsky_vesc_uart.cpp.
 extern const DriveBackend kFlipskyVescUartDriveBackend;
 #endif  // PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The Sabertooth 2x32's Component Registry id, named once for the same reason
+// as the hoverboard's. A Sabertooth 2x25 V2 runs on the same row and driver: it
+// takes the same 4-byte packets (docs/products.yaml, sabertooth_2x32).
+inline constexpr char kSabertoothRegistryId[] = "sabertooth_2x32";
+static_assert(componentPartExists(kSabertoothRegistryId),
+              "the drive backend cites a product id no Component Registry row declares");
+
+// A Sabertooth in packet serial, address 128, fed two independent-mode frames
+// a tick on the drive UART's TX pin alone (src/drivers/drive_backend_sabertooth.cpp,
+// #571). Wire facts: docs/spec-sheets/sabertooth-syren-packet-serial.md.
+//
+// Baud: 9600, the factory default of every Sabertooth this row covers (spec
+// sheet 6.4, #562), and the default of the footDriveBaud Setting
+// (include/sabertooth_baud.h, #578), which overrides it at boot: begin() opens
+// the UART at the stored rate, for a builder whose Sabertooth was set to
+// another one. The droid never sends command 15, so it never changes the
+// controller's stored rate.
+//
+// Starvation (spec sheet 7.1, #563): begin() arms the controller's serial
+// timeout at 200 ms with command 14 on every boot, and send() sends it again
+// once a second (#577), and an armed 2x25 V2 cuts its motors when starved.
+// Drifts is still the honest class. The timeout does not survive a controller
+// power cycle or brownout, which the droid cannot see on a one-way wire, so
+// one powered or browned out mid-run is unarmed for up to a second, until the
+// next re-arm; a 2x25 V1 documents commands 0-13 only and may ignore command 14;
+// whether a 2x32 takes it is expected, unverified. A controller left unarmed
+// holds its last command for as long as it is starved, so a frame to each
+// motor every tick, zero frames included, is what lets a stop reach the feet
+// in one tick.
+//
+// The SyRen dome shares the wire (#565): the same send() carries the dome's
+// packet from the dome packet mailbox (include/dome_packet_mailbox.h).
+//
+// Bus time: the worst tick is two foot frames, one dome frame and the re-arm,
+// 16 bytes at 8N1, 160 bit-times, 16.7 ms at 9600 baud, inside the 20 ms tick
+// (spec sheet 8.2). A static_assert in the backend holds it to the slowest
+// rate the Setting offers, so a lower baud added to the list that cannot carry
+// the worst tick is a build error.
+//
+// Nothing is read back: packet serial is one-way, and the registry row's
+// capability word says so (#568).
+inline constexpr DriveBackendProfile kSabertoothDriveProfile = {
+    .id = kSabertoothRegistryId,
+    .protocol = componentPartProtocol(kSabertoothRegistryId),
+    .baud = 9600,
+    .continuityDeadlineMs = 20,
+    .starvation = DriveStarvation::Drifts,
+    .reportsFeedback = driveBackendReportsFeedback(kSabertoothRegistryId),
+};
+static_assert(driveBackendFedInTime(kSabertoothDriveProfile),
+    "the generic drive tick is slower than the Sabertooth's continuity deadline:"
+    " raise DRIVE_FREQ_HZ or the backend cannot be fed in time");
+
+// Defined in src/drivers/drive_backend_sabertooth.cpp.
+extern const DriveBackend kSabertoothDriveBackend;
+
+#ifdef ARDUINO_ARCH_ESP32
+// The SyRen 10's stops with the Foot Drive switched off (#586). A SyRen on
+// packet serial has no serial timeout and holds its last command until it
+// hears another, so with the SyRen bound DriveTask's disabled path keeps
+// telling it to stop: never a foot packet, never command 14, and never the
+// dome packet mailbox, because with the Foot Drive off the dome does not turn
+// (#584). Not a DriveBackend row: nothing here drives the feet.
+//
+// sabertoothSyrenStopsBegin()
+// Opens the drive UART as sabertoothBegin() does, TX only at the footDriveBaud
+// Setting's rate, and writes nothing. Returns the rate opened.
+// thread-safe: DriveTask only, once, before the first sabertoothSyrenStopsSend().
+uint32_t sabertoothSyrenStopsBegin(HardwareSerial& uart);
+
+// sabertoothSyrenStopsSend()
+// One drive tick: a dome packet at power 0 before kDomeWakeEarliestMs after
+// boot, then the SyRen's 0xAA wake byte alone on one tick, then a dome packet
+// at power 0 on every tick after (domeWakeStep(), include/dome_packet_mailbox.h).
+// At most 4 bytes, into the empty hardware FIFO: it never waits.
+// thread-safe: DriveTask only.
+void sabertoothSyrenStopsSend(HardwareSerial& uart);
+#endif
+#endif  // PA_CAP_DRIVE_BACKEND_SABERTOOTH

@@ -117,8 +117,9 @@ typedef enum {
     // Names the argument that was sent.
     CONSOLE_REASON_CONFLICT = 18,
     // The dome does not know where it points, so there is nothing to turn
-    // from: an estop, Sleep Mode or a boot forgot it, and only the builder's
-    // "front is here" makes it believed again (ADR 0051, #445). Go home and a
+    // from: an estop, Sleep Mode, a boot or (with a SyRen on the Sabertooth's
+    // wire) lost radio contact forgot it, and only the builder's "front is
+    // here" makes it believed again (ADR 0051, #445, #602). Go home and a
     // bearing step report it; neither moves the dome.
     CONSOLE_REASON_BEARING_UNKNOWN = 19,
     // The dome's full turn has not been timed, or which way positive turns it

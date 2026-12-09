@@ -445,6 +445,32 @@ void test_hook_does_not_run_on_clear() {
     TEST_ASSERT_EQUAL_UINT(0, s_hookCalls);
 }
 
+// --- The gate's state without the web drive timeout (#599) ---
+// The Foot Kill Line reads this while a SyRen shares the drive wire, so the
+// web hold must be the one layer it leaves out.
+
+void test_except_web_timeout_ignores_the_web_timeout() {
+    failsafeTrigger(FailsafeLayer::WEB_TIMEOUT);
+    TEST_ASSERT_TRUE(failsafeIsActive());
+    TEST_ASSERT_FALSE(failsafeIsActiveExceptWebTimeout());
+}
+
+void test_except_web_timeout_reports_every_other_layer() {
+    const FailsafeLayer others[] = {FailsafeLayer::SBUS_HW, FailsafeLayer::SBUS_WATCHDOG,
+                                    FailsafeLayer::WATCHDOG_RESET, FailsafeLayer::ESTOP};
+    for (FailsafeLayer layer : others) {
+        TEST_ASSERT_FALSE(failsafeIsActiveExceptWebTimeout());
+        failsafeTrigger(layer);
+        TEST_ASSERT_TRUE(failsafeIsActiveExceptWebTimeout());
+        // And with the web timeout held beside it.
+        failsafeTrigger(FailsafeLayer::WEB_TIMEOUT);
+        TEST_ASSERT_TRUE(failsafeIsActiveExceptWebTimeout());
+        failsafeClear(FailsafeLayer::WEB_TIMEOUT);
+        failsafeClear(layer);
+        failsafeClearEstop();
+    }
+}
+
 int main() {
     UNITY_BEGIN();
 
@@ -514,6 +540,10 @@ int main() {
     RUN_TEST(test_hook_runs_again_on_a_held_sbus_retrigger);
     RUN_TEST(test_hook_does_not_run_on_web_timeout);
     RUN_TEST(test_hook_does_not_run_on_clear);
+
+    // The gate's state without the web drive timeout
+    RUN_TEST(test_except_web_timeout_ignores_the_web_timeout);
+    RUN_TEST(test_except_web_timeout_reports_every_other_layer);
 
     return UNITY_END();
 }

@@ -299,6 +299,34 @@ struct SystemConfig {
     // not read. Read with each telemetry reading, so a saved value applies to
     // the next one.
     uint8_t vesc_pole_pairs;
+    // Which Dome Rotation product is fitted (#579): a Component Registry part
+    // `value` in the Dome Rotation family, resolved through
+    // componentResolveMember() like sound_member, so a value this image cannot
+    // drive boots the family's default, the ISDT ESC70. Written by the
+    // domeRotationMember Setting on an image that carries the SyRen 10 beside
+    // the ESC70, both boards since #574 (src/config_settings.cpp, #572), whose
+    // defaults store the ESC70; on an image without it no Setting writes it, it
+    // stays 0 and resolves to the ESC70. Bound once at start (include/dome_rotation_member.h, ADR 0027). It
+    // sits in the byte of padding after vesc_pole_pairs, so neither struct
+    // grows.
+    uint8_t dome_rotation_member;
+    // The rate the Sabertooth Foot Drive's UART opens at (#578): an index into
+    // kSabertoothBauds (include/sabertooth_baud.h), 0 for the factory 9600,
+    // never the rate itself. Written by the footDriveBaud Setting on an image
+    // that carries the Sabertooth (src/config_settings.cpp); elsewhere it stays
+    // 0. Read once, when DriveTask opens the UART, so a saved rate takes effect
+    // at the next boot. Only matches the droid to the controller: the droid
+    // never writes the controller's own baud (#562).
+    uint8_t sabertooth_baud;
+    // How a Dome Rotation member wired more than one way is wired (#607): a
+    // DomeRotationProtocol (include/dome_rotation_member.h), 0 for the SyRen
+    // 10 sharing the Sabertooth's wire, 1 for it on the dome pin. Written by
+    // the domeRotationProtocol Setting where the SyRen 10 is built; the ISDT
+    // ESC70 ignores it. Its default is the shared wire, so a droid that stored
+    // the SyRen before the Setting existed boots as it did. Bound with the
+    // member, once at start. It sits in the byte of padding #578 left after
+    // sabertooth_baud, so neither struct grows.
+    uint8_t dome_rotation_protocol;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -441,7 +469,21 @@ struct ConfigSnapshot {
 // #547 added SystemConfig.vesc_pole_pairs: SystemConfig grew 558 -> 560 B,
 // and ConfigSnapshot's own alignment padding took the two bytes, so it stayed
 // at 940. Measured off a host build of this header.
-static_assert(sizeof(ConfigSnapshot) == 940,
+//
+// #579 added SystemConfig.dome_rotation_member in the one-byte hole after
+// vesc_pole_pairs: SystemConfig stayed 560 B and ConfigSnapshot 940. Measured
+// off a host build of this header.
+//
+// #578 grew it to 944 B: SystemConfig.sabertooth_baud, the Sabertooth's baud.
+// One byte, and SystemConfig had no hole left (dome_rotation_member took the
+// last), so it grew 560 -> 562 B and ConfigSnapshot, 4-byte aligned, by four.
+// Measured off a host build of this header, and every chain re-walked with
+// tools/check_task_stack_chains.py on both chips before this number moved.
+//
+// #607 added SystemConfig.dome_rotation_protocol in the one-byte hole #578
+// left after sabertooth_baud: SystemConfig stayed 562 B and ConfigSnapshot
+// 944. Measured off a host build of this header.
+static_assert(sizeof(ConfigSnapshot) == 944,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
 

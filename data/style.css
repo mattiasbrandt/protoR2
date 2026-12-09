@@ -2600,6 +2600,12 @@ body[data-page="firmware"] .form-grid {
   justify-content: stretch;
 }
 
+/* A Dome ESC's rows and folds, hidden for a product that takes no pulse
+   (#580): the row's own display: grid would beat the hidden attribute. */
+.dome-settings [hidden] {
+  display: none;
+}
+
 /* The ESC's set-up and its symptoms (#504): folded under a quiet line each,
    no frame, so a set-up droid's page is the settings alone. */
 .dome-more > summary {
@@ -10791,13 +10797,15 @@ button.droid-build-card:disabled {
 }
 
 /* A chosen radio carrying its RC Receiver answer takes two columns, so the
-   receiver cards and channel ticks have room beside each other. */
-.component-cards > .component-plate:has(.component-sub-channels, .component-receivers) {
+   receiver cards and channel ticks have room beside each other; so does a
+   chosen SyRen 10 with its two ways of being wired (#607), whose labels run
+   longer than one card is wide. */
+.component-cards > .component-plate:has(.component-sub-channels, .component-receivers, .component-sub-ways) {
   grid-column: span 2;
 }
 
-/* The two-column radio plate keeps its picture the size of its neighbours'. */
-.component-cards > .component-plate:has(.component-sub-channels, .component-receivers) > .component-card > .component-card-art {
+/* The two-column plate keeps its picture the size of its neighbours'. */
+.component-cards > .component-plate:has(.component-sub-channels, .component-receivers, .component-sub-ways) > .component-card > .component-card-art {
   max-height: 188px;
 }
 
@@ -10891,7 +10899,7 @@ button.droid-build-card:disabled {
 /* On a phone the card grid is one column, and #369's two-column radio plate
    would open a second one off the edge of the screen. */
 @media (max-width: 520px) {
-  .component-cards > .component-plate:has(.component-sub-channels, .component-receivers) {
+  .component-cards > .component-plate:has(.component-sub-channels, .component-receivers, .component-sub-ways) {
     grid-column: 1 / -1;
   }
 }

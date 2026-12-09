@@ -146,12 +146,14 @@ test("a droid with no radio fitted reads Not fitted in both homes", async () => 
 test("a family with no member names its fitted product only once the lineup has answered, and never where there is a choice", async () => {
   const env = boot();
   const picker = env.window.ComponentPicker;
-  assert.equal(picker.fittedPart("foot_drive"), null, "not known yet is not a product");
+  assert.equal(picker.fittedPart("dome_controller"), null, "not known yet is not a product");
   await env.runSections();
   await env.settle();
 
-  assert.equal(picker.fittedPart("foot_drive")?.id, "hoverboard");
-  assert.equal(picker.fittedPart("dome_rotation")?.id, "isdt_esc70", "the roadmap row beside it is not on the droid");
+  assert.equal(picker.fittedPart("dome_controller")?.id, "astropixels_plus", "Teeces beside it is roadmap");
+  // artoo-esp32 builds the Sabertooth and the SyRen 10 (#574): both families are a choice there.
+  assert.equal(picker.fittedPart("foot_drive"), null, "the hoverboard and the Sabertooth are a choice, answered by chosenPart()");
+  assert.equal(picker.fittedPart("dome_rotation"), null, "the ISDT ESC70 and the SyRen 10 are a choice");
   assert.equal(picker.fittedPart("sound"), null, "three sound modules are a choice, answered by chosenPart()");
 });
 

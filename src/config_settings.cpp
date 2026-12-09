@@ -20,11 +20,13 @@
 #include "config.h"               // SPEED_*, SBUS_TIMEOUT_MS, WEB_DRIVE_TIMEOUT_MS, PA_LOG_LEVEL*
 #include "dome_bearing.h"         // DomeTurnDirection - the dome's calibration words
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
+#include "dome_rotation_member.h" // DomeRotationProtocol - the Dome Rotation wiring words
 #include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
 #include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs* - the VESC UART Settings' bounds
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
+#include "sabertooth_baud.h"      // the Sabertooth baud words
 #include "sequence_bulk_centre.h" // SEQ_CADENCE_FLOOR_* - the Cadence Floor's default and bounds
 #include "servo_component_helpers.h"
 
@@ -67,6 +69,12 @@ constexpr SettingWords kDomeTurnDirectionWords = {DOME_TURN_DIR_UNSET, DOME_TURN
 constexpr SettingWords kFootDriveProtocolWords = {(uint8_t)FootDriveProtocol::RcPwm,
                                                   kFootDriveProtocolCount, footDriveProtocolName};
 #endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+constexpr SettingWords kSabertoothBaudWords = {0, kSabertoothBaudCount, sabertoothBaudName};
+constexpr SettingWords kDomeRotationProtocolWords = {(uint8_t)DomeRotationProtocol::DePacketSerial,
+                                                     kDomeRotationProtocolCount,
+                                                     domeRotationProtocolName};
+#endif
 
 // -----------------------------------------------------------------------------
 // Settings of the droid
@@ -102,15 +110,16 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
-    // steer itself. The Flipsky Mini V6 MK5 backend reads them from the cache
-    // every tick (configCacheReadFootMix(), #543); a hoverboard ignores them.
-    // Declared only where that backend is built: on an image whose only Foot
-    // Drive is the hoverboard they would change nothing, and a POST naming one
-    // is refused as a Setting this droid does not take. The DriveConfig fields
-    // stay on every image, so the stored layout does not move with the gate.
+    // steer itself. The Flipsky Mini V6 MK5 and Sabertooth backends read them
+    // from the cache every tick (configCacheReadFootMix(), #543, #571); a
+    // hoverboard ignores them. Declared only where one of those backends is
+    // built: on an image whose only Foot Drive is the hoverboard they would
+    // change nothing, and a POST naming one is refused as a Setting this droid
+    // does not take. The DriveConfig fields stay on every image, so the stored
+    // layout does not move with the gate.
     PA_BOOL("footReverseLeft", "drive.footReverseLeft", "ft_rev_l", Immediate, Drive, DriveConfig,
             footReverseLeft, false),
     PA_BOOL("footReverseRight", "drive.footReverseRight", "ft_rev_r", Immediate, Drive, DriveConfig,
@@ -172,16 +181,19 @@ const ConfigSetting kConfigSettings[] = {
     PA_RANGE("pcaAddress", "components.bodyServo.pcaAddress", "pca_addr", AtReboot, System,
              SystemConfig, pca_address, PCA9685_ADDRESS_FIRST, PCA9685_ADDRESS_LAST,
              PCA9685_ADDRESS_DEFAULT),
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
-    // The Foot Drive (#543): the hoverboard or a Flipsky Mini V6 MK5, on an image that
-    // carries both. Bound once at start, as the sound module is (ADR 0042), so
-    // DriveTask runs one backend for the whole boot. Declared only where the
-    // Flipsky Mini V6 MK5 is built: elsewhere the hoverboard is the only Foot Drive, so
-    // there is nothing to choose and no Setting (GLOSSARY.md "Component Member"),
-    // and a POST naming it is refused as a Setting this droid does not take.
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The Foot Drive (#543, #571): the hoverboard, a Flipsky Mini V6 MK5 or a
+    // Sabertooth, whichever of them the image carries. Bound once at start, as
+    // the sound module is (ADR 0042), so DriveTask runs one backend for the
+    // whole boot. Declared only where a Foot Drive beside the hoverboard is
+    // built: elsewhere the hoverboard is the only Foot Drive, so there is
+    // nothing to choose and no Setting (GLOSSARY.md "Component Member"), and a
+    // POST naming it is refused as a Setting this droid does not take.
     PA_MEMBER("footDriveMember", "components.footDrive.member", "ftd_member", AtReboot, System,
               SystemConfig, foot_drive_member, COMPONENT_CATEGORY_FOOT_DRIVE,
               "is not a foot drive this firmware can drive"),
+#endif
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
     // Which wire the Flipsky Mini V6 MK5 is driven over (#544): an R/C pulse
     // per foot, or VESC UART to ESC 1 with ESC 2 behind it on CAN. A protocol,
     // not a second member (include/drive_foot_member.h), bound with the member
@@ -201,6 +213,44 @@ const ConfigSetting kConfigSettings[] = {
     // Immediate: the backend reads it with each telemetry reading.
     PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
              SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The rate the Sabertooth's UART opens at (#578), for a builder whose
+    // Sabertooth was set to another one: 9600 (the default), 19200, 38400 or
+    // 115200 (2x32 only), stored as an index (include/sabertooth_baud.h). It
+    // only matches the droid to the controller: the droid never sends command
+    // 15 and never writes the controller's own baud (#562). Not 2400 (operator,
+    // 2026-12-07): it cannot carry a 50 Hz tick, so a Sabertooth at 2400 is set
+    // to 9600 in DEScribe or with its DIP switches or tool, and a 2400 here is
+    // refused like any value off the list. Read when DriveTask opens the UART;
+    // the other Foot Drives ignore it. Declared only where the Sabertooth is
+    // built, and a POST naming it elsewhere is refused as a Setting this droid
+    // does not take.
+    PA_WORDS("footDriveBaud", "components.footDrive.baud", "ftd_baud", AtReboot, System,
+             SystemConfig, sabertooth_baud, kSabertoothBaudWords, kSabertoothBaudDefault),
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // The Dome Rotation product (#579, #572): the ISDT ESC70 or the SyRen 10
+    // on packet serial, on an image that carries both. Bound once at start, as
+    // the Foot Drive's is (include/dome_rotation_member.h), so the Dome
+    // Rotation task runs one product for the whole boot. Declared only where
+    // the SyRen 10 is built, which is where the Sabertooth is: elsewhere the
+    // ISDT ESC70 is the only Dome Rotation product, so there is nothing to
+    // choose and no Setting (GLOSSARY.md "Component Member"), and a POST
+    // naming it is refused as a Setting this droid does not take. The SyRen
+    // sharing the Sabertooth's wire beside another Foot Drive is a rule across
+    // Settings, in configApply().
+    PA_MEMBER("domeRotationMember", "components.domeRotation.member", "drot_member", AtReboot,
+              System, SystemConfig, dome_rotation_member, COMPONENT_CATEGORY_DOME_ROTATION,
+              "is not a dome rotation product this firmware can drive"),
+    // How the SyRen 10 is wired (#607): sharing the Sabertooth's wire (the
+    // default, which every droid that stored the SyRen before this Setting was
+    // on) or on the dome pin. A way of wiring, not a second member
+    // (include/dome_rotation_member.h), bound with the member at start; the
+    // ISDT ESC70 ignores it.
+    PA_WORDS("domeRotationProtocol", "components.domeRotation.protocol", "drot_proto", AtReboot,
+             System, SystemConfig, dome_rotation_protocol, kDomeRotationProtocolWords,
+             (uint8_t)DomeRotationProtocol::DePacketSerial),
 #endif
 
     // Each board Output's wired tick. GET reads it on the Output's row and POST

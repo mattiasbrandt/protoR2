@@ -75,11 +75,19 @@ S3 — Dome Control
 | PCB Header | Function | TX GPIO | RX GPIO | Baud | Protocol |
 |------------|----------|---------|---------|------|----------|
 | S0 | USB debug | 1 | 3 | 115200 | Standard UART0 |
-| S1 | Foot Drive (hoverboard) | 16 | 17 | 115200 | Gen2.x 8-byte frames |
+| S1 | Foot Drive: hoverboard (default) or Sabertooth 2x32 | 16 | 17 | 115200 hoverboard; 9600 Sabertooth by default | Hoverboard: Gen2.x 8-byte frames. Sabertooth: packet serial, TX only, RX unclaimed |
 | S2 | Sound module | 26 | 35 | 9600 | The fitted module's serial protocol: DY-SV5W, MP3 Trigger or CHIRP (TX primary, RX for status queries) |
 | S3 | protoR2link (slip ring) | 33 | 34 | 9600 | Marcduino ASCII, bidirectional |
 
 **Notes:**
+- The Foot Drive member is picked at runtime and takes effect at the next boot (#574). With the
+  Sabertooth fitted, a SyRen 10 is wired either way the builder picks: in packet serial sharing S1's
+  TX line at address 129, or in R/C mode on the DOME header (GPIO 25). With any other Foot Drive, a
+  SyRen runs in R/C mode on the DOME header (#607). This board has no Foot Drive
+  kill line (#567): a Sabertooth that loses its feed relies on its own serial timeout, which the
+  droid arms. The SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid arms
+  none, so a SyRen on packet serial holds its last command until it is fed again (both expected,
+  unverified). A hard dome stop is the SyRen in R/C mode on the DOME pin (ADR 0029).
 - GPIO 34 (S3 RX) and GPIO 35 (S2 RX) are ESP32 input-only pins — they cannot be used as outputs.
 - GPIO 35 has no internal pull-up (GPIO 34-39 have none), so S2 RX needs an external pull-up to 3.3 V for an unplugged MP3 Trigger to sit idle; floating, it fills the soft-UART RX with noise until the firmware switches that interrupt off for a backoff (#417).
 - SBUS1 (GPIO 15) and SBUS2 (GPIO 13) use the ESP32 RMT peripheral, not hardware UARTs,
@@ -116,7 +124,7 @@ The DFR1237 IO expansion shield routes all UART lanes to dedicated headers. Stan
 
 | Silkscreen | Function | TX GPIO | RX GPIO | Baud | Protocol | Notes |
 |--------|----------|---------|---------|------|----------|-------|
-| main field rows `20` + `21` | Foot Drive (UART1) | 20 | 21 | 115200 | Gen2.x 8-byte hoverboard frames | Default for this board; ADR 0029 amendment (2026-08-26) |
+| main field rows `20` + `21` | Foot Drive (UART1) | 20 | 21 | 115200 hoverboard; 9600 Sabertooth by default | One of: hoverboard (default), Flipsky Mini V6 MK5 or Sabertooth 2x32. Hoverboard: Gen2.x 8-byte frames. Flipsky Mini V6 MK5: VESC UART to ESC 1, or an R/C pulse per foot. Sabertooth: packet serial, TX only, RX unclaimed; a SyRen 10 may share the TX line at address 129 (#607) | Picked at runtime, takes effect at the next boot (#574); ADR 0029 |
 | main field rows `22` + `23` | protoR2link (UART2) | 22 | 23 | 9600 | Marcduino ASCII | Owned by DomeLinkTask for the whole boot; not shared |
 | main field rows `34` + `36` | Sound module (UART3) | 34 | 36 | 9600 | The fitted module's serial protocol: DY-SV5W, MP3 Trigger or CHIRP | Hardware UART both directions |
 
@@ -362,18 +370,18 @@ The other connectors, with their silkscreen labels:
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
-| 21 | main field, row `21` | Foot Drive RX (UART1) | UART1 | A1 | Spec sheet "Recommended allocation"; ADC1_CHANNEL5; the right foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
+| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; with the Sabertooth 2x32 the packet-serial TX, shared with a SyRen 10 at address 129 when the builder wires it there (#607); the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
+| 21 | main field, row `21` | Foot Drive RX (UART1) | UART1 | A1 | Spec sheet "Recommended allocation"; ADC1_CHANNEL5; unclaimed with the Sabertooth 2x32; the right foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
 | 22 | main field, row `22` | protoR2link TX (UART2) | UART2 | A2 | Spec sheet "Recommended allocation"; ADC1_CHANNEL6 |
 | 23 | main field, row `23` | protoR2link RX (UART2) | UART2 | A3 | Spec sheet "Recommended allocation"; ADC1_CHANNEL7; protoR2link owns it from boot |
 | 7 | `I2C` block, pin `7/D` | I2C SDA | I2C | T2 | Board default SDA; P2 unimpeachable |
 | 8 | `I2C` block, pin `8/C` | I2C SCL | I2C | T3 | Board default SCL; P2 unimpeachable |
 
-Driven only when the Flipsky Mini V6 MK5 is the Foot Drive (not part of the inventory above):
+Driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot Drive (not part of the inventory above):
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to both ESCs, which the builder sets to stop when it is low (#533). Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the ESC reads a kill with the wire connected and the controller held in reset). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
+| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to the Foot Drive's stop inputs, low means stop at each (#533, #573): both Flipsky Mini V6 MK5 ESCs, which the builder sets to stop when it is low; the S2 of a Sabertooth 2x25 and a SyRen (active low, pulled high inside); or a Sabertooth 2x32's A1 and A2 with DIP 6 OFF (active low, pulled down inside; never its S2, which is its serial TX). Whether a 2x32 reads 3.3 V as run is expected, unverified. Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout, except that the web drive timeout does not drop it while a SyRen shares the Sabertooth's wire, #599); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the controller reads a kill with the wire connected and the controller held in reset; on a Sabertooth 2x25 or SyRen the pull-down has to outweigh S2's internal pull-up, expected, unverified). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
 
 ---
 
@@ -389,14 +397,14 @@ The FireBeetle 2's DFR1237 shield exposes exactly **24 GPIO pins** from the ESP3
 | **GPIO 37** | Console/download UART TX | Reserved | Always keep as UART0 TX for flashing and serial debug |
 | **GPIO 38** | Console/download UART RX | Reserved | Always keep as UART0 RX for flashing and serial debug |
 | **GPIO 35** | Avoid (boot-mode strapping) | Reserved | Held low at reset forces joint download boot mode |
-| **GPIO 52** | **Foot Drive kill line** | **1 pin only** | ADC2_CHANNEL3, Arduino A7, P2 with LDO caution; driven only when the Flipsky Mini V6 MK5 is the Foot Drive, otherwise unclaimed; it was the sole free GPIO on this board |
+| **GPIO 52** | **Foot Drive kill line** | **1 pin only** | ADC2_CHANNEL3, Arduino A7, P2 with LDO caution; driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot Drive, otherwise unclaimed; it was the sole free GPIO on this board |
 
 **Production implications:**
 - GPIO 48–52 remain **unmeasured under load** — see [Known Issue: GPIO 48-52 LDO Rails](#known-issue-gpio-48-52-ldo-rails-unmeasured). Four production outputs sit in this LDO-caution range; design decisions and operation validation must treat them as a group.
 - GPIO 52 carries the Foot Drive kill line (#542), and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them. `include/config.h` makes a second claim a build error only when it is added as a production inventory row (`include/firebeetle_required_pins.inc`); a pin declared outside the inventory is not checked against it.
 - No headroom for additional peripherals without removing an existing lane.
 
-See spec sheet "Exposed GPIO table" and the chip errata for P3 strapping pins (GPIO 4, 5, 34, 35, 36) if GPIO matrix bindings are needed.
+See spec sheet "Exposed GPIO table" and the chip errata for the P3 pins (strapping GPIO34-GPIO38, JTAG GPIO2-GPIO5) if GPIO matrix bindings are needed.
 
 ---
 
@@ -421,7 +429,7 @@ has neither (operator decision, 2026-08-31).
 | 49 | `VDD_IO_6` | `PIN_ARM1_SERVO` |
 | 50 | `VDD_IO_6` | `PIN_ARM2_SERVO` |
 | 51 | `VDD_IO_6` | `PIN_ARM5_SERVO` (GPIO 51; can carry the LED strip) |
-| 52 | `VDD_IO_6` | `PIN_FOOT_KILL` — Foot Drive kill line, a level rather than a pulse: a sag below the ESCs' threshold reads as a kill, so it fails toward stopping |
+| 52 | `VDD_IO_6` | `PIN_FOOT_KILL` — Foot Drive kill line, a level rather than a pulse: a sag below the controllers' threshold reads as a kill, so it fails toward stopping |
 
 **How it would present.** A servo or ESC decodes *pulse width*. A sagging logic level or a slow
 edge shifts where the receiver perceives the edge, so the decoded width drifts. It shows up as
@@ -434,8 +442,8 @@ never visible to any software check in this project. Do not look for it in logs.
    artoo-esp32 is clean, `VDD_IO_5`/`VDD_IO_6` LDO behaviour is the first hypothesis — not the
    servo, not the PWM code, not the mechanics.
 2. Fallback: drop peripheral demand to fit. GPIO 52 was held unassigned to leave that room; it
-   now carries the Foot Drive kill line when the Flipsky Mini V6 MK5 is the Foot Drive, so on that
-   build the room is gone.
+   now carries the Foot Drive kill line when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot
+   Drive, so on that build the room is gone.
 3. A dirty result means instrumented measurement has become necessary and must be sourced. It does
    **not** mean the pins are fine.
 

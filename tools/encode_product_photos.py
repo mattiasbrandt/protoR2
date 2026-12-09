@@ -62,7 +62,7 @@ SOURCES = {
     "astropixels.jpg": "astropixels_plus",
     "teeces.jpg": "teeces",
     "hoverboard.jpg": "hoverboard",
-    "sabertooth.jpg": "sabertooth_2x25",
+    "sabertooth.jpg": "sabertooth_2x32",
     "flipsky-mini-v6.jpg": "flipsky_vesc",
     "dy-sv5w.jpg": "dy_sv5w",
     "mp3-trigger.jpg": "mp3_trigger",

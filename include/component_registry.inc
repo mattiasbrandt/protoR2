@@ -118,14 +118,22 @@ PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_RADIO_CONTROLLER,      "radio_controlle
 // built (#444), so it has a member setting: "srv_member", the bodyServoMember
 // Setting (src/config_settings.cpp).
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER, "body_servo_controller", "Body servo controller", "srv_member")
-PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_ROTATION,         "dome_rotation",         "Dome Rotation",         nullptr)
+// Dome Rotation has a member setting where the image carries more than one
+// Dome Rotation product: wherever the Sabertooth is built
+// (PA_CAP_DRIVE_BACKEND_SABERTOOTH), the SyRen 10 on packet serial is built
+// beside the ISDT ESC70 (#572), and since #574 that is both boards.
+// "drot_member" is its NVS key, the domeRotationMember Setting
+// (src/config_settings.cpp), declared only on such an image and bound once
+// at boot (include/dome_rotation_member.h); an image with the ISDT ESC70
+// alone would report no key (componentCategoryMemberKey()).
+PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_ROTATION,         "dome_rotation",         "Dome Rotation",         "drot_member")
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_DOME_CONTROLLER,       "dome_controller",       "Dome Controller",       nullptr)
 // Foot Drive has a member setting where the image carries more than one
-// Foot Drive: firebeetle2, where the Flipsky Mini V6 MK5 is built beside the
-// hoverboard (#543). "ftd_member" is its NVS key, the footDriveMember
-// Setting (src/config_settings.cpp), declared only on such an image; on
-// artoo-esp32 the hoverboard is the only member and identity reports no key
-// (componentCategoryMemberKey()).
+// Foot Drive: firebeetle2 builds the Flipsky Mini V6 MK5 and the Sabertooth
+// 2x32 beside the hoverboard (#543, #571), and artoo-esp32 the Sabertooth
+// (#574). "ftd_member" is its NVS key, the footDriveMember Setting
+// (src/config_settings.cpp), declared only on such an image; an image with
+// the hoverboard alone would report no key (componentCategoryMemberKey()).
 PA_COMPONENT_CATEGORY(COMPONENT_CATEGORY_FOOT_DRIVE,            "foot_drive",            "Foot Drive",            "ftd_member")
 // Sound carries more than one selectable member, so it has a Component Member
 // setting. "snd_member" is its NVS key
@@ -198,7 +206,7 @@ PA_COMPONENT_PART(10, "pololu_maestro",  "Pololu Maestro",             COMPONENT
 // -----------------------------------------------------------------------------
 // Confirmed on a droid: operator, 2026-09-30, #455.
 PA_COMPONENT_PART(11, "isdt_esc70", "ISDT ESC70 (RC ESC)", COMPONENT_CATEGORY_DOME_ROTATION, "rc_pwm",           COMPONENT_STATUS_SUPPORTED, COMPONENT_CONFIRMED_ON_DROID,     0, nullptr, 1)
-PA_COMPONENT_PART(12, "syren10",    "SyRen 10",            COMPONENT_CATEGORY_DOME_ROTATION, "de_packet_serial", COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(12, "syren10",    "SyRen 10",            COMPONENT_CATEGORY_DOME_ROTATION, "de_packet_serial", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_SABERTOOTH", PA_CAP_DRIVE_BACKEND_SABERTOOTH)
 
 // -----------------------------------------------------------------------------
 // Dome Controller -- the dome's own board, panels and lighting, over protoR2link.
@@ -215,9 +223,9 @@ PA_COMPONENT_PART(14, "teeces",           "Teeces",           COMPONENT_CATEGORY
 // The capability word is the ONE declaration of whether a Foot Drive reports
 // readings back (include/drive_capabilities.h). The drive backend profile reads
 // the hoverboard's bit from this row rather than restating it
-// (include/drive_backend.h), so the two cannot disagree. The two roadmap rows declare 0: whether
-// a Sabertooth or a VESC reports back over the seam is #304's open follow-up,
-// and a bit on either row would answer it here. One exception, because a row
+// (include/drive_backend.h), so the two cannot disagree. The Sabertooth 2x32
+// declares 0: its legacy packets are write-only, and reading a 2x32 back is
+// its CRC protocol, out of scope (#568). One exception, because a row
 // carries one protocol: the Flipsky Mini V6 MK5 declares 0, its R/C PWM
 // answer, and its VESC UART profile declares feedback itself (#547,
 // include/drive_backend.h). So the pages read the bound profile's answer
@@ -226,7 +234,7 @@ PA_COMPONENT_PART(14, "teeces",           "Teeces",           COMPONENT_CATEGORY
 PA_COMPONENT_PART(15, "hoverboard",      "Hoverboard, hacked firmware", COMPONENT_CATEGORY_FOOT_DRIVE, "hoverboard_gen2_uart", COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID,
                   DRIVE_CAP_REPORTS_FEEDBACK,
                   "PA_CAP_DRIVE_BACKEND_HOVERBOARD", PA_CAP_DRIVE_BACKEND_HOVERBOARD)
-PA_COMPONENT_PART(16, "sabertooth_2x25", "Sabertooth 2x25",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_ROADMAP,   COMPONENT_NOT_CONFIRMED_ON_DROID, 0, nullptr, 0)
+PA_COMPONENT_PART(16, "sabertooth_2x32", "Sabertooth 2x32",             COMPONENT_CATEGORY_FOOT_DRIVE, "de_packet_serial",     COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_SABERTOOTH", PA_CAP_DRIVE_BACKEND_SABERTOOTH)
 PA_COMPONENT_PART(17, "flipsky_vesc",    "Flipsky Mini V6 MK5",         COMPONENT_CATEGORY_FOOT_DRIVE, "rc_pwm",               COMPONENT_STATUS_SUPPORTED, COMPONENT_NOT_CONFIRMED_ON_DROID, 0, "PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC", PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC)
 
 // -----------------------------------------------------------------------------

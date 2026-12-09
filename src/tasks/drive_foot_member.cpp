@@ -33,6 +33,9 @@ static constexpr FootDriveMemberBackend kFootDriveMemberBackends[] = {
     {kFlipskyVescRegistryId, &kFlipskyVescPwmDriveBackend},
     {kFlipskyVescRegistryId, &kFlipskyVescUartDriveBackend},
 #endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    {kSabertoothRegistryId, &kSabertoothDriveBackend},
+#endif
 };
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 // The bind matches the Setting's word against each row's profile, so the two
@@ -100,8 +103,8 @@ void driveBindFootDriveMember(uint8_t storedMemberValue, uint8_t storedProtocol)
     if (s_active.part != nullptr) {
         // The member's first row is its default; a later row of the same
         // member is taken only when it speaks the stored protocol. A stored
-        // protocol none of its rows speaks -- the hoverboard's case for every
-        // value -- leaves the default.
+        // protocol none of its rows speaks -- the hoverboard's and the
+        // Sabertooth's case for every value -- leaves the default.
         const char* protocol = footDriveProtocolName(storedProtocol);
         const DriveBackend* chosen = nullptr;
         for (size_t i = 0; i < kFootDriveMemberBackendCount; ++i) {

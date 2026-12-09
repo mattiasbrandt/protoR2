@@ -276,7 +276,9 @@ http GET /api/servo/outputs > wire-module-servo-outputs.json
 @row 413 before-the-flash
 send system.status.health
 http GET /api/config > before-flash-config.json
+listen 1
 http GET /api/servo/outputs > before-flash-servo-outputs.json
+listen 1
 http GET /api/seq/list > before-flash-seq-list.json
 pause BEFORE flashing: keep a Maintenance -> Backup file, and every Learned Sequence named in before-flash-seq-list.json (GET /api/seq?name=... each). Press Enter.
 pause Flash artoo_esp32 firmware AND filesystem images, let it boot, re-attach, then press Enter
@@ -295,6 +297,7 @@ send system.status.health
 send system.status.health
 send servo.api.get-outputs
 http GET /api/config > after-flash-config.json
+listen 1
 http GET /api/servo/outputs > after-flash-servo-outputs.json
 
 # Axis 1 - the image is what we think it is. firmwareVersion and the
@@ -302,6 +305,7 @@ http GET /api/servo/outputs > after-flash-servo-outputs.json
 @row 355 the-image-is-what-we-think
 send system.status.health
 http GET /api/status
+listen 1
 http GET /fs-version.json
 
 # #381 row 39 - the idle Internal Data Heap after #427-#430, at the default log
@@ -404,6 +408,7 @@ send dome.status.current
 send system.status.logs
 send system.config.log-level value=debug
 http GET /api/status
+listen 1
 http GET /api/actions
 send system.status.logs
 send system.config.log-level value=info
@@ -482,7 +487,9 @@ send system.action.disable-web-control
 @row 379 st-and-sm-are-refused
 send system.status.health
 http POST /api/manual-command command=#st
+listen 1
 http POST /api/manual-command command=#sm
+listen 1
 http GET /api/status
 
 # #349 + #356 - a body step naming a Part no Output claims reports
@@ -504,6 +511,7 @@ send system.config.log-level value=info
 # labels equal to include/component_labels.inc for artoo.
 @row 354 factory-list-and-serial-labels
 http GET /api/seq/builtins
+listen 1
 http GET /api/serial
 send system.status.health
 
@@ -515,6 +523,7 @@ send system.action.reboot
 pause Wait for the board to come back, re-attach, then press Enter
 send system.api.get-components
 http GET /api/config
+listen 1
 http GET /api/identity/components
 
 # #370 - the amber "restart required" line is cleared by a real restart, and
@@ -653,6 +662,7 @@ send system.api.get-components
 @row 441 a-sequence-round-trips-on-the-droid
 pause At http://10.0.0.22/#seq save DM:BENCH as above, reload, reopen it and check the three settings, then press Enter
 http GET /api/seq/list > seq-list-after-save.json
+listen 1
 http GET /api/seq?name=DM%3ABENCH > seq-bench.json
 send dome.api.list-sequences
 
@@ -717,3 +727,106 @@ send system.status.health
 send system.api.get-profiler
 http GET /api/profiler > profiler.json
 send system.api.get-profiler
+
+# =============================================================================
+# Epic #558 - the Sabertooth 2x32 and the SyRen 10 on packet serial (#576).
+# No Sabertooth, SyRen or motor is on the bench: these rows prove what the
+# controller stores, refuses, binds at boot and reports. The bytes on the
+# drive lane are the encoder's native tests (#570), not a row.
+# =============================================================================
+
+# #578 - the Sabertooth's baud takes the four listed rates and refuses 2400
+# (operator, 2026-12-07: "Drop 2400 from the list"). A refusal writes nothing.
+@row 578 the-sabertooth-baud-refuses-2400-on-the-artoo
+http GET /api/config > st-config-before-baud.json
+listen 1
+http POST /api/config footDriveBaud=2400
+listen 1
+http POST /api/config footDriveBaud=9600
+listen 1
+http GET /api/config > st-config-after-baud.json
+
+# #607 - the SyRen 10's wiring follows the Foot Drive. Beside a Sabertooth it
+# may share the Sabertooth's wire; moving the Foot Drive off the Sabertooth is
+# saved and moves the SyRen to the dome pin (domeRotationProtocol rc_pwm, kept
+# in syren-moved-config.json); and asking for the shared wire with no
+# Sabertooth is refused, conflict, with the plain sentence, writing nothing.
+@row 607 the-syren-wiring-follows-the-foot-drive-on-the-artoo
+http POST /api/config footDriveMember=sabertooth_2x32
+listen 1
+http POST /api/config domeRotationMember=syren10 domeRotationProtocol=de_packet_serial
+listen 1
+http POST /api/config footDriveMember=hoverboard
+listen 1
+http GET /api/config > syren-moved-config.json
+http POST /api/config domeRotationProtocol=de_packet_serial
+listen 1
+http GET /api/config > syren-refused-config.json
+
+# #571 - the Sabertooth stored and bound across a real reboot: the status
+# frame's footDrive names it with reportsFeedback false, and the start line
+# says TX only, no RX, at the stored baud.
+@row 571 the-sabertooth-is-bound-after-a-reboot-on-the-artoo
+http POST /api/config footDriveMember=sabertooth_2x32 enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
+http GET /api/status > st-after-reboot-status.json
+listen 1
+http GET /api/identity/components > st-after-reboot-identity.json
+
+# #572 #574 #607 - with the Sabertooth bound the SyRen is taken on the shared
+# wire (moving the Foot Drive away is row 607's: it moves the SyRen instead).
+# After a reboot the dome's start line names the SyRen, and a dome turn
+# reports a non-zero sent share (DriveTask carries it).
+@row 572 the-syren-rides-the-sabertooth-on-the-artoo
+http POST /api/config domeRotationMember=syren10 domeRotationProtocol=de_packet_serial enableDomeRotation=true
+listen 1
+http GET /api/config > syren-stored-config.json
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
+http POST /api/dome speed=0.5 durationMs=3000
+listen 1
+http GET /api/status > syren-turning-status.json
+
+# #585 - a SyRen cannot hear 115200: with the SyRen stored, 115200 is
+# refused with its sentence and writes nothing; 38400 is taken.
+@row 585 the-syren-refuses-115200-on-the-artoo
+http POST /api/config footDriveBaud=115200
+listen 1
+http POST /api/config footDriveBaud=38400
+listen 1
+http GET /api/config > syren-baud-config.json
+listen 1
+http POST /api/config footDriveBaud=9600
+
+# #584 - Foot Drive off, SyRen still bound: nothing carries the dome's packet,
+# so the dome reports a sent share of 0 and its Points readout stays still.
+# #586 - the boot log says DriveTask sends the SyRen stops only (no feet).
+@row 584 the-syren-reports-no-turn-with-the-foot-drive-off-on-the-artoo
+http POST /api/config enableDrive=false
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+listen 10
+send system.status.logs
+http GET /api/status > syren-drive-off-before-status.json
+listen 1
+http POST /api/dome speed=0.5 durationMs=3000
+listen 1
+http GET /api/status > syren-drive-off-turning-status.json
+
+# #558 - back to the hoverboard and the ISDT ESC70, Foot Drive on: the
+# Configuration Playwright scripts read the page in whichever state this
+# sheet left.
+@row 558 the-hoverboard-and-esc70-come-back-on-the-artoo
+http POST /api/config domeRotationMember=isdt_esc70
+listen 1
+http POST /api/config footDriveMember=hoverboard enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+http GET /api/config > st-back-to-hoverboard-config.json
+listen 1
+http GET /api/status > st-back-to-hoverboard-status.json

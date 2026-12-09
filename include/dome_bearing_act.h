@@ -33,10 +33,12 @@
 enum DomeBearingRefusal : uint8_t {
     DOME_BEARING_OK = 0,
     DOME_BEARING_ESTOP,           // the estop is latched
+    DOME_BEARING_RADIO_HOLD,      // lost radio contact holds the dome (domeHeldByKillLine(), #602)
     DOME_BEARING_ASLEEP,          // Sleep Mode
     DOME_BEARING_DOME_OFF,        // the Dome ESC is switched off: no DomeRotationTask to tell
     DOME_BEARING_NOT_CALIBRATED,  // a full turn not timed, or its direction not set
-    DOME_BEARING_UNKNOWN,         // nothing to turn from: estop, Sleep Mode or a boot forgot it
+    DOME_BEARING_UNKNOWN,         // nothing to turn from: estop, Sleep Mode, a boot or a radio hold
+                                  // (domeHeldByKillLine(), #602) forgot it
 };
 
 // Which act is being asked for. Front is here needs no belief - it is how one
@@ -47,13 +49,17 @@ enum DomeBearingAct : uint8_t {
 };
 
 // The whole rule, in the order a builder can act on it: a halt first, then
-// the switch, then the calibration, then the belief. A sequence's step never
-// sees the estop or Sleep Mode here - a run is ended by either - so the
-// Coordinator passes false for both.
+// the switch, then the calibration, then the belief. The halts are the estop,
+// lost radio contact holding the dome as the estop does (`radioHold`:
+// domeHeldByKillLine(), include/foot_kill_line.h, #602 and #603) and Sleep
+// Mode. A sequence's step never sees the estop or Sleep Mode here - a run is
+// ended by either - so the Coordinator passes false for both; lost radio
+// contact ends no run, so it passes the real hold.
 inline DomeBearingRefusal domeBearingActRefusal(DomeBearingAct act, bool estopLatched,
-                                                bool sleepMode, bool domeOn, bool calibrated,
-                                                bool believed) {
+                                                bool radioHold, bool sleepMode, bool domeOn,
+                                                bool calibrated, bool believed) {
     if (estopLatched) return DOME_BEARING_ESTOP;
+    if (radioHold) return DOME_BEARING_RADIO_HOLD;
     if (sleepMode) return DOME_BEARING_ASLEEP;
     if (!domeOn) return DOME_BEARING_DOME_OFF;
     if (!calibrated) return DOME_BEARING_NOT_CALIBRATED;
@@ -66,6 +72,8 @@ inline const char* domeBearingRefusalWords(DomeBearingRefusal refusal) {
     switch (refusal) {
         case DOME_BEARING_ESTOP:
             return "Estop latched. Clear it first.";
+        case DOME_BEARING_RADIO_HOLD:
+            return "No radio contact, so the dome holds.";
         case DOME_BEARING_ASLEEP:
             return "The droid is asleep. Wake it first.";
         case DOME_BEARING_DOME_OFF:
@@ -84,6 +92,7 @@ inline const char* domeBearingRefusalWords(DomeBearingRefusal refusal) {
 inline ConsoleReason domeBearingRefusalReason(DomeBearingRefusal refusal) {
     switch (refusal) {
         case DOME_BEARING_ESTOP:
+        case DOME_BEARING_RADIO_HOLD:
         case DOME_BEARING_ASLEEP:
             return CONSOLE_REASON_BLOCKED_BY_STATE;
         case DOME_BEARING_DOME_OFF:
@@ -143,8 +152,8 @@ struct DomeBearingStepPlan {
     int16_t       targetTenths;
 };
 
-inline DomeBearingStepPlan domeBearingStepPlan(const char* target, bool domeOn, bool calibrated,
-                                               bool believed) {
+inline DomeBearingStepPlan domeBearingStepPlan(const char* target, bool radioHold, bool domeOn,
+                                               bool calibrated, bool believed) {
     DomeBearingStepPlan plan = {CONSOLE_REASON_NONE, false, 0};
     const int16_t tenths = domeBearingTargetTenths(target);
     if (tenths < 0) {
@@ -154,7 +163,7 @@ inline DomeBearingStepPlan domeBearingStepPlan(const char* target, bool domeOn, 
         return plan;
     }
     const DomeBearingRefusal refusal = domeBearingActRefusal(
-        DOME_BEARING_ACT_TURN, false, false, domeOn, calibrated, believed);
+        DOME_BEARING_ACT_TURN, false, radioHold, false, domeOn, calibrated, believed);
     if (refusal != DOME_BEARING_OK) {
         plan.reason = domeBearingRefusalReason(refusal);
         return plan;

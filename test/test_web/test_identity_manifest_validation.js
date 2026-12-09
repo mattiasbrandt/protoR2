@@ -238,9 +238,10 @@ const loadContextWithIdentity = ({ identity = null } = {}) => {
   const identityDiagnosis = new MockElement("div", "identity-diagnosis", mockDocument);
   mockDocument.elements.set("identity-diagnosis", identityDiagnosis);
 
-  // Load the shell's own chain first: the status stream and the Live Reading
-  // it starts, then shell.js.
-  for (const file of ["status_stream.js", "live_reading.js", "shell.js"]) {
+  // Load the shell's own chain first, in data/index.html's order: the
+  // Body Controller connection the surfaces read their words from, the
+  // status stream and the Live Reading it starts, then shell.js.
+  for (const file of ["web_api.js", "status_stream.js", "live_reading.js", "shell.js"]) {
     vm.runInNewContext(readFileSync(`data/${file}`, "utf8"), context, { filename: file });
   }
 

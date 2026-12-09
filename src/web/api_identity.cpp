@@ -24,6 +24,7 @@
 #include "config_store.h"
 #include "config_cache.h"
 #include "config_write_lock.h"  // identitySetWriteWindow() lives here
+#include "dome_rotation_member.h"  // domeRotationActiveMember() - the Dome Rotation product bound at boot
 #include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
 #include "logging.h"
 #include "web_request.h"
@@ -34,14 +35,15 @@ namespace {
 
 void sendIdentityResponse(WebRequest& req, const SystemConfig& system) {
     // Fixed buffer for identity JSON serialization including the manifest.
-    // IDENTITY_JSON_MAX_BYTES = 640 B; usable JSON is 639 B (1 byte for NUL).
+    // IDENTITY_JSON_MAX_BYTES = 704 B; usable JSON is 703 B (1 byte for NUL).
     // Worst case is a 32-char droid name (DROID_NAME_MAX_LEN), mdnsUseName false,
     // and every manifest value false (false is 5 chars, true is 4). With today's
-    // manifest -- 5 capabilities, 3 flags, 3 Board Lanes (protoR2link's with its
+    // manifest -- 7 capabilities, 3 flags, 3 Board Lanes (protoR2link's with its
     // baud and protocol), the Learned Sequence cap and its per-file byte cap --
-    // that worst case is 599 B of JSON on firebeetle2, leaving 639 - 599 = 40 B
-    // of headroom; the artoo-esp32 is one byte shorter, its cap being one digit
-    // (5) where firebeetle2's is two (10). The byte cap is five digits on both
+    // that worst case is 669 B of JSON on firebeetle2, leaving 703 - 669 = 34 B
+    // of headroom since the Foot Kill Line gate's 30 B (#574); the artoo-esp32
+    // is one byte shorter, its cap being one digit (5) where firebeetle2's is
+    // two (10). The byte cap is five digits on both
     // (12288, 24576), so ,"learned_sequence_max_bytes":NNNNN costs 35 B on
     // either (#439). Every lane's UART index is one digit and every lane pin is
     // two on both boards.
@@ -107,22 +109,36 @@ bool identitySetWriteWindow(const char* droidName, bool mdnsUseName, ConfigSnaps
 // its own (ADR 0042 as amended 2026-09-09).
 void handleComponentsGet(WebRequest& req) {
     // Pin the active members before the send. Sound, the body servo
-    // controller and the Radio Controller have one; a family without a member
-    // setting reports active_member null, which is what never pinning it
-    // gives. The body servo controller's is the one ServoTask runs since the
-    // boot, as Sound's is (#444).
+    // controller, the Radio Controller, the Foot Drive and Dome Rotation have
+    // one; a family without a member setting reports active_member null,
+    // which is what never pinning it gives. The body servo controller's is the
+    // one ServoTask runs since the boot, as Sound's is (#444).
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_SOUND,
                                          configCacheReadActiveSoundMember());
     componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_BODY_SERVO_CONTROLLER,
                                          configCacheReadActiveBodyServoMember());
     // The Foot Drive's is the backend DriveTask was bound to at boot (#543),
-    // pinned only where the family has a member setting in this image: on
-    // artoo-esp32 the hoverboard is the only Foot Drive and nothing is chosen.
+    // pinned only where the family has a member setting in this image: one
+    // that carries a Foot Drive beside the hoverboard.
     const ComponentCategoryEntry* footDrive = componentCategory(COMPONENT_CATEGORY_FOOT_DRIVE);
     const ComponentPartEntry* footDriveMember = driveActiveFootDriveMember().part;
     if (footDrive != nullptr && componentCategoryMemberKey(*footDrive) != nullptr &&
         footDriveMember != nullptr) {
         componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_FOOT_DRIVE, footDriveMember->value);
+    }
+    // The Dome Rotation product the Dome Rotation task was bound to at boot
+    // (#572), pinned the same way: only where the family has a member setting,
+    // an image that carries the SyRen 10 beside the ISDT ESC70. It is the
+    // product the boot runs, whichever way it is wired: a SyRen 10 the boot
+    // put on the dome pin is still the SyRen 10 (domeRotationBindMember(),
+    // #607), as GET /api/config's components.domeRotation.activeMember says.
+    const ComponentCategoryEntry* domeRotation =
+        componentCategory(COMPONENT_CATEGORY_DOME_ROTATION);
+    const ComponentPartEntry* domeRotationMember = domeRotationActiveMember().part;
+    if (domeRotation != nullptr && componentCategoryMemberKey(*domeRotation) != nullptr &&
+        domeRotationMember != nullptr) {
+        componentRegistryJsonPinActiveMember(COMPONENT_CATEGORY_DOME_ROTATION,
+                                             domeRotationMember->value);
     }
     // The radio member drives nothing on the controller, so there is no boot
     // latch to report: the saved choice is the active one. No radio fitted

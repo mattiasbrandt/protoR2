@@ -1,14 +1,16 @@
 // =============================================================================
 // test/test_native/test_dome_math/test_dome_math.cpp
 //
-// Native unit tests for dome ESC pulse mapping (domeSpeedToPulseUs) and the
-// random-move pause per Mood (domeRndPauseMsForMood).
+// Native unit tests for dome ESC pulse mapping (domeSpeedToPulseUs), the
+// SyRen 10's packet mapping and the Dome Bearing plan and calibration under it
+// (#600), and the random-move pause per Mood (domeRndPauseMsForMood).
 // Covers: neutral, full forward/reverse, speed limit, asymmetric neutral trim,
 // clamping at boundaries; each Mood's pause window, unset Mood 0, the 1 s
 // floor, and a window with pauseMax <= pauseMin.
 // =============================================================================
 #include <unity.h>
 
+#include "dome_bearing.h"  // domeBearingTurnPlan(), domeTurnCalibrated()
 #include "dome_math.h"
 
 void setUp() {
@@ -164,6 +166,73 @@ void test_a_window_with_max_not_above_min_gives_the_scaled_min() {
     TEST_ASSERT_EQUAL_UINT32(4000, domeRndPauseMsForMood(8, 3, 14, 777));
 }
 
+// -----------------------------------------------------------------------------
+// The SyRen 10's packet mapping, and the Dome Bearing under it (#600)
+// -----------------------------------------------------------------------------
+
+// A calibration as a droid with a SyRen bound would hold it: a recorded full
+// turn and direction, and whatever the hidden Dome ESC pulse Settings say.
+static DomeTurnCalibration packetCalibration(uint16_t minUs, uint16_t neutralUs, uint16_t maxUs,
+                                             uint16_t smallestTurnUs) {
+    DomeTurnCalibration cal = {};
+    cal.neutralUs = neutralUs;
+    cal.minPulseUs = minUs;
+    cal.maxPulseUs = maxUs;
+    cal.fullTurnMs = 4000;
+    cal.fullTurnPct = 50;
+    cal.positiveTurn = DOME_TURN_DIR_CW;
+    cal.smallestTurnUs = smallestTurnUs;
+    cal.shareMapping = DomeShareMapping::PacketPower;
+    return cal;
+}
+
+// The Codex case: min 1000, neutral 1500, max 2000, Smallest turn 250 us,
+// limit 50 %, timed at 50 %, Go home from 90. Through the ESC mapping the
+// pulse is 1250, inside the dead band, and the plan is a stop; the SyRen turns
+// at power -63, so the plan is a full-speed turn timed on 63/127 of full output.
+void test_packet_mapping_plans_the_codex_case_as_a_turn() {
+    DomeTurnCalibration cal = packetCalibration(1000, 1500, 2000, 250);
+    const DomeTurnPlan plan = domeBearingTurnPlan(90.0f, 0.0f, cal, 50);
+    TEST_ASSERT_EQUAL_FLOAT(-1.0f, plan.speed);
+    // 90 deg at (63/127) / 0.5 of 360 deg per 4000 ms: 1000 * 127 / 126 ms.
+    TEST_ASSERT_EQUAL_UINT32(1008, plan.durationMs);
+
+    cal.shareMapping = DomeShareMapping::EscPulse;
+    TEST_ASSERT_EQUAL_UINT32(0, domeBearingTurnPlan(90.0f, 0.0f, cal, 50).durationMs);
+}
+
+void test_packet_share_truncates_toward_zero_at_each_limit() {
+    const DomePacketOutput half = domeSpeedToPacket(1.0f, 50);  // 63.5
+    TEST_ASSERT_EQUAL_INT16(63, half.power);
+    TEST_ASSERT_EQUAL_FLOAT(63.0f / 127.0f, half.share);
+    const DomePacketOutput halfBack = domeSpeedToPacket(-1.0f, 50);
+    TEST_ASSERT_EQUAL_INT16(-63, halfBack.power);
+    TEST_ASSERT_EQUAL_FLOAT(-63.0f / 127.0f, halfBack.share);
+
+    TEST_ASSERT_EQUAL_INT16(127, domeSpeedToPacket(1.0f, 100).power);
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, domeSpeedToPacket(1.0f, 100).share);
+    TEST_ASSERT_EQUAL_INT16(20, domeSpeedToPacket(0.5f, 33).power);   // 20.955
+    TEST_ASSERT_EQUAL_INT16(1, domeSpeedToPacket(1.0f, 1).power);     // 1.27
+    TEST_ASSERT_EQUAL_INT16(0, domeSpeedToPacket(0.3f, 2).power);     // 0.762
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, domeSpeedToPacket(0.3f, 2).share);
+    // Clamped before the mapping: a speed past full and a limit past 100.
+    TEST_ASSERT_EQUAL_INT16(-127, domeSpeedToPacket(-2.0f, 150).power);
+}
+
+void test_packet_mapping_calibration_ignores_the_pulse_set() {
+    // Out of order: no Dome ESC could use it.
+    DomeTurnCalibration cal = packetCalibration(1800, 1500, 1200, 0);
+    TEST_ASSERT_TRUE(domeTurnCalibrated(cal));
+    TEST_ASSERT_NOT_EQUAL(0, domeBearingTurnPlan(0.0f, 90.0f, cal, 100).durationMs);
+
+    cal.fullTurnMs = 0;
+    TEST_ASSERT_FALSE(domeTurnCalibrated(cal));
+
+    cal.fullTurnMs = 4000;
+    cal.shareMapping = DomeShareMapping::EscPulse;
+    TEST_ASSERT_FALSE(domeTurnCalibrated(cal));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_neutral_speed_gives_neutral_pulse);
@@ -184,6 +253,9 @@ int main() {
     RUN_TEST(test_smallest_turn_keeps_speed_zero_at_neutral);
     RUN_TEST(test_smallest_turn_starts_every_non_zero_turn_past_the_offset);
     RUN_TEST(test_smallest_turn_of_zero_reproduces_the_plain_mapping);
+    RUN_TEST(test_packet_mapping_plans_the_codex_case_as_a_turn);
+    RUN_TEST(test_packet_share_truncates_toward_zero_at_each_limit);
+    RUN_TEST(test_packet_mapping_calibration_ignores_the_pulse_set);
     RUN_TEST(test_full_awake_and_unset_mood_draw_from_the_stored_window);
     RUN_TEST(test_mid_awake_draws_from_one_and_a_half_times_the_window);
     RUN_TEST(test_awake_plus_draws_from_half_the_window_in_ms);

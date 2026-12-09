@@ -50,6 +50,12 @@
     document.getElementById("dome-calibrate-holds")?.querySelectorAll("button[data-speed]") || [],
   );
 
+  const domeEscHeading = document.getElementById("dome-esc-heading");
+  const domeSettings = document.querySelector(".dome-settings");
+  const domeEscOnly = Array.from(domeSettings?.querySelectorAll("[data-dome-esc]") || []);
+  const domeNoPulseHints = Array.from(domeSettings?.querySelectorAll("[data-no-pulse]") || []);
+  const domeIsdtOnly = Array.from(document.querySelectorAll("[data-isdt]"));
+  const domeNotIsdtHints = Array.from(domeSettings?.querySelectorAll("[data-not-isdt]") || []);
   const domeTurnState = document.getElementById("dome-turn-state");
   const domeTurnMs = document.getElementById("dome-turn-ms");
   const domeTurnPct = document.getElementById("dome-turn-pct");
@@ -72,6 +78,58 @@
   // Never the box, which can hold a number the droid refused or has not been
   // sent yet; a hold under a lower limit would teach the ESC narrow ends.
   let savedSpeedLimitPct = null;
+
+  // ---------------------------------------------------------------------------
+  // Which kind of Dome Rotation product this boot runs (#580). A Dome ESC
+  // takes the R/C pulse, and its pulse calibration and the ISD Go app are its
+  // own; the SyRen 10 sharing the Sabertooth's wire takes no pulse, so those
+  // rows are hidden, the section is named for it, and the hints that name an
+  // ESC or a pulse say their data-no-pulse words. A SyRen 10 on the dome pin
+  // takes the pulse and is a Dome ESC here (#607). Read off the protocol the
+  // boot bound (components.domeRotation.activeProtocol), else the bound
+  // product's lineup row (activeMember through data/component_picker.js) for
+  // a firmware older than that field; never its id, and never off the reported
+  // pulse: that is 0 whenever the Dome Rotation task is not running, which an
+  // ESC70 with Dome Rotation switched off would read as no pulse. An image
+  // with no member (one that builds the ESC70 alone) runs the ISDT ESC70, and
+  // a lineup not read yet leaves the page as a Dome ESC's.
+  // ---------------------------------------------------------------------------
+  const PULSE_PROTOCOL = "rc_pwm";
+  const ESC_HEADING = domeEscHeading?.textContent || "";
+  let boundMember = null;
+  let boundProtocol = null;
+
+  const boundNoPulsePart = () => {
+    if (!boundMember) return null;
+    const part = window.ComponentPicker?.partOf?.(boundMember) || null;
+    const protocol = boundProtocol || part?.protocol;
+    return part && protocol !== PULSE_PROTOCOL ? part : null;
+  };
+  const takesPulse = () => boundNoPulsePart() === null;
+
+  // The ISD Go app, the ESC's fault LED and the beep calibration are the ISDT
+  // ESC70's own (#607): a SyRen 10 on the dome pin takes the same pulse, and
+  // the pulse rows, but none of them. Keyed off the bound product, never the
+  // protocol, which the two share. An image with no member runs the ESC70.
+  const ISDT_MEMBER = "isdt_esc70";
+  const boundIsIsdt = () => !boundMember || boundMember === ISDT_MEMBER;
+
+  // The hints' own words, read once, for a product that takes a pulse.
+  const hintWords = new Map(domeNoPulseHints.map((hint) => [hint, hint.textContent]));
+
+  const paintDomeProduct = () => {
+    const noPulse = boundNoPulsePart();
+    domeEscOnly.forEach((element) => {
+      element.hidden = noPulse !== null;
+    });
+    setText(domeEscHeading, noPulse ? noPulse.name : ESC_HEADING);
+    const isdt = boundIsIsdt();
+    domeIsdtOnly.forEach((element) => {
+      if (element !== domeCalibrate) element.hidden = noPulse !== null || !isdt;
+    });
+    paintCalibrate();
+    paintSlowHints();
+  };
 
   const FEEDBACK_BASE_CLASS = "feedback";
 
@@ -165,7 +223,9 @@
 
   const paintCalibrate = () => {
     if (!domeCalibrate) return;
-    const esc = isDomeEsc();
+    // The helper is the ISDT procedure: a Dome ESC that is not the ESC70
+    // gets none of it (#607).
+    const esc = isDomeEsc() && boundIsIsdt();
     domeCalibrate.hidden = !esc;
     // The limit is unknown until a config load succeeds; until then the
     // helper waits rather than asking for a change that may already be made.
@@ -349,6 +409,14 @@
   };
 
   const paintSlowHints = () => {
+    // No pulse, no pulse figures: the words for the product, and nothing
+    // pointing at a Smallest turn that is not on the page.
+    if (!takesPulse()) {
+      domeNoPulseHints.forEach((hint) => setText(hint, hint.dataset.noPulse));
+      return;
+    }
+    domeNoPulseHints.forEach((hint) => setText(hint, hintWords.get(hint)));
+    if (!boundIsIsdt()) domeNotIsdtHints.forEach((hint) => setText(hint, hint.dataset.notIsdt));
     const off = typed(domeSmallestTurn) !== "" && Number(typed(domeSmallestTurn)) === 0;
     const full = off ? nearerPulseUs(1) : null;
     setText(domeSpeedLimitHint, full !== null
@@ -564,7 +632,9 @@
     if (domeRndPauseMin && domeRotation.rndPauseMin !== undefined) domeRndPauseMin.value = domeRotation.rndPauseMin;
     if (domeRndPauseMax && domeRotation.rndPauseMax !== undefined) domeRndPauseMax.value = domeRotation.rndPauseMax;
     if (domeRndMoveMs && domeRotation.rndMoveMs !== undefined) domeRndMoveMs.value = domeRotation.rndMoveMs;
-    paintSlowHints();
+    boundMember = components.domeRotation?.activeMember || null;
+    boundProtocol = components.domeRotation?.activeProtocol || null;
+    paintDomeProduct();
     renderTurnSnapshot(domeRotation);
 
     setDomeHardwareEnabled(Boolean(components.domeRotation?.enabled));
@@ -607,7 +677,7 @@
   const saveEscConfig = async () => {
     if (!window.PAApi) return;
     if (!domeHardwareEnabled) {
-      showFeedback(escFeedback, "Dome ESC settings unavailable: switch Dome Rotation on in Configuration.", "warning");
+      showFeedback(escFeedback, "Switch Dome Rotation on in Configuration to save these.", "warning");
       return;
     }
 
@@ -688,6 +758,9 @@
   // one fallback poll for the whole shell (data/live_reading.js).
   window.PALiveReading.subscribe(renderReading);
   window.PADomeBearing?.subscribe(renderBearing);
+  // The lineup that says what the bound product takes can answer after the
+  // config.
+  window.ComponentPicker?.onChange?.(paintDomeProduct);
 
   // -------------------------------------------------------------------------
   // Boot — load config then start status subscription
@@ -711,6 +784,7 @@
       "/live_reading.js": "live updates",
       "/dome_bearing.js": "where the dome points",
       "/shell.js": "page layout",
+      "/component_picker.js": "the component lineup",
       "/dome.js": "dome control",
     });
     SECTIONS.forEach(([name, load, label]) =>

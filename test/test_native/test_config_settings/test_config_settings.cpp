@@ -24,6 +24,7 @@
 #include "config_settings_test_hooks.h"  // audioSettingCount/At() - every audio Setting
 #include "config_store.h"
 #include "dome_math.h"
+#include "sabertooth_baud.h"
 #include "../../../test/stubs/config/setting_samples.h"
 
 void setUp() {
@@ -54,7 +55,7 @@ const KeyPin kStoredKeys[] = {
     {"speedPresetNormal", "spd_pre_n", SettingStorage::I16}, {"speedPresetTurbo", "spd_pre_t", SettingStorage::I16},
     {"webDriveTimeoutMs", "web_tmo", SettingStorage::U32},   {"sbusTimeoutMs", "sbus_tmo", SettingStorage::U32},
     {"footReverseLeft", "ft_rev_l", SettingStorage::Bool},    {"footReverseRight", "ft_rev_r", SettingStorage::Bool},
-    {"footSwap", "ft_swap", SettingStorage::Bool},
+    {"footSwap", "ft_swap", SettingStorage::Bool},           {"footDriveBaud", "ftd_baud", SettingStorage::U8},
     {"stationary", "op_mode", SettingStorage::Bool},          {"rcInputMode", "rc_mode", SettingStorage::U8},
     {"rcMember", "rc_member", SettingStorage::U8},          {"sbusRecvCh2", "sbus_recv_ch2", SettingStorage::Bool},
     {"enableDomeRotation", "en_dome_rot", SettingStorage::Bool},   {"enableRcCh1", "en_rc_ch1", SettingStorage::Bool},
@@ -64,6 +65,8 @@ const KeyPin kStoredKeys[] = {
     {"enableAudio", "en_audio", SettingStorage::Bool},        {"soundMember", "snd_member", SettingStorage::U8},
     {"enableProtoR2link", "en_r2link", SettingStorage::Bool}, {"enableArm1", "en_arm1", SettingStorage::Bool},
     {"bodyServoMember", "srv_member", SettingStorage::U8},     {"pcaAddress", "pca_addr", SettingStorage::U8},
+    {"footDriveMember", "ftd_member", SettingStorage::U8},    {"domeRotationMember", "drot_member", SettingStorage::U8},
+    {"domeRotationProtocol", "drot_proto", SettingStorage::U8},
     {"enableArm2", "en_arm2", SettingStorage::Bool},          {"enableAux1", "en_aux1", SettingStorage::Bool},
     {"enableAux2", "en_aux2", SettingStorage::Bool},          {"enableAux3", "en_aux3", SettingStorage::Bool},
     {"domeRotationNeutralUs", "drot_neu", SettingStorage::U16},   {"domeRotationMinPulseUs", "drot_minp", SettingStorage::U16},
@@ -352,6 +355,39 @@ void test_the_catalog_binding_parts_refuse_with_what_they_take() {
     TEST_ASSERT_EQUAL_INT32('C', page);
 }
 
+// The Sabertooth's baud (#578): 9600 by default, each word the rate it names,
+// and 2400 refused with the list. The Setting is declared only where the
+// Sabertooth is built, which the native (artoo-esp32) build is since #574, so
+// its own declaration is checked.
+void test_the_sabertooth_baud_words_default_to_9600_and_refuse_2400() {
+    const ConfigSetting* declared = configSettingByForm("footDriveBaud");
+    TEST_ASSERT_NOT_NULL(declared);
+    const ConfigSetting& setting = *declared;
+    TEST_ASSERT_EQUAL_INT32(kSabertoothBaudDefault, setting.def);
+
+    TEST_ASSERT_EQUAL_UINT32(9600, sabertoothBaudRate(kSabertoothBaudDefault));
+
+    const struct {
+        const char* word;
+        uint32_t rate;
+    } accepted[] = {{"9600", 9600}, {"19200", 19200}, {"38400", 38400}, {"115200", 115200}};
+    for (const auto& a : accepted) {
+        int32_t value = -1;
+        ApplyRefusal refusal;
+        TEST_ASSERT_TRUE_MESSAGE(
+            configSettingCheck(setting, a.word, setting.form, &value, &refusal, nullptr, 0), a.word);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(a.rate, sabertoothBaudRate((uint8_t)value), a.word);
+    }
+
+    int32_t value = -1;
+    ApplyRefusal refusal;
+    TEST_ASSERT_FALSE(configSettingCheck(setting, "2400", setting.form, &value, &refusal, nullptr, 0));
+    TEST_ASSERT_EQUAL_STRING("footDriveBaud", refusal.field);
+    TEST_ASSERT_EQUAL_STRING("9600,19200,38400,115200", refusal.accepts);
+    // A stored value off the list opens at the default.
+    TEST_ASSERT_EQUAL_UINT32(9600, sabertoothBaudRate(kSabertoothBaudCount));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_setting_saved_through_the_store_loads_back_under_its_key);
@@ -359,5 +395,6 @@ int main() {
     RUN_TEST(test_the_ranges_that_drifted_hold_at_both_edges);
     RUN_TEST(test_a_banked_track_index_loads_back_as_stored);
     RUN_TEST(test_the_catalog_binding_parts_refuse_with_what_they_take);
+    RUN_TEST(test_the_sabertooth_baud_words_default_to_9600_and_refuse_2400);
     return UNITY_END();
 }

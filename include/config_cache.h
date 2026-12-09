@@ -38,6 +38,14 @@ struct RcAudioCategorySnapshot;  // include/rc_action_dispatcher.h
 void configCacheRead(ConfigSnapshot* out);
 void configCacheReadDome(DomeConfig* out);
 bool configCacheDomeEnabled();
+// Whether the Foot Drive is switched on (enable_drive, AtReboot): one bool,
+// without a ConfigSnapshot on a task's frame. DriveTask reads the same field
+// once at its start and sends no foot frame for the whole boot when it is off
+// (a bound SyRen 10 still hears its stops, #586).
+// It returns the SAVED value, which a not-yet-applied write can change: read
+// it only in setup(), before any config write can land. The boot-effective
+// value is configCacheReadActiveComponentToggle().
+bool configCacheDriveEnabled();
 // Whether the Output at `boardOutputIndex` in include/board_outputs.h's
 // BOARD_OUTPUTS is ticked as wired - boardOutputIsWired() on the live config,
 // without copying a whole snapshot (config_store.h's static_assert has its
@@ -70,12 +78,14 @@ void configCacheReadRcAxes(uint8_t mode, RcBindingConfig* driveSpeed, RcBindingC
 // configCacheSbusTimeoutMs: drive.sbusTimeoutMs, the RC signal watchdog's
 // timeout.
 uint32_t configCacheSbusTimeoutMs();
-#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
 // configCacheReadFootMix: the three Foot Mixer Settings and drive.speedLimitMax,
-// read together under one lock. The Flipsky Mini V6 MK5 drive backend reads
-// them every tick (#541, #543), which is what keeps each Setting Immediate,
-// without a second whole ConfigSnapshot on DriveTask's stack.
+// read together under one lock. The Flipsky Mini V6 MK5 and Sabertooth drive
+// backends read them every tick (#541, #543, #571), which is what keeps each
+// Setting Immediate, without a second whole ConfigSnapshot on DriveTask's stack.
 void configCacheReadFootMix(FootMixSettings* settings, int16_t* speedLimitMax);
+#endif
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 // configCacheVescEsc2CanId: components.footDrive.esc2CanId, the second Flipsky
 // Mini V6 MK5's CAN id as the builder set it, or kVescEsc2CanIdFind
 // (include/vesc_uart_link.h) to find it. The VESC UART backend reads it once,
@@ -87,6 +97,14 @@ uint8_t configCacheVescEsc2CanId();
 // pairs the VESC UART backend turns electrical RPM into wheel RPM with
 // (#547). Read with each telemetry reading, so the Setting is Immediate.
 uint8_t configCacheVescPolePairs();
+#endif
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// configCacheSabertoothBaud: components.footDrive.baud as a rate, the one the
+// Sabertooth backend opens the drive UART at (#578): 9600, 19200, 38400 or
+// 115200 (include/sabertooth_baud.h). Read once, when DriveTask starts the
+// backend, so a saved rate takes effect at the next boot. A narrow read, as
+// configCacheVescEsc2CanId() is.
+uint32_t configCacheSabertoothBaud();
 #endif
 // configCacheCadenceFloorMs: the Cadence Floor in use, in ms - the stored
 // Setting, and never zero (sequenceCadenceFloorInUse(),

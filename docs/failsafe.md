@@ -80,6 +80,10 @@ layer.
   radio command ends it, so the radio drives again within one 50 Hz drive tick
   of sending a frame (the tick the frame arrives still reads the gate layer the
   previous tick set). On a tie the radio counts as newer.
+- Foot Kill Line: this layer does not drop it while a SyRen 10 shares the
+  Sabertooth's drive wire as the dome. The zero frames already stop the feet,
+  and on that line the timeout would only hold the dome stopped until the
+  browser drove again.
 
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
@@ -154,6 +158,10 @@ the rules that keep the dome from turning on its own:
   dome by itself. The Dome Bearing is forgotten.
 - **Sleep Mode.** The same as the estop: neutral, every queued turn thrown
   away, the Dome Bearing forgotten.
+- **Lost radio, with the SyRen.** On FireBeetle 2, with the SyRen 10 as the
+  dome on the Sabertooth's wire, lost radio contact is treated as the estop
+  (boot before the first frame too, when drive comes from a receiver), and
+  returning contact starts nothing.
 - **30 s cap on timed turns.** A timed turn from a sender (a Dome Controller
   line, a sequence step) is cut to 30 s and the cut is logged. A turn to a
   Dome Bearing is exempt: the droid plans it from its own calibration, and half
