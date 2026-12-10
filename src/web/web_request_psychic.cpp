@@ -587,6 +587,59 @@ constexpr size_t kSeamRoutePrefixLength = sizeof(kSeamRoutePrefix) - 1;
 // the action registry has no row for it.
 constexpr char kSeamDispatchUri[] = "/api/*";
 
+// The answer to a body that arrived shorter than its Content-Length (#604).
+// A literal, so the refusal allocates nothing either.
+constexpr char kIncompleteBodyRefusal[] =
+    "{\"ok\":false,\"error\":\"The request arrived incomplete. Send it again.\"}";
+
+// True when the body PsychicHttp buffered is shorter than the request declared.
+//
+// PsychicRequest::loadBody() (3.1.2, and upstream's default branch as of
+// 2026-12-10) breaks out of its receive loop on HTTPD_SOCK_ERR_FAIL and then
+// sets its result to ESP_OK unconditionally, so PsychicWebHandler never sees
+// the failure and calls the dispatcher with whatever part of the body arrived;
+// loadParams() has already parsed that part into parameters. A peer that
+// resets the connection mid-body lands here, and so does one that closes it:
+// lwIP's first recv() after a FIN returns 0 and the next one fails with
+// ENOTCONN (netconn_recv_data_tcp(), api_lib.c), which httpd maps to
+// HTTPD_SOCK_ERR_FAIL.
+//
+// The buffered body is a std::string built from a NUL-terminated buffer, so
+// its length is strlen(bodyCStr()) -- measured here without the String copy
+// body() would make. That count stops at the first NUL byte, which is exact
+// for every body this dispatcher takes: a form-urlencoded body carries a NUL
+// only as %00, and JSON carries none raw. Multipart bodies never reach it:
+// the one multipart POST under /api/ (/api/take/file) is an upload endpoint
+// registered ahead of the dispatcher, and PsychicUploadHandler streams its
+// body instead of buffering it.
+bool seamBodyArrivedShort(PsychicRequest* vendorReq) {
+    const size_t declared = vendorReq->contentLength();
+    if (declared == 0) {
+        return false;
+    }
+    const char* body = vendorReq->bodyCStr();
+    const size_t received = body != nullptr ? strlen(body) : 0;
+    if (received >= declared) {
+        return false;
+    }
+    PA_LOG_WARN(TAG, "%s refused: body arrived short (%u of %u bytes)", vendorReq->uriCStr(),
+                (unsigned)received, (unsigned)declared);
+    return true;
+}
+
+// The routes a short body never refuses: each only stops something and reads
+// nothing from its body. Compared like a route row, exact path only.
+constexpr const char* kSeamStopPaths[] = {"/api/estop", "/api/seq/stop"};
+
+bool seamPathIsStop(const char* uri, size_t pathLength) {
+    for (const char* stop : kSeamStopPaths) {
+        if (strncmp(stop, uri, pathLength) == 0 && stop[pathLength] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Runs on the server task for every /api/ request no upload endpoint claimed.
 // Allocates nothing: the path is compared in place inside uriCStr(), not
 // through request->path() or pathCStr(), which both build a string.
@@ -597,6 +650,19 @@ esp_err_t dispatchSeamRoute(PsychicRequest* vendorReq, PsychicResponse* vendorRe
     const char* uri = vendorReq->uriCStr();
     const char* query = strchr(uri, '?');
     const size_t pathLength = query != nullptr ? (size_t)(query - uri) : strlen(uri);
+
+    // Before any route runs: a body cut short would otherwise be applied in
+    // part -- a Configuration save with its later fields missing, or a
+    // /api/seq/test whose form stops after the name. A stop route is exempt
+    // (operator, 2026-12-10): it has nothing to apply in part, so refusing a
+    // cut one would only take a stop away.
+    if (!seamPathIsStop(uri, pathLength) && seamBodyArrivedShort(vendorReq)) {
+        vendorResp->send(400, "application/json", kIncompleteBodyRefusal);
+        // ESP_FAIL closes the session. The connection has lost bytes of its
+        // request stream, so keeping it alive would read whatever arrives next
+        // as the rest of this body, and the peer has usually gone already.
+        return ESP_FAIL;
+    }
 
     WebRequestHandler handler = s_notFoundHandler;
     for (size_t i = 0; i < s_routeCount; i++) {

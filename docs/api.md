@@ -134,6 +134,25 @@ This holds for any method and any path, not only `/api/*`, so a client never has
 to parse a non-JSON body to find out an endpoint is gone. Files that exist are
 served normally; only requests that had no answer either way reach this reply.
 
+### A body that arrived short
+
+A request to any `/api/` route whose body ends before its `Content-Length` is
+refused before the route runs, so nothing in it is applied (#604). The
+connection is closed after the answer:
+
+```
+POST /api/config   (Content-Length: 50, 8 bytes sent, then the sender closed)
+  ->  400   {"ok":false,"error":"The request arrived incomplete. Send it again."}
+```
+
+`POST /api/estop` and `POST /api/seq/stop` are exempt: they read no body and
+only stop something, so a cut one still stops.
+
+The upload routes (`POST /api/take/file`, `POST /upload/firmware`,
+`POST /upload/filesystem`) stream their body in chunks and are not under this
+check. A short upload body stops the upload before its finishing step runs,
+and the answer is a plain-text `500` from the HTTP library, not this JSON.
+
 ## Identity
 
 ### GET /api/identity
