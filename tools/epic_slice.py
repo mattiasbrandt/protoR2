@@ -40,7 +40,9 @@ prerequisite failed prints SKIP:
             preflight read (a commit pushed to the branch after it does not
             merge unreviewed); on a failure, `git merge --abort`, and the
             base is left as it was. A branch already in <base> merges
-            nothing: its merge commit is found in <base>'s history
+            nothing: its merge commit is found in <base>'s history, or, with
+            none (a fast-forward, or no commits of its own), the branch tip
+            is the commit recorded
   verify    `git merge-base --is-ancestor <branch> <base>`
   -- every step below needs merge and verify; they are independent of each
      other, so one failing does not stop the rest, except that worktree
@@ -235,7 +237,10 @@ def _outside_fences(lines: list[str]) -> list[bool]:
     """Per line, whether it is markdown rather than the inside of a fenced code
     block: a `# comment` or a `- [ ]` in a fence is neither a heading nor a
     box. A fence opens with three or more backticks or tildes and closes with
-    at least as many of the same character."""
+    at least as many of the same character. Only fences indented 0-3 spaces
+    are seen, as CommonMark reads them at the top level: a fence nested in a
+    list item and indented 4 or more spaces is not, and its lines count as
+    markdown."""
     marks, fence = [], None
     for text in lines:
         m = FENCE_RE.match(text)
@@ -457,24 +462,31 @@ def is_ancestor(commit: str, of: str, cwd: Path) -> bool:
         raise
 
 
-def merge_commit_of(plan: Plan) -> str:
+def merge_commit_of(plan: Plan) -> str | None:
     """The merge on <base>'s first-parent line that brought the slice in: the
     oldest first-parent merge descended from the slice head whose second
     parent reaches it. Read from history, so a re-run after <base> moved on
-    still names the right commit. StepFailed when there is none (the branch
-    came in by a fast-forward, or by another route)."""
+    still names the right commit. None when there is none: the branch came in
+    by a fast-forward, or has no commits beyond <base>."""
     merges = run(["git", "rev-list", "--first-parent", "--merges", "--ancestry-path",
                   f"{plan.branch_sha}..HEAD"], cwd=plan.base_wt).split()
     for sha in reversed(merges):
         if is_ancestor(plan.branch_sha, f"{sha}^2", plan.base_wt):
             return sha
-    raise StepFailed(f"{plan.branch_sha[:8]} is in {plan.base}, but no merge commit on its"
-                     " first-parent line brought it in")
+    return None
 
 
 def do_merge(plan: Plan) -> str:
     if is_ancestor(plan.branch_sha, "HEAD", plan.base_wt):
-        plan.merge_sha = merge_commit_of(plan)
+        merge = merge_commit_of(plan)
+        if merge is None:
+            # Nothing to merge and no merge commit to name: the branch tip is
+            # the commit the bookkeeping records.
+            plan.merge_sha = plan.branch_sha
+            return (f"{plan.branch} is already in {plan.base} with no merge commit (a"
+                    f" fast-forward, or no commits of its own); recorded as its tip"
+                    f" {plan.branch_sha[:8]}; nothing merged")
+        plan.merge_sha = merge
         return (f"{plan.branch} is already in {plan.base} (merged as {plan.merge_sha[:8]});"
                 " nothing merged")
     try:

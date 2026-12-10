@@ -285,6 +285,19 @@ class Close(unittest.TestCase):
         self.assertFalse(self.wt.exists(), out)
         self.assertIn("left to do by hand or by a re-run: comment", out)
 
+    def test_a_branch_already_in_the_base_without_a_merge_commit_is_recorded_at_its_tip(self):
+        # A slice with no commits of its own: nothing to merge, no merge commit.
+        self.git(self.wt, "reset", "-q", "--hard", self.base_before)
+        self.slice_head = self.base_before
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already in epic/x with no merge commit", out)
+        self.assertEqual(self.git(self.main, "rev-parse", "epic/x"), self.base_before, out)
+        self.assertIn(f"- 2026-12-10 {self.base_before[:8]}: merged into epic/x as"
+                      f" {self.base_before[:8]}, pushed; met 1,3 of 4.",
+                      self.gh.comments[1]["body"])
+        self.assertIn("- [x] one", self.gh.body)
+
 
 if __name__ == "__main__":
     unittest.main()
