@@ -4,21 +4,22 @@
     python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <branch> \
         [--tests-first] [--out FILE]
 
-Fills {ISSUE}, {WORKTREE}, {BASE}, {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`),
+Fills {ISSUE}, {SLUG}, {WORKTREE}, {BASE}, {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`),
 {STATUS_MARKER} (`<!-- worker-status-<n>-<s> -->`), {GATE_JSON}
 (`/tmp/slice-<s>.json`, the gate block tools/accept_slice.py reads) and
 {FENCED} (below) in the part of
 .claude/skills/coordinate-epic/worker-brief.md below its first `---` rule, and
 writes the result to --out (default /tmp/brief-<s>.md).
 
-It also reads the issue's pinned coordinator comment (the one starting with
-the pin marker) and refuses without one, or when that pin has no `--fenced`
-line. The line is slice_verify's own flag: `--fenced <pathspecs>`,
-comma-separated, on a line of its own, repeatable, and a bare `--fenced` for a
-slice with no fences. The pathspecs go into the brief's gate command as
-`--fenced '<a>,<b>'` ({FENCED}), so the gate rejects an edit to a fenced path
-rather than a prose fence the worker may not read (#543's pin had a
-"### Fences" paragraph and its gate ran with none). When those fences cover
+It also reads the slice's Pin (the coordinator comment starting with the pin
+marker, through tools/slice_comments.py) and refuses without one, with
+several, or when that pin has no `--fenced` line. The line is slice_verify's
+own flag: `--fenced <pathspecs>`, comma-separated, on a line of its own,
+repeatable, and a bare `--fenced` for a slice with no fences. The pathspecs
+go into the brief's gate command as `--fenced '<a>,<b>'` ({FENCED}), so the
+gate rejects an edit to a fenced path rather than a prose fence the worker
+may not read (#543's pin had a "### Fences" paragraph and its gate ran with
+none). When those fences cover
 data/web_api.js and the issue body declares a new Setting, it warns: the
 Setting's SETTING_WORDS line lives there (#579 was blocked on it).
 
@@ -56,9 +57,7 @@ Reviewer briefs used to be copied from the previous one by hand.
 from __future__ import annotations
 
 import argparse
-import base64
 import fnmatch
-import json
 import re
 import shlex
 import subprocess
@@ -66,6 +65,8 @@ import sys
 from pathlib import Path
 
 import setting_declarations
+from slice_comments import (SLUG_RE, GitHubError, PinError, pin_fences, pin_marker,
+                            status_marker)
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / ".claude" / "skills" / "coordinate-epic"
@@ -78,21 +79,10 @@ FOCUS_SECTIONS = (("what the slice does", "{SLICE_DOES}"),
 # that opens with an issue number, not a heading (#592).
 FOCUS_HEADING_RE = re.compile(r"^(#+)\s+(.+?)\s*$")
 
-# A slug lands inside an HTML comment and inside a --jq string literal, so
-# quotes, whitespace and "--" are refused rather than escaped.
-SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 GH_PLACEHOLDERS = {"{owner}", "{repo}"}
 RULE = "\n---\n"
 IF_MARKER, ELSE_MARKER, END_MARKER = "{IF_TESTS_FIRST}", "{ELSE}", "{END_IF}"
-
-
-def pin_marker(slug: str) -> str:
-    return f"<!-- coordinator-pin-{slug} -->"
-
-
-def status_marker(issue: int, slug: str) -> str:
-    return f"<!-- worker-status-{issue}-{slug} -->"
 
 
 def leftover_placeholders(text: str) -> list[str]:
@@ -101,11 +91,6 @@ def leftover_placeholders(text: str) -> list[str]:
 
 def gate_json(slug: str) -> str:
     return f"/tmp/slice-{slug}.json"
-
-
-# A pin line carrying slice_verify's flag: "--fenced", "--fenced a,b" or
-# "--fenced=a,b", optionally inside one pair of backticks.
-FENCED_LINE_RE = re.compile(r"^--fenced(?:[ =](.*))?$")
 
 
 # A ticket that declares a Setting says so in words, in any case. The macro
@@ -118,64 +103,6 @@ NEW_SETTING_WORDS_RE = re.compile(r"\b(?:new|member)\s+(?:\w+\s+)?settings?\b",
 SETTING_WORDS_FILE = "data/web_api.js"
 
 
-class PinError(Exception):
-    """The pin is missing, unreadable or carries no usable --fenced line."""
-
-
-def _comment_bodies(issue: int) -> list[str]:
-    """Every comment body on the issue, oldest first."""
-    proc = subprocess.run(
-        ["gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/issues/{issue}/comments",
-         "--jq", ".[] | .body | @base64"],
-        capture_output=True, text=True, cwd=ROOT,
-    )
-    if proc.returncode != 0:
-        raise PinError(f"reading the comments of #{issue} failed: {proc.stderr.strip()[:300]}")
-    return [base64.b64decode(line).decode("utf-8") for line in proc.stdout.split() if line]
-
-
-def fences_from_pin(body: str) -> list[str]:
-    """The pathspecs of every --fenced line in a pin, in order. Raises
-    PinError when there is no such line or one cannot be read."""
-    found, fences = False, []
-    for raw in body.splitlines():
-        line = raw.strip()
-        if len(line) > 1 and line.startswith("`") and line.endswith("`"):
-            line = line[1:-1].strip()
-        match = FENCED_LINE_RE.match(line)
-        if not match:
-            continue
-        found = True
-        try:
-            words = shlex.split(match.group(1) or "")
-        except ValueError as err:
-            raise PinError(f"pin line {raw.strip()!r}: {err}") from err
-        if len(words) > 1:
-            raise PinError(f"pin line {raw.strip()!r}: separate pathspecs with commas, not "
-                           "spaces (slice_verify reads one comma-separated value per --fenced)")
-        fences += [spec for word in words for spec in word.split(",") if spec]
-    if not found:
-        raise PinError("the pin has no --fenced line")
-    return fences
-
-
-def pin_fences(issue: int, slug: str) -> list[str]:
-    """The slice's fences from its pin on the issue; PinError says how to fix it."""
-    marker = pin_marker(slug)
-    pins = [body for body in _comment_bodies(issue) if body.startswith(marker)]
-    line = ("a line of its own `--fenced <comma-separated pathspecs>`, or a bare `--fenced`"
-            " when nothing is fenced")
-    if not pins:
-        raise PinError(f"no comment on #{issue} starts with {marker}: post the pin first,"
-                       f" starting with that marker and carrying {line}")
-    if len(pins) > 1:
-        raise PinError(f"{len(pins)} comments on #{issue} start with {marker}; keep one pin")
-    try:
-        return fences_from_pin(pins[0])
-    except PinError as err:
-        raise PinError(f"#{issue} {marker}: {err}. Fix: give the pin {line}") from err
-
-
 def _issue_body(issue: int) -> str:
     """The issue's body, for the checks that read what the ticket declares."""
     proc = subprocess.run(
@@ -183,7 +110,7 @@ def _issue_body(issue: int) -> str:
         capture_output=True, text=True, cwd=ROOT,
     )
     if proc.returncode != 0:
-        raise PinError(f"reading the body of #{issue} failed: {proc.stderr.strip()[:300]}")
+        raise GitHubError(f"reading the body of #{issue} failed: {proc.stderr.strip()[:300]}")
     return proc.stdout
 
 
@@ -287,6 +214,7 @@ def render(template: str, *, issue: int, slug: str, worktree: str, base: str,
     body = pick_tests_first(body, tests_first, header_lines)
     values = {
         "{ISSUE}": str(issue),
+        "{SLUG}": slug,
         "{WORKTREE}": worktree,
         "{BASE}": base,
         "{PIN_MARKER}": pin_marker(slug),
@@ -376,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.review:
         try:
             fences = pin_fences(args.issue, args.slug)
-        except PinError as err:
+        except (PinError, GitHubError) as err:
             print(f"make_brief: refusing to write; {err}", file=sys.stderr)
             return 1
         # A warning, not a refusal: the coordinator may mean the fence. The body
@@ -385,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
         if fences_cover(fences, SETTING_WORDS_FILE):
             try:
                 warning = setting_words_warning(args.issue, _issue_body(args.issue), fences)
-            except (PinError, OSError) as err:
+            except (GitHubError, OSError) as err:
                 warning = f"could not check the ticket for a new Setting; {err}"
             if warning:
                 print(f"make_brief: warning: {warning}", file=sys.stderr)

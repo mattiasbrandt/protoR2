@@ -4,7 +4,7 @@
 Every coordinator wait is this tool, never a hand-written shell loop. It
 waits for the first of these events and prints one line naming it:
 
-    worker   --issue/--marker and/or --file (below)   WORKER_DONE: ok|blocked
+    worker   --issue/--slug and/or --file (below)     WORKER_DONE: ok|blocked
     gate     --gate <worktree>=<json>, repeatable     GATE_DONE: ok|blocked <worktree>=<json>
     review   --review <file>, repeatable              REVIEW_DONE: <file>
 
@@ -18,9 +18,12 @@ count, so a re-review written to the same path as the last one is waited for.
 
 Exit 0 when what fired says ok (a review that ended counts as ok, whatever its
 verdict: read the file), 1 when it says blocked (a worker's blocked, a gate's
-"ok": false), 2 when --clear-done could not edit the comment or the arguments
-were refused (argparse's usage-error code; a failed edit prints a line starting
-"wait_worker: --clear-done failed", a refusal a "usage:" line), 3 when
+"ok": false), 2 when the wait cannot go on: the arguments were refused
+(argparse's usage-error code, a "usage:" line), --clear-done failed to edit
+the comment (a line starting "wait_worker: --clear-done failed") or edited it
+without the read-back showing the edit ("wait_worker: --clear-done
+unconfirmed", "edited, but unconfirmed"), or the slice has several Status
+Comments, which no wait can tell apart (a line naming their ids). 3 when
 --timeout passed with nothing fired (stdout: "TIMEOUT: ...").
 
     python3 tools/wait_worker.py --gate ../wt-544=/tmp/slice-544uart.json --timeout 3600
@@ -35,10 +38,11 @@ worker writes one of these, and this waits on it:
     WORKER_DONE: ok
     WORKER_DONE: blocked
 
-as the last non-empty line of its status comment (the comment whose body
-starts with --marker). A trailing "//" signature is not that line. A later
-line that is not the token means the worker is not done. Or a JSON file
---file with a boolean "ok".
+as the last non-empty line of its Status Comment, the one comment on --issue
+whose body starts with `<!-- worker-status-<issue>-<slug> -->` (the rules are
+tools/slice_comments.py's). A trailing "//" signature is not that line. A
+later line that is not the token means the worker is not done. Or a JSON
+file --file with a boolean "ok".
 
 Given --issue and --file, the comment decides: its token alone says blocked,
 and ok needs the file to say ok too. The file can veto an ok but never starts
@@ -63,9 +67,8 @@ make each signal fresh, and combine with the rule above:
                          trailing WORKER_DONE line (and a // signature after
                          it), so the comment's next token is the worker's new
                          one, given with or without a commit
-    --no-wait            with --clear-done: clear and exit 0 (or 2 when the
-                         edit failed or the arguments were refused), waiting
-                         for nothing
+    --no-wait            with --clear-done: clear and exit 0 (or 2 as above),
+                         waiting for nothing
     --since <ISO-8601>   the comment counts only if GitHub's updated_at for it
                          is after that instant, and the file only if it was
                          modified after it
@@ -75,18 +78,17 @@ make each signal fresh, and combine with the rule above:
 
 A rework wait passes all three (with --file when a gate runs).
 
-    python3 tools/wait_worker.py --issue 441 --marker '<!-- worker-status-441-slug -->'
-    python3 tools/wait_worker.py --issue 441 --marker '<!-- ... -->' --file /tmp/slice-441.json
-    python3 tools/wait_worker.py --file /tmp/slice-441.json
-    python3 tools/wait_worker.py --issue 441 --marker '<!-- ... -->' --clear-done \
-        --since "$(date -u +%FT%TZ)" --new-head ../wt-441 --file /tmp/slice-441.json
+    python3 tools/wait_worker.py --issue 441 --slug 441w
+    python3 tools/wait_worker.py --issue 441 --slug 441w --file /tmp/slice-441w.json
+    python3 tools/wait_worker.py --file /tmp/slice-441w.json
+    python3 tools/wait_worker.py --issue 441 --slug 441w --clear-done \
+        --since "$(date -u +%FT%TZ)" --new-head ../wt-441 --file /tmp/slice-441w.json
 
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import re
@@ -96,109 +98,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-_SIGNATURE = re.compile(r"^//\S")
-
-
-def _comment_bodies(issue: int) -> list[tuple[str, str, int]]:
-    """Each comment's (body, updated_at, id), updated_at as GitHub writes it."""
-    raw = subprocess.run(
-        [
-            "gh", "api", "--paginate",
-            f"repos/{{owner}}/{{repo}}/issues/{issue}/comments",
-            "--jq", ".[] | {body, updated_at, id} | @base64",
-        ],
-        check=True, capture_output=True, text=True,
-    )
-    comments = []
-    for line in raw.stdout.splitlines():
-        if line.strip():
-            c = json.loads(base64.b64decode(line.strip()).decode("utf-8"))
-            comments.append((c["body"], c["updated_at"], c["id"]))
-    return comments
-
-
-def _patch_comment(comment_id: int, body: str) -> None:
-    """Replace a comment's body; the same gh account that reads it."""
-    subprocess.run(
-        ["gh", "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{comment_id}",
-         "--input", "-"],
-        input=json.dumps({"body": body}), check=True, capture_output=True, text=True,
-    )
-
-
-def _cleared_body(body: str) -> str | None:
-    """body without its trailing WORKER_DONE line and any // signature after
-    it, or None when it does not end in the token."""
-    lines = body.splitlines()
-
-    def drop_blank():
-        while lines and lines[-1].strip() == "":
-            lines.pop()
-
-    drop_blank()
-    if lines and _SIGNATURE.match(lines[-1].strip()):
-        lines.pop()
-        drop_blank()
-    if not lines or lines[-1].strip() not in ("WORKER_DONE: ok", "WORKER_DONE: blocked"):
-        return None
-    lines.pop()
-    drop_blank()
-    return "\n".join(lines) + "\n"
-
-
-def _clear_done(issue: int, marker: str) -> str:
-    """Drop the status comment's stale token. Returns the line saying what happened."""
-    for body, _updated_at, comment_id in _comment_bodies(issue):
-        if body.startswith(marker):
-            cleared = _cleared_body(body)
-            if cleared is None:
-                return f"status comment on #{issue} carries no WORKER_DONE line; left as is"
-            _patch_comment(comment_id, cleared)
-            return f"cleared the WORKER_DONE line from the status comment on #{issue}"
-    return f"no status comment on #{issue} yet; nothing to clear"
-
-
-def _instant(text: str) -> datetime | None:
-    """An ISO-8601 instant with an offset (Z included), else None."""
-    try:
-        t = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    return t if t.tzinfo is not None else None
-
-
-def _verdict_from_text(body: str) -> str | None:
-    """The token only counts as the last line. A trailing // signature is ignored."""
-    lines = [line.strip() for line in body.splitlines()]
-    while lines and lines[-1] == "":
-        lines.pop()
-    if lines and _SIGNATURE.match(lines[-1]):
-        lines.pop()
-        while lines and lines[-1] == "":
-            lines.pop()
-    if not lines:
-        return None
-    if lines[-1] == "WORKER_DONE: ok":
-        return "ok"
-    if lines[-1] == "WORKER_DONE: blocked":
-        return "blocked"
-    return None
-
-
-def _verdict_from_comment(issue: int, marker: str, since: datetime | None = None) -> str | None:
-    for body, updated_at, _comment_id in _comment_bodies(issue):
-        if not body.startswith(marker):
-            continue
-        # Strictly after: GitHub's updated_at has whole seconds, and an edit in
-        # the same second as --since is the edit the waiter was started after.
-        if since is not None:
-            updated = _instant(updated_at)
-            if updated is None:
-                raise ValueError(f"comment updated_at {updated_at!r} is not an ISO-8601 instant")
-            if not updated > since:
-                return None
-        return _verdict_from_text(body)
-    return None
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slice_comments  # noqa: E402
+from slice_comments import (DONE_BLOCKED, DONE_OK, SIGNATURE_RE,  # noqa: E402
+                            GitHubError, StatusCommentError, UnconfirmedEdit)
 
 
 def _head(worktree: Path) -> str:
@@ -403,10 +306,12 @@ def _worker_event(args, since, start_head) -> tuple[str | None, GateState | None
     # at a time (2026-10-07), and a crash here looked like a finished
     # worker to whoever only read the exit of a pipeline. The deadline
     # still bounds an outage that never ends.
+    # Several Status Comments are not a failed read: StatusCommentError goes
+    # up to main(), which stops the wait.
     try:
-        comment_verdict = _verdict_from_comment(args.issue, args.marker, since)
-    except subprocess.CalledProcessError as exc:
-        print(f"wait_worker: reading #{args.issue} failed ({exc.stderr.strip()[:200]}); retrying",
+        comment_verdict = slice_comments.status_done(args.issue, args.slug, since)
+    except GitHubError as exc:
+        print(f"wait_worker: reading #{args.issue} failed ({str(exc)[:200]}); retrying",
               file=sys.stderr)
         return None, None
     if args.file is None or comment_verdict != "ok":
@@ -431,18 +336,11 @@ def _section(body: str, heading: str) -> str | None:
             out = []
             for later in lines[i + 1:]:
                 text = later.strip()
-                if _HEADING.match(text) or text in ("WORKER_DONE: ok", "WORKER_DONE: blocked") \
-                        or _SIGNATURE.match(text):
+                if _HEADING.match(text) or text in (DONE_OK, DONE_BLOCKED) \
+                        or SIGNATURE_RE.match(text):
                     break
                 out.append(later.rstrip())
             return "\n".join(out).strip() or None
-    return None
-
-
-def _status_body(issue: int, marker: str) -> str | None:
-    for body, _updated_at, _comment_id in _comment_bodies(issue):
-        if body.startswith(marker):
-            return body
     return None
 
 
@@ -463,7 +361,7 @@ def _failed_rows(data: dict) -> list[str]:
     return rows
 
 
-def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path | None,
+def _report(verdict: str, issue: int | None, slug: str | None, gate_file: Path | None,
             gate_note: str | None = None, gate_data: dict | None = None) -> None:
     """On stderr, so stdout stays the one line naming the event: the worker's
     `### Blocked because` and `### For the operator` sections, and the gate
@@ -471,17 +369,18 @@ def _report(verdict: str, issue: int | None, marker: str | None, gate_file: Path
     of gate_file. gate_note, when given, is printed instead of the rows: the
     file is absent, not a gate run, not fresh for this wait, changed while it
     was read, or its HEAD could not be read (_gate_for_report)."""
-    if issue is not None and marker:
+    if issue is not None and slug:
         try:
-            body = _status_body(issue, marker)
-        except subprocess.CalledProcessError as exc:
-            print(f"wait_worker: reading #{issue} for the report failed ({exc.stderr.strip()[:200]})",
+            status = slice_comments.find_status(issue, slug)
+        except (GitHubError, StatusCommentError) as exc:
+            print(f"wait_worker: reading #{issue} for the report failed ({str(exc)[:200]})",
                   file=sys.stderr)
-            body = None
+            status = None
+        body = status.body if status is not None else None
         if body is not None:
             # The token that counts is the last line, as for the verdict: an
             # earlier quoted "WORKER_DONE: blocked" is not what the worker said.
-            said_blocked = _verdict_from_text(body) == "blocked"
+            said_blocked = slice_comments.done_token(body) == "blocked"
             if verdict == "blocked" and said_blocked:
                 print("--- Blocked because ---", file=sys.stderr)
                 print(_section(body, "Blocked because")
@@ -523,7 +422,8 @@ def _gate_event(worktree: Path, gate_json: Path, start_head: str,
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--issue", type=int)
-    p.add_argument("--marker", help="the status comment's first line")
+    p.add_argument("--slug", help="the slice's slug: its Status Comment starts with "
+                                  "<!-- worker-status-<issue>-<slug> -->")
     p.add_argument("--file", type=Path, help='JSON file with a boolean "ok"')
     p.add_argument("--gate", type=_gate_pair, action="append", default=[], metavar="WORKTREE=JSON",
                    help="fires once WORKTREE's HEAD moves and JSON's gate.head is the new HEAD; "
@@ -534,8 +434,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="at start, drop the status comment's trailing WORKER_DONE line")
     p.add_argument("--no-wait", action="store_true",
                    help="with --clear-done: clear the token and exit, waiting for nothing "
-                        "(0 cleared or nothing to clear, 2 the edit failed or the arguments "
-                        "were refused)")
+                        "(0 cleared or nothing to clear, 2 the edit failed or is unconfirmed, "
+                        "several Status Comments, or the arguments were refused)")
     p.add_argument("--since", metavar="ISO-8601",
                    help="the comment and every file count only if updated after this instant; "
                         "needs an offset, e.g. $(date -u +%%FT%%TZ)")
@@ -545,9 +445,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=float, default=7200, help="seconds (default 7200)")
     p.add_argument("--interval", type=float, default=15)
     args = p.parse_args(argv)
-    use_comment = args.issue is not None or bool(args.marker)
-    if use_comment and (args.issue is None or not args.marker):
-        p.error("--issue and --marker go together")
+    use_comment = args.issue is not None or args.slug is not None
+    if use_comment and (args.issue is None or args.slug is None):
+        p.error("--issue and --slug go together")
+    if args.slug is not None and not slice_comments.SLUG_RE.match(args.slug):
+        p.error(f"--slug {args.slug!r}: use lowercase letters, digits and single hyphens")
     use_worker = use_comment or args.file is not None
     if args.no_wait and not args.clear_done:
         p.error("--no-wait only goes with --clear-done")
@@ -555,14 +457,14 @@ def main(argv: list[str] | None = None) -> int:
                          or args.since is not None):
         p.error("--no-wait waits for nothing: drop --file, --gate, --review and --since")
     if not use_worker and not args.gate and not args.review:
-        p.error("pass --issue and --marker, --file, --gate or --review")
+        p.error("pass --issue and --slug, --file, --gate or --review")
     if args.clear_done and not use_comment:
-        p.error("--clear-done needs --issue and --marker")
+        p.error("--clear-done needs --issue and --slug")
     if args.new_head is not None and args.file is None:
         p.error("--new-head needs --file")
     since = None
     if args.since is not None:
-        since = _instant(args.since)
+        since = slice_comments.instant(args.since)
         if since is None:
             p.error(f"--since {args.since!r} is not an ISO-8601 instant with an offset")
     # Every HEAD is sampled now, so start the waiter before the worker can
@@ -580,11 +482,19 @@ def main(argv: list[str] | None = None) -> int:
         except subprocess.CalledProcessError as exc:
             p.error(f"--gate {worktree}: {exc.stderr.strip()}")
     if args.clear_done:
+        # A token left in place would end the wait on the old verdict, and one
+        # that may still be there is no better: every way this fails stops.
         try:
-            print(f"wait_worker: {_clear_done(args.issue, args.marker)}", file=sys.stderr)
-        except subprocess.CalledProcessError as exc:
-            # A token left in place would end the wait on the old verdict.
-            print(f"wait_worker: --clear-done failed ({(exc.stderr or '').strip()[:200]})", file=sys.stderr)
+            print(f"wait_worker: {slice_comments.clear_done(args.issue, args.slug)}",
+                  file=sys.stderr)
+        except GitHubError as exc:
+            print(f"wait_worker: --clear-done failed ({str(exc)[:300]})", file=sys.stderr)
+            return 2
+        except UnconfirmedEdit as exc:
+            print(f"wait_worker: --clear-done unconfirmed: {exc}", file=sys.stderr)
+            return 2
+        except StatusCommentError as exc:
+            print(f"wait_worker: {exc}", file=sys.stderr)
             return 2
         if args.no_wait:
             return 0
@@ -592,7 +502,13 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         # The first event in argument order wins a round where several fire.
         if use_worker:
-            verdict, state = _worker_event(args, since, start_head)
+            try:
+                verdict, state = _worker_event(args, since, start_head)
+            except StatusCommentError as exc:
+                # Not retried: a second Status Comment does not go away by
+                # itself, and the first match was whichever GitHub listed first.
+                print(f"wait_worker: {exc}", file=sys.stderr)
+                return 2
             if verdict is not None:
                 print(f"WORKER_DONE: {verdict}", flush=True)
                 # When the comment alone decided, the file may be absent or a
@@ -600,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
                 # same freshness checks the verdict would have applied.
                 note, data = (_gate_for_report(args, since, start_head, state)
                               if args.file is not None else (None, None))
-                _report(verdict, args.issue, args.marker, args.file, note, data)
+                _report(verdict, args.issue, args.slug, args.file, note, data)
                 return 0 if verdict == "ok" else 1
         for (worktree, gate_json), gate_start in zip(args.gate, gate_starts):
             verdict, data = _gate_event(worktree, gate_json, gate_start, since)

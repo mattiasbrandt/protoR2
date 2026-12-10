@@ -2,8 +2,11 @@
 
 git is real: a bare origin, the coordinator's clone with the base checked out,
 and the slice's worktree beside it, the way test_epic_worktree.py drives git.
-gh and herdr are stood in for by swapping `epic_slice.run`, the tool's one
-subprocess seam, the way that file stands in for `gh issue develop`.
+The issue's comments (the Pin, its Attempt Log, the close comment) are the one
+in-memory fake behind slice_comments, as every tool's comment tests use. The
+rest of gh (the issue body, its labels, posting a comment) and herdr are stood
+in for by swapping `epic_slice.run`, the tool's one subprocess seam, the way
+that file stands in for `gh issue develop`.
 """
 
 import contextlib
@@ -18,8 +21,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import epic_slice  # noqa: E402
+import slice_comments  # noqa: E402
+from slice_comments_fake import FakeGitHub  # noqa: E402
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -53,20 +59,26 @@ PIN = """<!-- coordinator-pin-x -->
 """
 
 
-class FakeGitHub:
-    """Issue 9 as gh would show it, and every gh call made against it."""
+class FakeIssue:
+    """Issue 9 as gh would show it, and every gh call made against it. Its
+    comments are `store`, the fake behind slice_comments; posting one through
+    `gh issue comment` lands there too."""
 
-    def __init__(self):
+    def __init__(self, store: FakeGitHub):
         self.body = BODY
         self.labels = ["in-progress", "chore"]
-        self.comments = [{"id": 101, "body": "unrelated"}, {"id": 102, "body": PIN}]
+        self.store = store
+        store.add(9, "unrelated")
+        self.pin = store.add(9, PIN)
         self.calls = []
         self.fail_on = None
         self.error = epic_slice.StepFailed
 
     def writes(self):
-        reads = (["issue", "view"], ["api", "--paginate"])
-        return [c for c in self.calls if c[1:3] not in reads]
+        return [c for c in self.calls if c[1:3] != ["issue", "view"]] + self.store.patches
+
+    def comments(self):
+        return self.store.bodies(9)
 
     def __call__(self, cmd):
         self.calls.append(cmd)
@@ -76,8 +88,6 @@ class FakeGitHub:
         if args[:2] == ["issue", "view"]:
             return json.dumps({"body": self.body, "state": "OPEN",
                                "labels": [{"name": n} for n in self.labels]})
-        if args[:2] == ["api", "--paginate"]:
-            return json.dumps([self.comments])
         if args[:2] == ["issue", "edit"] and "--body-file" in args:
             self.body = Path(args[args.index("--body-file") + 1]).read_text()
             return ""
@@ -85,13 +95,7 @@ class FakeGitHub:
             self.labels.remove(args[args.index("--remove-label") + 1])
             return ""
         if args[:2] == ["issue", "comment"]:
-            text = Path(args[args.index("--body-file") + 1]).read_text()
-            self.comments.append({"id": 200 + len(self.comments), "body": text})
-            return ""
-        if args[:3] == ["api", "-X", "PATCH"]:
-            cid = int(args[3].rsplit("/", 1)[1])
-            text = json.loads(Path(args[args.index("--input") + 1]).read_text())["body"]
-            next(c for c in self.comments if c["id"] == cid)["body"] = text
+            self.store.add(9, Path(args[args.index("--body-file") + 1]).read_text())
             return ""
         raise AssertionError(f"unexpected gh call: {cmd}")
 
@@ -142,7 +146,7 @@ class Close(unittest.TestCase):
         self.comment = top / "close.md"
         self.comment.write_text("Merged.\n\n//Claude Code Claude Opus 5.5\n")
 
-        self.gh, self.herdr = FakeGitHub(), FakeHerdr()
+        self.gh, self.herdr = FakeIssue(FakeGitHub().install(self)), FakeHerdr()
         real_run = epic_slice.run
 
         def run(cmd, *a, **kw):
@@ -155,7 +159,7 @@ class Close(unittest.TestCase):
         patch = mock.patch.object(epic_slice, "run", run)
         patch.start()
         self.addCleanup(patch.stop)
-        today = mock.patch.object(epic_slice, "today", lambda: "2026-12-10")
+        today = mock.patch.object(slice_comments, "today", lambda: "2026-12-10")
         today.start()
         self.addCleanup(today.stop)
         here = os.getcwd()
@@ -209,8 +213,8 @@ class Close(unittest.TestCase):
         tip = self.git(self.main, "rev-parse", "epic/x")
         self.git(self.main, "merge-base", "--is-ancestor", self.slice_head, tip)
         self.assertEqual(self.git(self.main, "rev-parse", "origin/epic/x"), tip)
-        self.assertEqual(self.gh.comments[-1]["body"], self.comment.read_text())
-        pin = self.gh.comments[1]["body"]
+        self.assertEqual(self.gh.comments()[-1], self.comment.read_text())
+        pin = self.gh.store.body(self.gh.pin)
         line = f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as {tip[:8]}"
         self.assertIn(line, pin)
         self.assertLess(pin.index(line), pin.index("//Claude Code"))
@@ -257,10 +261,10 @@ class Close(unittest.TestCase):
         rc, out = self.close("--push")
         self.assertEqual(rc, 0, out)
         self.assertIn(f"merged as {merge[:8]}", out)
-        log = [line for line in self.gh.comments[1]["body"].splitlines() if "merged into" in line]
+        log = [line for line in self.gh.store.body(self.gh.pin).splitlines() if "merged into" in line]
         self.assertEqual(log, [f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as"
                                f" {merge[:8]}, pushed; met 1,3 of 4."], out)
-        posted = [c for c in self.gh.comments if c["body"] == self.comment.read_text()]
+        posted = [c for c in self.gh.comments() if c == self.comment.read_text()]
         self.assertEqual(len(posted), 1, out)
 
     def test_a_fenced_block_under_acceptance_is_not_a_heading_or_a_box(self):
@@ -295,7 +299,7 @@ class Close(unittest.TestCase):
         self.assertEqual(self.git(self.main, "rev-parse", "epic/x"), self.base_before, out)
         self.assertIn(f"- 2026-12-10 {self.base_before[:8]}: merged into epic/x as"
                       f" {self.base_before[:8]}, pushed; met 1,3 of 4.",
-                      self.gh.comments[1]["body"])
+                      self.gh.store.body(self.gh.pin))
         self.assertIn("- [x] one", self.gh.body)
 
     def test_no_push_without_push(self):
@@ -305,7 +309,7 @@ class Close(unittest.TestCase):
         self.assertNotEqual(tip, self.base_before, out)
         self.assertEqual(self.git(self.origin, "rev-parse", "epic/x"), self.base_before, out)
         self.assertIn("OK   push: not pushed (no --push)", out)
-        self.assertIn(f"as {tip[:8]}, NOT pushed; met 1,3 of 4.", self.gh.comments[1]["body"])
+        self.assertIn(f"as {tip[:8]}, NOT pushed; met 1,3 of 4.", self.gh.store.body(self.gh.pin))
 
     def test_a_rerun_after_a_fast_forward_does_not_name_a_later_slices_merge(self):
         # Slice A reaches the base by a fast-forward: no merge commit of its own.
@@ -321,7 +325,7 @@ class Close(unittest.TestCase):
         rc, out = self.close()
         self.assertEqual(rc, 0, out)
         self.assertIn(f"recorded as its tip {self.slice_head[:8]}", out)
-        log = [line for line in self.gh.comments[1]["body"].splitlines() if "merged into" in line]
+        log = [line for line in self.gh.store.body(self.gh.pin).splitlines() if "merged into" in line]
         self.assertEqual(log, [f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as"
                                f" {self.slice_head[:8]}, NOT pushed; met 1,3 of 4."], out)
 

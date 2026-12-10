@@ -91,7 +91,6 @@ to do); 2 refused before anything changed.
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
 import re
@@ -103,9 +102,9 @@ from pathlib import Path
 
 from accept_slice import STAMP_PATHS, porcelain_paths
 from epic_worktree import StepFailed, checked_out_in
-from make_brief import pin_marker
+import slice_comments
+from slice_comments import GitHubError, PinError
 
-ATTEMPT_HEADING = "### Attempt log"
 IN_PROGRESS = "in-progress"
 BOX_RE = re.compile(r"^(\s*[-*+] \[)([ xX])(\])")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
@@ -114,14 +113,6 @@ FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 class Refused(Exception):
     """A precondition failed before anything changed; exit 2."""
-
-
-class PinError(Exception):
-    """The slice's pin is missing, ambiguous, or has no attempt log."""
-
-
-def today() -> str:
-    return datetime.date.today().isoformat()
 
 
 def run(cmd: list[str], cwd: Path | None = None, strip: bool = True) -> str:
@@ -143,97 +134,6 @@ def _write_temp(text: str, suffix: str) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
     return Path(name)
-
-
-# --- the pin and its attempt log (also used by accept_slice.py --log) ---------
-
-def issue_comments(issue: int, cwd: Path | None = None) -> list[dict]:
-    """Every comment on the issue, oldest first, across all pages."""
-    pages = json.loads(run(["gh", "api", "--paginate", "--slurp",
-                            f"repos/{{owner}}/{{repo}}/issues/{issue}/comments"], cwd=cwd))
-    return [comment for page in pages for comment in page]
-
-
-def find_pin(issue: int, slug: str, cwd: Path | None = None) -> dict:
-    """The one comment starting with the slice's pin marker, as make_brief.py
-    finds it. PinError when there is none, several, or no attempt log."""
-    marker = pin_marker(slug)
-    pins = [c for c in issue_comments(issue, cwd) if c["body"].startswith(marker)]
-    if not pins:
-        raise PinError(f"no comment on #{issue} starts with {marker}")
-    if len(pins) > 1:
-        raise PinError(f"{len(pins)} comments on #{issue} start with {marker}; keep one pin")
-    if ATTEMPT_HEADING not in (line.strip() for line in pins[0]["body"].splitlines()):
-        raise PinError(f"the pin {marker} on #{issue} has no '{ATTEMPT_HEADING}' heading")
-    return pins[0]
-
-
-def _attempt_section(lines: list[str]) -> range:
-    """Indexes of the lines under the attempt-log heading, up to the next
-    heading, signature or marker."""
-    start = next(i for i, text in enumerate(lines) if text.strip() == ATTEMPT_HEADING)
-    end = start + 1
-    while end < len(lines) and not lines[end].strip().startswith(("#", "//", "<!--")):
-        end += 1
-    return range(start + 1, end)
-
-
-def attempt_lines(body: str) -> list[str]:
-    """The attempt log's non-empty lines."""
-    lines = body.split("\n")
-    return [lines[i] for i in _attempt_section(lines) if lines[i].strip()]
-
-
-def with_attempt(body: str, line: str, key: str | None = None) -> str:
-    """The pin body with `line` as the last entry of its attempt log: below the
-    heading's existing lines, above the blank line and the signature. The
-    signature is never touched, so it is never stacked. A log line containing
-    `key` (default: the line itself) is the same entry: it is replaced by
-    `line` in place, and the body is unchanged when they are equal."""
-    key = key or line.strip()
-    lines = body.split("\n")
-    section = _attempt_section(lines)
-    for i in section:
-        if key in lines[i]:
-            lines[i] = line
-            return "\n".join(lines)
-    last = max((i for i in section if lines[i].strip()), default=section.start - 1)
-    lines.insert(last + 1, line)
-    return "\n".join(lines)
-
-
-def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
-                   key: str | None = None) -> str:
-    """Put `line` in the slice pin's attempt log (with_attempt(), so `key`
-    names an entry to replace), read it back, and say what happened. Raises
-    PinError or StepFailed; each message says whether the pin was edited."""
-    where = f"the attempt log of {pin_marker(slug)} on #{issue}"
-    try:
-        pin = find_pin(issue, slug, cwd)
-    except StepFailed as err:
-        raise StepFailed(f"reading the pin failed, nothing written to {where}: {err}") from None
-    replacing = any((key or line.strip()) in text for text in attempt_lines(pin["body"]))
-    body = with_attempt(pin["body"], line, key)
-    if body == pin["body"]:
-        return f"already in {where}"
-    payload = _write_temp(json.dumps({"body": body}), ".json")
-    try:
-        run(["gh", "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{pin['id']}",
-             "--input", str(payload)], cwd=cwd)
-    except StepFailed as err:
-        raise StepFailed(f"the pin edit failed, nothing written to {where}: {err}") from None
-    finally:
-        payload.unlink()
-    # A bad write can return 200: check the line is on the comment now. From
-    # here the PATCH went through, so a failure cannot say "nothing written".
-    unsure = f"the pin was edited, but {{}}; read {where} before adding the line by hand"
-    try:
-        after = next((c for c in issue_comments(issue, cwd) if c["id"] == pin["id"]), None)
-    except StepFailed as err:
-        raise StepFailed(unsure.format(f"reading it back failed ({err})")) from None
-    if after is None or line not in after["body"]:
-        raise StepFailed(unsure.format("the read-back does not show the line"))
-    return f"{'replaced the entry in' if replacing else 'appended to'} {where}"
 
 
 # --- acceptance criteria -------------------------------------------------------
@@ -442,7 +342,7 @@ def preflight(args: argparse.Namespace) -> Plan:
     boxes = criteria(view["body"])
     met = parse_met(args.met, len(boxes))
     try:
-        find_pin(args.issue, args.slug, base_wt)
+        slice_comments.find_pin(args.issue, args.slug, attempt_log=True)
     except PinError as err:
         raise Refused(str(err)) from None
     tabs = resolve_tabs([t for t in args.tabs.split(",") if t.strip()]) if args.tabs else []
@@ -589,8 +489,8 @@ def do_tick(plan: Plan) -> str:
 
 
 def do_comment(plan: Plan) -> str:
-    if any(c["body"].strip() == plan.comment.strip()
-           for c in issue_comments(plan.issue, plan.base_wt)):
+    if any(c.body.strip() == plan.comment.strip()
+           for c in slice_comments.github().comments(plan.issue)):
         return "a comment with this text is already on the issue; not posted again"
     path = _write_temp(plan.comment, ".md")
     try:
@@ -622,15 +522,15 @@ def do_pin(plan: Plan, pushed: bool) -> str:
     # wrote it: the slice head and the merge commit identify it.
     key = f"{plan.branch_sha[:8]}: merged into {plan.base} as {plan.merge_sha[:8]},"
     met = ",".join(map(str, plan.met))
-    line = (f"- {today()} {key} {'pushed' if pushed else 'NOT pushed'};"
+    line = (f"- {slice_comments.today()} {key} {'pushed' if pushed else 'NOT pushed'};"
             f" met {met} of {plan.count}.")
-    existing = [text for text in attempt_lines(find_pin(plan.issue, plan.slug, plan.base_wt)["body"])
-                if key in text]
+    pin = slice_comments.find_pin(plan.issue, plan.slug, attempt_log=True)
+    existing = [text for text in slice_comments.attempt_lines(pin.body) if key in text]
     if existing:
         if not (pushed and f"{key} NOT pushed;" in existing[0]):
             return f"the attempt log already records merge {plan.merge_sha[:8]}; left alone"
         line = existing[0].replace(f"{key} NOT pushed;", f"{key} pushed;")
-    return append_attempt(plan.issue, plan.slug, line, plan.base_wt, key=key)
+    return slice_comments.append_attempt(plan.issue, plan.slug, line, key=key)
 
 
 def do_worktree(plan: Plan) -> str:
@@ -711,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as err:
         print(f"[epic-slice] REFUSED: {err}; nothing was changed", file=sys.stderr)
         return 2
-    except StepFailed as err:
+    except (StepFailed, GitHubError) as err:
         print(f"[epic-slice] REFUSED: a read before the merge failed: {err}; nothing was changed",
               file=sys.stderr)
         return 2
