@@ -825,6 +825,18 @@ _Avoid_: a runbook ticket per board, copying rows from the sheet into a ticket, 
 The one sub-issue that carries an epic's whole verification tail: the bench rows to replay, the handful of measurements not on a sheet, the audit lines that decide closure, and the closure PR. Sized by AGENTS.md "Verification Scale": rows that earn their place, no criterion the bench cannot measure today, no bookkeeping checkboxes, a visible "Cut on purpose" table. Every box ticked closes it.
 _Avoid_: runbook ticket, audit ticket, integration-readiness ticket, gathering ticket, a verification tail spread across several sub-issues
 
+**Pin**:
+The one comment on a slice's issue that the coordinator writes and the slice's tools read. It starts with the slice's pin marker and carries the `--fenced` line that the slice gate enforces, plus the slice's **Attempt Log**. A slice has exactly one Pin: a second one is refused, never chosen between. The worker reads it after the issue body, because ticket knowledge lives there and not in the brief (#612).
+_Avoid_: coordinator note, slice comment (unqualified), fences or attempt history kept in the brief
+
+**Status Comment**:
+The one comment on a slice's issue that the worker writes and keeps editing. It starts with the slice's status marker and ends in `WORKER_DONE: ok` or `WORKER_DONE: blocked`, the line the waiter reads as done. A trailing signature is not that line. Exactly one per slice, like the Pin: a second one is refused rather than read. Not the epic's own evolving status comment, which carries the frontier state and is not a slice's (#612).
+_Avoid_: a new comment per worker update, the epic's frontier comment called a Status Comment, done signal read from any line but the last
+
+**Attempt Log**:
+The `### Attempt log` section of a slice's **Pin**: one line per attempt, review verdict and merge (date, agent, commit, verdict), each written and then read back before the write is reported. A line for an entry that is already there replaces that line in place, so a re-run never stacks a duplicate (#612).
+_Avoid_: attempt history in the worker's report only, an unverified write, a second attempt log in another comment
+
 **Soak Driver**:
 One named scenario the soak harness runs against a controller — SSE soak, reconnect storm, C6-reset recovery. Each yields its own verdict, and each may be **Unavailable** on a given Image Mode.
 _Avoid_: test, scenario, mode, check
