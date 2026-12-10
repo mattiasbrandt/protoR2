@@ -32,7 +32,9 @@ the patch releases, whose notes live on their own GitHub Release.
   the dome pin.** It cannot hear that rate, so the dome never turned. The
   droid now runs it on the dome pin, R/C mode, and the log says why. Your
   saved settings stay as they are. To turn the dome, rewire the SyRen to the
-  dome pin in R/C mode, or set the Sabertooth and the droid to 38400 or
+  dome pin in R/C mode and choose "On the dome pin" in Configuration, or set
+  the Sabertooth and the droid to 38400 or slower. Moving the Foot Drive onto
+  a Sabertooth beside such a SyRen is refused until its baud is 38400 or
   slower.
 
 ## [1.9.0] - 2026-12-09
