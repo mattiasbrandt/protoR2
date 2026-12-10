@@ -58,20 +58,19 @@ prompt that did land; on a stall it prints the agent's screen and does not
 re-send. TUI only for now: the Herdr app path refuses.
 
 One live agent per dispatch (#605): --brief reads the brief's status marker
-(`<!-- worker-status-<n>-<s> -->`, slice_comments.status_marker) for the
-issue and slug, and
-its role from the review file only a reviewer brief names
+(`<!-- worker-status-<n>-<s> -->`, slice_comments.status_marker) for the issue
+and slug, and its role from the review file only a reviewer brief names
 (`/tmp/review-<n>-<s>.md`, make_brief.review_file(issue, slug), which fills
-reviewer-brief.md's {REVIEW_FILE} and appears nowhere in worker-brief.md):
-a value make_brief computes per slice, rather than a line of the templates'
-prose, which the skill text is free to reword. While an agent started for that issue, slug and role
-is still open, it refuses, printing that agent's name and the --prompt-file
-line that sends it the work instead: a rework goes to the agent that holds the
-context, not a cold one. --replaces <old-name> overrides the refusal for that
-one live agent, and logs the hand-over. A worker and its reviewer are two
-roles, and two slices of one issue are two slugs, so neither blocks the
-other. A brief without the marker (written by hand) starts unguarded and says
-so.
+reviewer-brief.md's {REVIEW_FILE} and appears nowhere in worker-brief.md): a
+value make_brief computes per slice, rather than a line of the templates'
+prose, which the skill text is free to reword. While an agent started for that
+issue, slug and role is still open, it refuses, printing that agent's name and
+the --prompt-file line that sends it the work instead: a rework goes to the
+agent that holds the context, not a cold one. --replaces <old-name> overrides
+the refusal for that one live agent, and logs the hand-over. A worker and its
+reviewer are two roles, and two slices of one issue are two slugs, so neither
+blocks the other. A brief without the marker (written by hand) starts
+unguarded and says so.
 
 The record behind it is /tmp/protor2-agents.json: Herdr knows agent names,
 not issues, so each start under --brief writes {name, issue, slug, role,

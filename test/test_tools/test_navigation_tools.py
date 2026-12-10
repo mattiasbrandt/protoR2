@@ -316,6 +316,19 @@ class WaitWorker(unittest.TestCase):
                 self.assertIn(str(second), err)
         self.assertEqual(self.gh.patches, [])
 
+    def test_a_failed_read_is_retried_and_the_wait_goes_on_to_the_token(self):
+        # GitHub answers 5xx for minutes at a time (2026-10-07): one failed
+        # read is not a verdict, so the loop says so and reads again.
+        mod = self._mod()
+        self.status("WORKER_DONE: ok\n")
+        self.gh.fail_read = lambda n: n == 1
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main([*WORKER, "--timeout", "5", "--interval", "0"])
+        self.assertEqual((code, out.getvalue().strip()), (0, "WORKER_DONE: ok"))
+        self.assertIn("reading #1 failed", err.getvalue())
+        self.assertIn("retrying", err.getvalue())
+
     def test_clear_done_alone_clears_and_exits_without_waiting(self):
         mod = self._mod()
         cid = self.status("report\nWORKER_DONE: ok\n")

@@ -15,10 +15,11 @@ It also reads the slice's Pin (the coordinator comment starting with the pin
 marker, through tools/slice_comments.py) and refuses without one, with
 several, or when that pin has no `--fenced` line. The line is slice_verify's
 own flag: `--fenced <pathspecs>`, comma-separated, on a line of its own,
-repeatable, and a bare `--fenced` for a slice with no fences. The pathspecs go into the brief's gate command as
-`--fenced '<a>,<b>'` ({FENCED}), so the gate rejects an edit to a fenced path
-rather than a prose fence the worker may not read (#543's pin had a
-"### Fences" paragraph and its gate ran with none). When those fences cover
+repeatable, and a bare `--fenced` for a slice with no fences. The pathspecs
+go into the brief's gate command as `--fenced '<a>,<b>'` ({FENCED}), so the
+gate rejects an edit to a fenced path rather than a prose fence the worker
+may not read (#543's pin had a "### Fences" paragraph and its gate ran with
+none). When those fences cover
 data/web_api.js and the issue body declares a new Setting, it warns: the
 Setting's SETTING_WORDS line lives there (#579 was blocked on it).
 
