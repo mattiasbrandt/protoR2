@@ -732,9 +732,10 @@ Keep one evolving status comment per epic with the frontier state (running /
 in review / rework / merged), written with
 `python3 tools/epic_slice.py status <n> --body-file <file>`: it posts the
 `<!-- agent-status -->` comment or edits it and reads the edit back. Keep it
-under about 20 KB; the tool refuses a body past that. Then post the current
-body as a new history comment and reset the evolving one to the frontier.
-History comments are append-only.
+under about 20 KB; the tool refuses a body past that. Then cut the body to the
+frontier and add `--rotate`: the old body is posted first as a history comment
+under `<!-- agent-status-history -->`, so the live comment stays the only one
+with the marker. History comments are append-only.
 
 A worker is done when the last line of its status comment is `WORKER_DONE: ok`
 or `WORKER_DONE: blocked` (a trailing `//` signature does not count). The gate

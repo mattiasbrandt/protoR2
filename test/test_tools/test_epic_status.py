@@ -43,11 +43,12 @@ class Status(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.file = Path(tmp.name) / "status.md"
 
-    def status(self, text):
+    def status(self, text, rotate=False):
         self.file.write_text(text)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = epic_slice.main(["status", "7", "--body-file", str(self.file)])
+            rc = epic_slice.main(["status", "7", "--body-file", str(self.file),
+                                  *(["--rotate"] if rotate else [])])
         return rc, out.getvalue() + err.getvalue()
 
     def test_with_none_it_posts_one_starting_with_the_marker(self):
@@ -77,6 +78,39 @@ class Status(unittest.TestCase):
         rc, out = self.status(SIGNED)
         self.assertEqual(rc, 1, out)
         self.assertIn("unconfirmed", out)
+
+    def test_rotate_keeps_the_old_body_as_history_and_the_live_comment_stays_unique(self):
+        old = f"{MARKER}\nlong frontier\n\n//Claude Code Opus 5.5\n"
+        live = self.gh.add(7, old)
+        rc, out = self.status(f"{MARKER}\n{SIGNED}", rotate=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.posted, [old.replace(MARKER, epic_slice.EPIC_HISTORY_MARKER, 1)])
+        self.assertFalse(self.posted[0].startswith(MARKER))
+        self.assertEqual(self.gh.body(live), f"{MARKER}\n{SIGNED}")
+        # The next update still finds the one live comment and edits it.
+        nxt = f"{MARKER}\nnext frontier\n\n//Claude Code Opus 5.5\n"
+        rc, out = self.status(nxt)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.gh.body(live), nxt)
+        self.assertEqual(len(self.posted), 1)
+
+    def test_a_failed_history_post_leaves_the_live_comment_as_it_was(self):
+        old = f"{MARKER}\nlong frontier\n\n//Claude Code Opus 5.5\n"
+        live = self.gh.add(7, old)
+
+        def failing(cmd, *a, **kw):
+            raise epic_slice.StepFailed("gh issue comment exited 1\nHTTP 502")
+
+        with mock.patch.object(epic_slice, "run", failing):
+            rc, out = self.status(SIGNED, rotate=True)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.gh.body(live), old)
+        self.assertEqual(self.gh.patches, [])
+
+    def test_the_size_refusal_names_rotate(self):
+        rc, out = self.status("x" * (epic_slice.STATUS_SIZE_BYTES + 1) + "\n//sig\n")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--rotate", out)
 
     def test_refused_with_nothing_written(self):
         cases = {

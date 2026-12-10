@@ -4,7 +4,7 @@
     python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
                                 --met <i,j,...|all> --comment-file <file>
                                 [--tabs <label,...>] [--message <merge subject>] [--push]
-    python3 tools/epic_slice.py status <n> --body-file <file>
+    python3 tools/epic_slice.py status <n> --body-file <file> [--rotate]
 
 WHY THIS EXISTS
 ---------------
@@ -97,9 +97,12 @@ signature; the marker is put first when the file does not start with it. With
 no such comment on the issue it posts one; with one, it edits it through
 slice_comments.edit_comment(), which reads the edit back; with several it
 refuses, naming them, as the Pin and the Status Comment do. A body past
-STATUS_SIZE_BYTES is refused: post the current body as a history comment and
-reset this one to the frontier first. Exit 0 written or already that text, 1
-the write failed or is unconfirmed, 2 refused with nothing written.
+STATUS_SIZE_BYTES is refused. --rotate keeps history: it first posts the
+current body as a new comment whose first line is `<!-- agent-status-history -->`
+(which the find above never matches, so the live comment stays the only one),
+then writes the new body into the live comment. Exit 0 written or already that
+text, 1 a write failed or is unconfirmed (a failed history post leaves the live
+comment as it was), 2 refused with nothing written.
 """
 
 from __future__ import annotations
@@ -121,6 +124,9 @@ from slice_comments import GitHubError, PinError
 
 IN_PROGRESS = "in-progress"
 EPIC_STATUS_MARKER = "<!-- agent-status -->"
+# A rotated-out status body's first line: not EPIC_STATUS_MARKER, so the live
+# comment stays the only one that starts with it.
+EPIC_HISTORY_MARKER = "<!-- agent-status-history -->"
 # The skill keeps the evolving comment under about 20 KB (Reporting).
 STATUS_SIZE_BYTES = 20_000
 BOX_RE = re.compile(r"^(\s*[-*+] \[)([ xX])(\])")
@@ -609,7 +615,19 @@ def signed_file(path: Path, flag: str) -> str:
     return text
 
 
-def status(issue: int, body_file: Path) -> int:
+def _post(issue: int, body: str) -> str:
+    """Post a new comment on the issue; returns its URL."""
+    path = _write_temp(body, ".md")
+    try:
+        # gh in this checkout, as slice_comments runs it: the caller may stand
+        # anywhere.
+        return run(["gh", "issue", "comment", str(issue), "--body-file", str(path)],
+                   cwd=Path(__file__).resolve().parents[1])
+    finally:
+        path.unlink()
+
+
+def status(issue: int, body_file: Path, rotate: bool = False) -> int:
     """Post or edit the epic's one `<!-- agent-status -->` comment (STATUS above)."""
     try:
         body = signed_file(body_file, "--body-file")
@@ -617,8 +635,8 @@ def status(issue: int, body_file: Path) -> int:
             body = f"{EPIC_STATUS_MARKER}\n{body}"
         size = len(body.encode("utf-8"))
         if size > STATUS_SIZE_BYTES:
-            raise Refused(f"the body is {size} bytes, past {STATUS_SIZE_BYTES}: post the current"
-                          " status as a history comment and reset this one to the frontier first")
+            raise Refused(f"the body is {size} bytes, past {STATUS_SIZE_BYTES}: cut it to the"
+                          " frontier, and pass --rotate to keep the current one as history")
         found = [c for c in slice_comments.github().comments(issue)
                  if c.body.startswith(EPIC_STATUS_MARKER)]
         if len(found) > 1:
@@ -634,19 +652,15 @@ def status(issue: int, body_file: Path) -> int:
     what = f"the status comment on #{issue}"
     try:
         if not found:
-            path = _write_temp(body, ".md")
-            try:
-                # gh in this checkout, as slice_comments runs it: the caller
-                # may stand anywhere.
-                url = run(["gh", "issue", "comment", str(issue), "--body-file", str(path)],
-                          cwd=Path(__file__).resolve().parents[1])
-            finally:
-                path.unlink()
-            print(f"[epic-slice] OK   status: posted {url}".rstrip())
+            print(f"[epic-slice] OK   status: posted {_post(issue, body)}".rstrip())
             return 0
         if found[0].body.replace("\r\n", "\n") == body.replace("\r\n", "\n"):
             print(f"[epic-slice] OK   status: {what} already says this; left as is")
             return 0
+        if rotate:
+            history = EPIC_HISTORY_MARKER + found[0].body[len(EPIC_STATUS_MARKER):]
+            print(f"[epic-slice] OK   status: kept the old body as history: {_post(issue, history)}"
+                  .rstrip())
         slice_comments.edit_comment(issue, found[0].id, body, what=what)
     except (StepFailed, GitHubError, slice_comments.UnconfirmedEdit) as err:
         print(f"[epic-slice] FAIL status: {err}", file=sys.stderr)
@@ -674,13 +688,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("issue", type=int, help="the epic's issue")
     s.add_argument("--body-file", required=True, type=Path,
                    help="the whole new body, ending in a // signature")
+    s.add_argument("--rotate", action="store_true",
+                   help="first post the current body as an <!-- agent-status-history --> comment")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "status":
-        return status(args.issue, args.body_file)
+        return status(args.issue, args.body_file, args.rotate)
     try:
         plan = preflight(args)
     except Refused as err:
