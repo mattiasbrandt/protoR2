@@ -363,9 +363,9 @@ void addActiveMemberFields(JsonDocument& doc) {
     // and for the SyRen 10 on the dome pin, `de_packet_serial` for the SyRen
     // sharing the Sabertooth's wire. Saved and running differ after a reboot
     // that is still to come, and where a SyRen 10 was stored on the shared
-    // wire beside a Foot Drive that cannot carry it, which boots it on the
-    // dome pin (domeRotationBindMember()). Only an image with the member
-    // setting has one to report.
+    // wire beside a Foot Drive that cannot carry it or at a baud it cannot
+    // hear, which boots it on the dome pin (domeRotationBindMember()). Only
+    // an image with the member setting has one to report.
     const ActiveDomeRotationMember& domeRotation = domeRotationActiveMember();
     if (domeRotation.part != nullptr) {
         components["domeRotation"]["activeMember"] = domeRotation.part->id;

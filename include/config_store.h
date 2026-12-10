@@ -314,8 +314,10 @@ struct SystemConfig {
     // kSabertoothBauds (include/sabertooth_baud.h), 0 for the factory 9600,
     // never the rate itself. Written by the footDriveBaud Setting on an image
     // that carries the Sabertooth (src/config_settings.cpp); elsewhere it stays
-    // 0. Read once, when DriveTask opens the UART, so a saved rate takes effect
-    // at the next boot. Only matches the droid to the controller: the droid
+    // 0. Read at boot, when DriveTask opens the UART and when the Dome
+    // Rotation member is bound (a SyRen 10 on the shared wire binds only at a
+    // rate it hears, #612), so a saved rate takes effect at the next boot.
+    // Only matches the droid to the controller: the droid
     // never writes the controller's own baud (#562).
     uint8_t sabertooth_baud;
     // How a Dome Rotation member wired more than one way is wired (#607): a
