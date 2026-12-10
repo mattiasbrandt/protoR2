@@ -924,10 +924,11 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     // (syrenSharedWireVerdict(), include/dome_rotation_member.h, #612): the
     // rule says why a pair fails, and the door picks what happens and the
     // words. Asked through syrenStoredPairVerdict(), which GET /api/config
-    // asks of the saved Settings too (#614). Judged on what will be stored - each Setting as this request
-    // sent it, else as stored - as the dome pulses are, so a request that
-    // changes several to a pair that works is taken. The rule is asked again
-    // after the Foot Drive's move below, never from an answer taken before it.
+    // asks of the saved Settings too (#614). Judged on what will be stored -
+    // each Setting as this request sent it, else as stored - as the dome
+    // pulses are, so a request that changes several to a pair that works is
+    // taken. The rule is asked again after the Foot Drive's move below, never
+    // from an answer taken before it.
     const bool domeMemberSent = configParamHas(params, "domeRotationMember");
     const bool domeProtocolSent = configParamHas(params, "domeRotationProtocol");
 
