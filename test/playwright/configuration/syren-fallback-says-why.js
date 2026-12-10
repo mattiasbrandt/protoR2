@@ -112,7 +112,9 @@ lib.runCheck({
     });
     const shot = async (name) => {
       const box = page.locator(step);
-      await box.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      // Clear of the shell's sticky status bar, which would cover the
+      // step's top, where its restart notice sits.
+      await box.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 120));
       await box.screenshot({ path: `${ARTIFACTS}/${name}.png` });
     };
 
