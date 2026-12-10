@@ -433,7 +433,7 @@ void domeRotationTask(void* pvParameters) {
         taskENTER_CRITICAL(&robotStateMux);
         bool estop = robotState.estop;
         bool sleepMode = robotState.sleepMode;
-        const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+        const bool radioLost = radioLostLocked();
         taskEXIT_CRITICAL(&robotStateMux);
 
         // The estop, or a lost radio holding the line with the SyRen's S2 maybe

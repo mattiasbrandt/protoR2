@@ -200,9 +200,7 @@ void driveTask(void* pvParameters) {
         // for it already, and on the line it held only the dome.
         footKillLineDrive(killLineFrameSent, robotState.estop,
                           footKillLineFailsafe(driveOut.failsafeActive, killLineGateExceptWeb,
-                                               robotState.sbusSignalLost ||
-                                                   robotState.sbusHwFailsafe,
-                                               killLineSyrenOnWire));
+                                               radioLostLocked(), killLineSyrenOnWire));
 #endif
         taskEXIT_CRITICAL(&robotStateMux);
 
