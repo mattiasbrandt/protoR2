@@ -35,7 +35,7 @@ A failure says whether the pin was edited: a failed read or edit wrote
 nothing; a failed read-back after the edit means read the pin before adding
 the line by hand.
 Nothing is logged when the block or the base cannot be read. The pin edit is
-tools/epic_slice.py's, the one home of the attempt-log format.
+tools/slice_comments.py's, the one home of the Attempt Log format.
 
 --allow-gate-edit is the coordinator's, passed only after granting the worker
 --expect-gate-edit in the brief. It is not read from the block: the block's

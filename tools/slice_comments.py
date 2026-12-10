@@ -191,25 +191,25 @@ def fences_from_pin(body: str) -> list[str]:
         try:
             words = shlex.split(match.group(1) or "")
         except ValueError as err:
-            raise PinError(f"pin line {raw.strip()!r}: {err}") from err
+            raise PinError(f"Pin line {raw.strip()!r}: {err}") from err
         if len(words) > 1:
-            raise PinError(f"pin line {raw.strip()!r}: separate pathspecs with commas, not "
+            raise PinError(f"Pin line {raw.strip()!r}: separate pathspecs with commas, not "
                            "spaces (slice_verify reads one comma-separated value per --fenced)")
         fences += [spec for word in words for spec in word.split(",") if spec]
     if not found:
-        raise PinError("the pin has no --fenced line")
+        raise PinError("the Pin has no --fenced line")
     return fences
 
 
 def pin_fences(issue: int, slug: str) -> list[str]:
     """The slice's fences from its Pin; PinError says how to fix the Pin."""
     marker = pin_marker(slug)
-    pin = find_pin(issue, slug, fix=f": post the pin first, starting with that marker and"
+    pin = find_pin(issue, slug, fix=f": post the Pin first, starting with that marker and"
                                     f" carrying {FENCED_FIX}")
     try:
         return fences_from_pin(pin.body)
     except PinError as err:
-        raise PinError(f"#{issue} {marker}: {err}. Fix: give the pin {FENCED_FIX}") from err
+        raise PinError(f"#{issue} {marker}: {err}. Fix: give the Pin {FENCED_FIX}") from err
 
 
 def _attempt_section(lines: list[str]) -> range:
@@ -255,7 +255,7 @@ def append_attempt(issue: int, slug: str, line: str, key: str | None = None) -> 
     try:
         pin = find_pin(issue, slug, attempt_log=True)
     except GitHubError as err:
-        raise GitHubError(f"reading the pin failed, nothing written to {where}: {err}") from None
+        raise GitHubError(f"reading the Pin failed, nothing written to {where}: {err}") from None
     replacing = any((key or line.strip()) in text for text in attempt_lines(pin.body))
     body = with_attempt(pin.body, line, key)
     if body == pin.body:
@@ -335,12 +335,12 @@ def clear_done(issue: int, slug: str) -> str:
     StatusCommentError, GitHubError (nothing written) or UnconfirmedEdit."""
     status = find_status(issue, slug)
     if status is None:
-        return f"no status comment on #{issue} yet; nothing to clear"
+        return f"no Status Comment on #{issue} yet; nothing to clear"
     cleared = cleared_body(status.body)
     if cleared is None:
-        return f"status comment on #{issue} carries no WORKER_DONE line; left as is"
-    edit_comment(issue, status.id, cleared, what=f"the status comment on #{issue}")
-    return f"cleared the WORKER_DONE line from the status comment on #{issue}"
+        return f"the Status Comment on #{issue} carries no WORKER_DONE line; left as is"
+    edit_comment(issue, status.id, cleared, what=f"the Status Comment on #{issue}")
+    return f"cleared the WORKER_DONE line from the Status Comment on #{issue}"
 
 
 # --- the one edit path -----------------------------------------------------------

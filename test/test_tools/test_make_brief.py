@@ -174,7 +174,7 @@ class PinFences(_StubbedPin):
         rc, brief, err = self.brief(_pin("543pwm", "### Fences",
                                          "Do not touch `src/drive_arbiter.cpp` (#540 is in flight)."))
         self.assertEqual((rc, brief), (1, None))
-        self.assertIn("the pin has no --fenced line", err)
+        self.assertIn("the Pin has no --fenced line", err)
         self.assertIn("a bare `--fenced` when nothing is fenced", err)
 
     def test_no_pin_or_another_slices_pin_is_refused(self):

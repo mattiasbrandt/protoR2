@@ -69,7 +69,7 @@ class Pin(unittest.TestCase):
         self.assertEqual(sc.pin_fences(ISSUE, SLUG), [])
 
     def test_a_pin_without_a_usable_fenced_line_is_refused_with_the_fix(self):
-        for text, why in (("Put `--fenced <pathspecs>` in the pin.", "the pin has no --fenced line"),
+        for text, why in (("Put `--fenced <pathspecs>` in the pin.", "the Pin has no --fenced line"),
                           ("--fenced src/a.cpp src/b.cpp", "separate pathspecs with commas")):
             with self.subTest(text=text):
                 gh = FakeGitHub().install(self)
