@@ -20,7 +20,8 @@ WHAT IT DOES, IN ORDER
 Before anything changes, it refuses (exit 2, nothing changed) when:
   - <base> is the repository's default branch (origin/HEAD, or main when
     origin/HEAD is not set): a slice merges into an epic's integration
-    branch, and main takes only a pull request;
+    branch, and main takes only a pull request; or origin/HEAD is set but
+    names no branch of origin, so the default branch cannot be read;
   - --met is not "all" or a list of criterion numbers the issue has. Criteria
     are the checkboxes under the issue body's Acceptance heading, numbered
     from 1 in order, nested boxes included and fenced code blocks skipped;
