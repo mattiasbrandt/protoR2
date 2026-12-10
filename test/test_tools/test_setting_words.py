@@ -59,6 +59,15 @@ constexpr const char* kRcMapRefusalFields[] = {
 };
 """
 
+# The SyRen 10 fallback words GET /api/config gives, and their words, which
+# every case carries unless it is about them (#614).
+DOME_ROTATION = """
+inline constexpr const char* kSyrenSharedWireWords[] = {
+    nullptr,
+    "no_sabertooth",
+};
+"""
+
 RECORD_AND_ACT_WORDS = (
     '    domeDesign: { word: "dome design", path: "droidBuild.domeDesign", applies: "immediate" },\n'
     '    captureUs: { word: "captured width", on: "captureOutput" },\n'
@@ -68,13 +77,14 @@ RECORD_AND_ACT_WORDS = (
 
 
 RC_MAP_WORDS = '    "map.channel": { word: "RC Channel" },'
+FALLBACK_WORDS = '    domeRotationProtocol: { fallbacks: { no_sabertooth: "Runs on the dome pin." } },'
 
 
 def web_api(droid: str, row: str, records_and_acts: str = RECORD_AND_ACT_WORDS,
-            rc_map_words: str = RC_MAP_WORDS) -> str:
+            rc_map_words: str = RC_MAP_WORDS, fallback_words: str = FALLBACK_WORDS) -> str:
     return (
         "  const SETTING_WORDS = Object.freeze({\n" + droid + "\n" + records_and_acts + "\n"
-        + rc_map_words + "\n  });\n"
+        + rc_map_words + "\n" + fallback_words + "\n  });\n"
         "  const ROW_SETTING_WORDS = Object.freeze({\n" + row + "\n  });\n"
     )
 
@@ -96,7 +106,10 @@ def fixtures(tmp: str, outputs: str = OUTPUTS) -> dict:
     patch.write_text(outputs)
     rc_map = Path(tmp) / "rc_map_rules.h"
     rc_map.write_text(RC_MAP)
-    return {"records": [record], "acts": acts, "pages": [], "outputs": patch, "rc_map": rc_map}
+    dome_rotation = Path(tmp) / "dome_rotation_member.h"
+    dome_rotation.write_text(DOME_ROTATION)
+    return {"records": [record], "acts": acts, "pages": [], "outputs": patch, "rc_map": rc_map,
+            "dome_rotation": dome_rotation}
 
 
 class Check(unittest.TestCase):
