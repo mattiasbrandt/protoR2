@@ -126,7 +126,7 @@ constexpr bool footKillLineHigh(bool drivePathUp, bool estopLatched, bool failsa
 //     gate layer but WEB_TIMEOUT. The web timeout reaches DriveOutput twice,
 //     as webTimedOut and through the gate's WEB_TIMEOUT layer, so only the
 //     gate itself can give the state without it.
-//   - `radioLost`: robotState.sbusSignalLost || sbusHwFailsafe, which DriveTask
+//   - `radioLost`: radioLostLocked() (include/robot_state.h), which DriveTask
 //     reads under the hook's lock, so a radio loss landing after DriveTask
 //     read the two inputs above is still seen.
 //   - `syrenOnDriveWire`: the SyRen 10 is the bound Dome Rotation member, on
@@ -160,7 +160,7 @@ constexpr bool footKillLineFailsafe(bool failsafeActive, bool failsafeExceptWebT
 //     can prove both boards.
 //   - `syrenBound`: domeRotationBoundIsSyren(), the SyRen 10 on the
 //     Sabertooth's packet-serial wire, whose S2 the line may run to.
-//   - `radioLost`: robotState.sbusSignalLost || sbusHwFailsafe, the radio-loss
+//   - `radioLost`: radioLostLocked() (include/robot_state.h), the radio-loss
 //     input footKillLineFailsafe() reads. It includes boot before the first
 //     radio frame, when setup() raises the SBUS_WATCHDOG layer for a drive
 //     receiver.
