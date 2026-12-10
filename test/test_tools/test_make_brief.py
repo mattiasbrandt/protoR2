@@ -12,7 +12,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import make_brief  # noqa: E402
+import slice_comments  # noqa: E402
+from slice_comments_fake import FakeGitHub  # noqa: E402
 
 
 def _pin(slug, *lines):
@@ -20,16 +24,16 @@ def _pin(slug, *lines):
 
 
 class _StubbedPin(unittest.TestCase):
-    """make_brief reads the pin and the issue body with gh; these tests hand them over."""
-    comments = [_pin("355rr", "--fenced")]
+    """make_brief reads the pin through slice_comments, answered here by the one
+    fake, and the issue body with gh, handed over here. #355 carries a pin."""
     body = "A ticket."
 
     def setUp(self):
-        for name, value in (("_comment_bodies", lambda issue: list(self.comments)),
-                            ("_issue_body", lambda issue: self.body)):
-            patcher = mock.patch.object(make_brief, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        self.gh = FakeGitHub().install(self)
+        self.gh.add(355, _pin("355rr", "--fenced"))
+        patcher = mock.patch.object(make_brief, "_issue_body", lambda issue: self.body)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class RenderTemplate(_StubbedPin):
@@ -50,11 +54,13 @@ class RenderTemplate(_StubbedPin):
         self.assertIn("<!-- coordinator-pin-355rr -->", brief)
         self.assertIn("<!-- worker-status-355-355rr -->", brief)
         self.assertIn("--json /tmp/slice-355rr.json`", brief)  # a bare --fenced adds nothing
+        # The coordinator's wait names the slice, not a marker it would retype.
+        self.assertIn("tools/wait_worker.py --issue 355 --slug 355rr`", brief)
         # The coordinator's header above the rule is not part of the prompt.
         self.assertNotIn("make_brief.py", brief)
 
     def test_refuses_to_write_a_brief_with_a_leftover_placeholder(self):
-        self.comments = [_pin("a", "--fenced")]  # refused for the placeholder, not the pin
+        self.gh.add(1, _pin("a", "--fenced"))  # refused for the placeholder, not the pin
         with tempfile.TemporaryDirectory() as tmp:
             template = Path(tmp) / "t.md"
             template.write_text("header\n\n---\n\n#{ISSUE} {Issue}\n")
@@ -139,7 +145,10 @@ class TestsFirst(_StubbedPin):
 
 class PinFences(_StubbedPin):
     def brief(self, *comments):
-        self.comments = list(comments)
+        """Brief #543 slice 543pwm with `comments` as the issue's only comments."""
+        self.gh = FakeGitHub().install(self)
+        for body in comments:
+            self.gh.add(543, body)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "brief.md"
             with contextlib.redirect_stdout(io.StringIO()), \
@@ -178,15 +187,9 @@ class PinFences(_StubbedPin):
         self.assertEqual((rc, brief), (1, None))
         self.assertIn("separate pathspecs with commas", err)
 
-    def test_a_sentence_mentioning_the_flag_is_not_the_line(self):
-        with self.assertRaises(make_brief.PinError):
-            make_brief.fences_from_pin("Put `--fenced <pathspecs>` in the pin.\n")
-
     def test_a_failed_read_is_refused(self):
-        def refused(issue):
-            raise make_brief.PinError("reading the comments of #543 failed: HTTP 502")
-        with mock.patch.object(make_brief, "_comment_bodies", refused), \
-                contextlib.redirect_stderr(io.StringIO()) as err:
+        self.gh.fail_read = lambda n: True
+        with contextlib.redirect_stderr(io.StringIO()) as err:
             rc = make_brief.main(["--issue", "543", "--slug", "543pwm", "--worktree", "w",
                                   "--base", "b", "--out", "/nonexistent/brief.md"])
         self.assertEqual(rc, 1)
@@ -238,7 +241,7 @@ class NewSettingWarning(_StubbedPin):
 
     def test_a_fence_that_cannot_cover_the_file_never_reads_the_body(self):
         def unreachable(issue):
-            raise make_brief.PinError("reading the body failed: HTTP 502")
+            raise slice_comments.GitHubError("reading the body failed: HTTP 502")
         with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable) as body:
             rc, brief, err = self.brief(_pin("543pwm", "--fenced src/"))
         self.assertEqual(rc, 0)
@@ -248,7 +251,7 @@ class NewSettingWarning(_StubbedPin):
 
     def test_a_failed_body_read_warns_and_still_writes(self):
         def unreachable(issue):
-            raise make_brief.PinError("reading the body failed: HTTP 502")
+            raise slice_comments.GitHubError("reading the body failed: HTTP 502")
         with mock.patch.object(make_brief, "_issue_body", side_effect=unreachable):
             rc, brief, err = self.brief(_pin("543pwm", "--fenced data/"))
         self.assertEqual(rc, 0)

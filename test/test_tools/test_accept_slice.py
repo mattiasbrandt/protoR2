@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import accept_slice  # noqa: E402
 
@@ -192,28 +193,21 @@ class AcceptSlice(unittest.TestCase):
         self.assertNotIn("gate check failed", out)
 
     def test_log_appends_one_attempt_line_to_the_pin(self):
-        # gh stands in through epic_slice.run, the seam the pin edit goes
-        # through; the pin is a slice's, under its own marker.
-        import epic_slice
-        pin = {"id": 7, "body": ("<!-- coordinator-pin-x -->\n## Pin\n\n### Attempt log\n"
-                                 "- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched.\n"
-                                 "\n//Claude Code Claude Opus 5.5\n")}
-        real_run = epic_slice.run
-
-        def run(cmd, *a, **kw):
-            if cmd[:3] == ["gh", "api", "--paginate"]:
-                return json.dumps([[{"id": 6, "body": "other"}, pin]])
-            if cmd[:4] == ["gh", "api", "-X", "PATCH"]:
-                pin["body"] = json.loads(Path(cmd[cmd.index("--input") + 1]).read_text())["body"]
-                return ""
-            return real_run(cmd, *a, **kw)
-
-        with mock.patch.object(epic_slice, "run", run), \
-                mock.patch.object(epic_slice, "today", lambda: "2026-12-10"):
+        # The issue's comments are the one fake behind slice_comments, the
+        # module the pin edit goes through; the pin is a slice's, under its
+        # own marker.
+        import slice_comments
+        from slice_comments_fake import FakeGitHub
+        gh = FakeGitHub().install(self)
+        gh.add(9, "other")
+        pin = gh.add(9, ("<!-- coordinator-pin-x -->\n## Pin\n\n### Attempt log\n"
+                         "- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched.\n"
+                         "\n//Claude Code Claude Opus 5.5\n"))
+        with mock.patch.object(slice_comments, "today", lambda: "2026-12-10"):
             rc, out = self.run_tool("--log", "9", "--slug", "x", "--agent", "w9")
         self.assertEqual(rc, 0, out)
         head = self.git("rev-parse", "HEAD")[:8]
-        self.assertEqual(pin["body"], (
+        self.assertEqual(gh.body(pin), (
             "<!-- coordinator-pin-x -->\n## Pin\n\n### Attempt log\n"
             "- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched.\n"
             f"- 2026-12-10 w9 {head} ACCEPT 5/5\n"

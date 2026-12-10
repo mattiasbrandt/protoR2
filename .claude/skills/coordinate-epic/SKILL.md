@@ -740,7 +740,7 @@ JSON alone is not that signal: a gate run made mid-slice writes
 watcher fired on exactly that on 2026-10-05. Wait on the comment, adding the
 file when the brief names one: the comment alone says blocked; ok needs the
 gate file to say ok too:
-`python3 tools/wait_worker.py --issue <n> --marker '<!-- worker-status-<n>-<s> -->' [--file /tmp/slice-<s>.json]`.
+`python3 tools/wait_worker.py --issue <n> --slug <s> [--file /tmp/slice-<s>.json]`.
 Pass `--file` only when a gate runs, or the wait never fires; under
 `--new-head` a commit made after the gate run also keeps it from firing, since
 the file then names an older HEAD. An idle pane is not that signal: the gate
@@ -748,13 +748,16 @@ runs in a sibling pane. On a rework the old done line and gate file are still
 there, so the wait starts before you send the rework (the rule below);
 `--clear-done` drops the old done line, and a worker that blocks without
 committing is then seen at once:
-`python3 tools/wait_worker.py --issue <n> --marker '<...>' --clear-done --since "$since" --new-head <worktree> [--file ...]`.
+`python3 tools/wait_worker.py --issue <n> --slug <s> --clear-done --since "$since" --new-head <worktree> [--file ...]`.
 
 **Every wait is `tools/wait_worker.py`, never a hand-written shell loop** (the
 #531 coordinator wrote 14 of them in one session). It waits for the first of
 its events, prints one line naming what fired, and exits 0 ok, 1 blocked, 2
-a failed `--clear-done` or a usage error, 3 timeout. `--clear-done --no-wait`
-only drops the old done line and exits (0, or 2 when the edit failed). A gate
+when it cannot go on, 3 timeout. Exit 2 is a usage error, a `--clear-done`
+that failed or that the read-back does not confirm, or a slice with two
+Status Comments: the wait stops rather than read whichever came first, and
+the message names both comments' ids. `--clear-done --no-wait` only drops the
+old done line and exits (0, or 2 as above). A gate
 run on a worktree's next commit (repeat `--gate` for the first of several
 worktrees):
 `python3 tools/wait_worker.py --gate <worktree>=/tmp/slice-<s>.json [--gate <worktree2>=<json2>]`.

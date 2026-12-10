@@ -4,7 +4,7 @@ Render the worker prompt from this template, never by hand:
 
     python3 tools/make_brief.py --issue <n> --slug <s> --worktree <path> --base <branch>
 
-It fills {ISSUE}, {WORKTREE}, {BASE} (the epic's integration branch),
+It fills {ISSUE}, {SLUG}, {WORKTREE}, {BASE} (the epic's integration branch),
 {PIN_MARKER} (`<!-- coordinator-pin-<s> -->`), {STATUS_MARKER}
 (`<!-- worker-status-<n>-<s> -->`), {GATE_JSON} (`/tmp/slice-<s>.json`,
 the gate block `tools/accept_slice.py` reads) and {FENCED} (` --fenced '<a>,<b>'`
@@ -355,7 +355,7 @@ comment is not a commit, so it may follow the gate). The done signal is the last
 later line that is not the token means the worker is not done. `{GATE_JSON}`
 alone is not the signal: it is written the moment the gate ends, report or
 not. The coordinator waits with
-`python3 tools/wait_worker.py --issue {ISSUE} --marker '{STATUS_MARKER}'`,
+`python3 tools/wait_worker.py --issue {ISSUE} --slug {SLUG}`,
 adding `--file {GATE_JSON}`: the comment's token alone says blocked; ok needs
 the gate file to say ok too. An idle pane is not the signal.
 

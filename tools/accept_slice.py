@@ -55,6 +55,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import slice_comments
+
 # The gate records each verifier's `git hash-object` cut to 12 characters, or
 # "unknown" when the file could not be hashed. A gate older than the trace
 # script writes no trace_script_hash at all.
@@ -289,20 +291,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def log_verdict(worktree: Path, issue: int, slug: str, agent: str, verdict: str) -> bool:
-    """Append the verdict to the slice pin's attempt log; print what happened."""
-    # Imported here, not at the top: epic_slice imports this module for
-    # STAMP_PATHS and porcelain_paths, so a top-level import would be circular.
-    import epic_slice
-
+    """Append the verdict to the slice's Attempt Log; print what happened."""
     try:
         head = git(worktree, "rev-parse", "--short=8", "HEAD").stdout.strip()
-        line = f"- {epic_slice.today()} {agent} {head} {verdict}"
-        print(f"log: {epic_slice.append_attempt(issue, slug, line, cwd=worktree)}")
+        line = f"- {slice_comments.today()} {agent} {head} {verdict}"
+        print(f"log: {slice_comments.append_attempt(issue, slug, line)}")
         return True
-    except (Unreadable, epic_slice.PinError) as err:
+    except (Unreadable, slice_comments.PinError) as err:
         print(f"accept_slice: --log failed, nothing appended: {err}", file=sys.stderr)
         return False
-    except epic_slice.StepFailed as err:
+    except (slice_comments.GitHubError, slice_comments.UnconfirmedEdit) as err:
         # append_attempt's message says whether the PATCH went through.
         print(f"accept_slice: --log failed: {err}", file=sys.stderr)
         return False
