@@ -310,9 +310,9 @@ def triage_verdict(out: dict, writer: bool, body: str,
     if label != "ready-for-agent":
         return label, ""
     why = []
-    if LOCAL_LABEL in labels:
-        why.append(f"it is labelled `{LOCAL_LABEL}`; to hand it to the factory, remove"
-                   f" `{LOCAL_LABEL}`, then add `triage`")
+    local = LOCAL_LABEL in labels
+    if local:
+        why.append(f"it is labelled `{LOCAL_LABEL}`")
     if not writer:
         why.append("it was filed by someone without write access")
     if out.get("touches_firmware") is not False:
@@ -322,7 +322,11 @@ def triage_verdict(out: dict, writer: bool, body: str,
     if not re.search(r"^\s*[-*] \[ \]", body or "", re.MULTILINE):
         why.append("it has no acceptance criteria (`- [ ]`)")
     if why:
-        return "ready-for-human", "Not sent to the implementer: " + "; ".join(why) + "."
+        # The remedy is its own sentence: inside the list it would run into
+        # the next reason and read as the whole fix.
+        remedy = (f" To hand it to the factory, remove `{LOCAL_LABEL}`, then add `triage`."
+                  if local else "")
+        return "ready-for-human", "Not sent to the implementer: " + "; ".join(why) + "." + remedy
     return label, ""
 
 
