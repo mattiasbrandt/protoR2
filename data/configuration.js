@@ -1111,12 +1111,18 @@ const BOARD_LABELS = {
   drawSeg(footProtocol, protocolWords(), PROTOCOL_SETTING);
   drawSeg(footBaud, baudWords(), BAUD_SETTING);
   // A pick of the Foot Drive changes which rows show, and the lineup that
-  // says what the picked product speaks can answer after the config.
+  // says what the picked product speaks can answer after the config. Whether
+  // the Foot Drive and Dome Rotation steps wait for a restart reads the
+  // picker too (WAITING), and the picker is handed the config after
+  // renderFeatures() has painted, so the timing lines are told again here:
+  // without it a wire saved since the boot read as waiting on nothing until
+  // the next save.
   window.ComponentPicker?.onChange?.(() => {
     paintFootSettings();
     paintDomeWireNote();
     paintDomeNeedsFeet();
     paintDomeRewire();
+    notifyTimingChange();
   });
 
   // The Droid Build step, drawn into its host on this surface; guided Setup
