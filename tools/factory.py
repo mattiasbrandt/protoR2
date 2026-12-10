@@ -9,7 +9,7 @@ does and run locally without a Claude session (test/test_tools/test_factory.py).
 Subcommands, each called by one workflow step:
 
     rework-gate     claude-rework.yml: refuse or proceed, claim the label
-    triage-gate     claude-triage.yml: skip sub-issues and triaged issues
+    triage-gate     claude-triage.yml: skip sub-issues, built-locally and triaged issues
     triage-apply    claude-triage.yml: apply the one label and comment
     retro-check     claude-retro.yml: the retro PR touches instructions only
     guard           any Claude task: a marked comment was posted since the start
