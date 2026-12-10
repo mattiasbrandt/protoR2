@@ -62,6 +62,7 @@ class FakeGitHub:
         self.comments = [{"id": 101, "body": "unrelated"}, {"id": 102, "body": PIN}]
         self.calls = []
         self.fail_on = None
+        self.error = epic_slice.StepFailed
 
     def writes(self):
         reads = (["issue", "view"], ["api", "--paginate"])
@@ -70,7 +71,7 @@ class FakeGitHub:
     def __call__(self, cmd):
         self.calls.append(cmd)
         if self.fail_on and self.fail_on(cmd):
-            raise epic_slice.StepFailed(f"{' '.join(cmd)} exited 1\nHTTP 502")
+            raise self.error(f"{' '.join(cmd)} exited 1\nHTTP 502")
         args = cmd[1:]
         if args[:2] == ["issue", "view"]:
             return json.dumps({"body": self.body, "state": "OPEN",
@@ -237,6 +238,52 @@ class Close(unittest.TestCase):
         self.assertIn("FAIL merge", out)
         self.assertEqual(self.git(self.main, "status", "--porcelain"), "", out)
         self.assert_nothing_happened(out)
+
+    def test_a_rerun_after_a_failed_push_records_the_merge_once(self):
+        # Run 1: origin is unreachable, so the push fails and the rest runs.
+        hidden = self.origin.with_name("origin-away.git")
+        self.origin.rename(hidden)
+        rc, out = self.close("--tabs", "w9")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FAIL push", out)
+        merge = self.git(self.main, "rev-parse", "epic/x")
+        # Before the re-run another slice merges, so HEAD is not this merge.
+        hidden.rename(self.origin)
+        self.git(self.main, "checkout", "-q", "-b", "feat/10-y", self.base_before)
+        self.write(self.main, "src/b.txt", "another slice\n")
+        self.commit(self.main, "another slice")
+        self.git(self.main, "checkout", "-q", "epic/x")
+        self.git(self.main, "merge", "-q", "--no-ff", "-m", "Merge #10", "feat/10-y")
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"merged as {merge[:8]}", out)
+        log = [line for line in self.gh.comments[1]["body"].splitlines() if "merged into" in line]
+        self.assertEqual(log, [f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as"
+                               f" {merge[:8]}, pushed; met 1,3 of 4."], out)
+        posted = [c for c in self.gh.comments if c["body"] == self.comment.read_text()]
+        self.assertEqual(len(posted), 1, out)
+
+    def test_a_fenced_block_under_acceptance_is_not_a_heading_or_a_box(self):
+        self.gh.body = ("## Acceptance\n- [ ] one\n```python\n# a comment\n- [ ] in fence\n"
+                        "```\n- [ ] two\n")
+        rc, out = self.close(met="1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("- [x] one", self.gh.body)
+        self.assertIn("- [ ] in fence", self.gh.body)
+        self.assertIn("- [ ] two", self.gh.body)
+        self.assertIn("in-progress", self.gh.labels)
+        self.assertIn("kept in-progress: criteria 2 are open", out)
+
+    def test_an_unexpected_error_in_a_step_is_its_fail_and_the_rest_still_run(self):
+        self.gh.error = OSError
+        self.gh.fail_on = lambda cmd: cmd[1:3] == ["issue", "comment"]
+        rc, out = self.close("--tabs", "w9")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FAIL comment: OSError", out)
+        self.assertIn("OK   pin:", out)
+        self.assertEqual(self.herdr.closed, ["w1:t2"])
+        self.assertFalse(self.wt.exists(), out)
+        self.assertIn("left to do by hand or by a re-run: comment", out)
 
 
 if __name__ == "__main__":

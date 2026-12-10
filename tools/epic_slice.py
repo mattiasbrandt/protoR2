@@ -20,7 +20,8 @@ WHAT IT DOES, IN ORDER
 Before anything changes, it refuses (exit 2, nothing changed) when:
   - --met is not "all" or a list of criterion numbers the issue has. Criteria
     are the checkboxes under the issue body's Acceptance heading, numbered
-    from 1 in order, nested boxes included; the output lists them;
+    from 1 in order, nested boxes included and fenced code blocks skipped;
+    the output lists them;
   - the comment file is missing, empty, or does not end with a `//`
     signature line (the tool cannot know the signer's harness and model);
   - <base> is checked out in no worktree, or that checkout has uncommitted
@@ -35,29 +36,41 @@ Before anything changes, it refuses (exit 2, nothing changed) when:
 
 Then the steps. Each prints OK or FAIL with what it did, and a step whose
 prerequisite failed prints SKIP:
-  merge     `git merge --no-ff <branch>` in the base checkout; on a failure,
-            `git merge --abort`, and the base is left as it was
+  merge     `git merge --no-ff <sha>` in the base checkout, the branch tip the
+            preflight read (a commit pushed to the branch after it does not
+            merge unreviewed); on a failure, `git merge --abort`, and the
+            base is left as it was. A branch already in <base> merges
+            nothing: its merge commit is found in <base>'s history
   verify    `git merge-base --is-ancestor <branch> <base>`
   -- every step below needs merge and verify; they are independent of each
-     other, so one failing does not stop the rest --
+     other, so one failing does not stop the rest, except that worktree
+     needs its tabs closed --
   push      `git push origin <base>`, under the epic's standing push
             approval (AGENTS.md "Push and remote policy"); --no-push for an
             epic without one, and the pin line then says NOT pushed
   tick      ticks only the --met criteria, then reads the body back
   comment   posts the comment file on the issue
   pin       appends "- <date> <slice head>: merged into <base> as <merge>,
-            pushed|NOT pushed; met <list> of <count>" to the pin's attempt log
+            pushed|NOT pushed; met <list> of <count>." to the pin's attempt
+            log. A line already there for that slice head and merge commit
+            is left alone, or, when this run pushed and it says NOT pushed,
+            rewritten in place to say pushed
   label     removes `in-progress` once no criterion of the issue is left
             unticked; with one open (another slice of the issue still
             running), keeps it and says which
   tabs      closes the --tabs tabs (Herdr TUI)
   worktree  restores the version stamps in the slice's worktree, then
-            `git worktree remove` (no --force; the branch is kept)
+            `git worktree remove` (no --force; the branch is kept). Skipped
+            when a tab close failed: an agent may still be running in it
+
+Any error inside a step is that step's FAIL, never a traceback, so the
+remaining steps still run and the list of what is left always prints.
 
 A re-run after a partial failure repeats nothing that already happened: an
-already merged branch, ticked boxes, a comment with the same text and a pin
-line already present are each reported OK and left alone. Drop --tabs from a
-re-run whose tabs were closed: a label that names no tab is refused.
+already merged branch, ticked boxes, a comment with the same text and the pin
+line for that merge are each reported OK and left alone (the pin line's NOT
+pushed becomes pushed when the re-run pushes). Drop --tabs from a re-run whose
+tabs were closed: a label that names no tab is refused.
 
 It does not run the suites and it does not close the issue: the skill's
 Integration section runs the suites on <base> after this, and closes the
@@ -90,6 +103,7 @@ ATTEMPT_HEADING = "### Attempt log"
 IN_PROGRESS = "in-progress"
 BOX_RE = re.compile(r"^(\s*[-*+] \[)([ xX])(\])")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 class Refused(Exception):
@@ -148,61 +162,113 @@ def find_pin(issue: int, slug: str, cwd: Path | None = None) -> dict:
     return pins[0]
 
 
-def with_attempt(body: str, line: str) -> str:
+def _attempt_section(lines: list[str]) -> range:
+    """Indexes of the lines under the attempt-log heading, up to the next
+    heading, signature or marker."""
+    start = next(i for i, text in enumerate(lines) if text.strip() == ATTEMPT_HEADING)
+    end = start + 1
+    while end < len(lines) and not lines[end].strip().startswith(("#", "//", "<!--")):
+        end += 1
+    return range(start + 1, end)
+
+
+def attempt_lines(body: str) -> list[str]:
+    """The attempt log's non-empty lines."""
+    lines = body.split("\n")
+    return [lines[i] for i in _attempt_section(lines) if lines[i].strip()]
+
+
+def with_attempt(body: str, line: str, key: str | None = None) -> str:
     """The pin body with `line` as the last entry of its attempt log: below the
     heading's existing lines, above the blank line and the signature. The
-    signature is never touched, so it is never stacked. Unchanged when the
-    line is already there."""
+    signature is never touched, so it is never stacked. A log line containing
+    `key` (default: the line itself) is the same entry: it is replaced by
+    `line` in place, and the body is unchanged when they are equal."""
+    key = key or line.strip()
     lines = body.split("\n")
-    start = next(i for i, text in enumerate(lines) if text.strip() == ATTEMPT_HEADING)
-    last = start
-    for i in range(start + 1, len(lines)):
-        text = lines[i].strip()
-        if text.startswith(("#", "//", "<!--")):
-            break
-        if text == line.strip():
-            return body
-        if text:
-            last = i
+    section = _attempt_section(lines)
+    for i in section:
+        if key in lines[i]:
+            lines[i] = line
+            return "\n".join(lines)
+    last = max((i for i in section if lines[i].strip()), default=section.start - 1)
     lines.insert(last + 1, line)
     return "\n".join(lines)
 
 
-def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None) -> str:
-    """Append `line` to the slice pin's attempt log, read it back, and say what
-    happened. Raises PinError or StepFailed."""
-    pin = find_pin(issue, slug, cwd)
-    body = with_attempt(pin["body"], line)
+def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
+                   key: str | None = None) -> str:
+    """Put `line` in the slice pin's attempt log (with_attempt(), so `key`
+    names an entry to replace), read it back, and say what happened. Raises
+    PinError or StepFailed; each message says whether the pin was edited."""
+    where = f"the attempt log of {pin_marker(slug)} on #{issue}"
+    try:
+        pin = find_pin(issue, slug, cwd)
+    except StepFailed as err:
+        raise StepFailed(f"reading the pin failed, nothing written to {where}: {err}") from None
+    body = with_attempt(pin["body"], line, key)
     if body == pin["body"]:
-        return f"already in the attempt log of {pin_marker(slug)} on #{issue}"
+        return f"already in {where}"
     payload = _write_temp(json.dumps({"body": body}), ".json")
     try:
         run(["gh", "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{pin['id']}",
              "--input", str(payload)], cwd=cwd)
+    except StepFailed as err:
+        raise StepFailed(f"the pin edit failed, nothing written to {where}: {err}") from None
     finally:
         payload.unlink()
-    # A bad write can return 200: check the line is on the comment now.
-    after = next((c for c in issue_comments(issue, cwd) if c["id"] == pin["id"]), None)
+    # A bad write can return 200: check the line is on the comment now. From
+    # here the PATCH went through, so a failure cannot say "nothing written".
+    unsure = f"the pin was edited, but {{}}; read {where} before adding the line by hand"
+    try:
+        after = next((c for c in issue_comments(issue, cwd) if c["id"] == pin["id"]), None)
+    except StepFailed as err:
+        raise StepFailed(unsure.format(f"reading it back failed ({err})")) from None
     if after is None or line not in after["body"]:
-        raise StepFailed(f"the pin {pin_marker(slug)} on #{issue} does not carry the line after the edit")
-    return f"appended to the attempt log of {pin_marker(slug)} on #{issue}"
+        raise StepFailed(unsure.format("the read-back does not show the line"))
+    return f"{'replaced the entry in' if key and key != line.strip() else 'appended to'} {where}"
 
 
 # --- acceptance criteria -------------------------------------------------------
 
+def _outside_fences(lines: list[str]) -> list[bool]:
+    """Per line, whether it is markdown rather than the inside of a fenced code
+    block: a `# comment` or a `- [ ]` in a fence is neither a heading nor a
+    box. A fence opens with three or more backticks or tildes and closes with
+    at least as many of the same character."""
+    marks, fence = [], None
+    for text in lines:
+        m = FENCE_RE.match(text)
+        if fence is None and m:
+            fence = (m.group(1)[0], len(m.group(1)))
+            marks.append(False)
+        elif fence is not None:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1] \
+                    and not text.strip()[len(m.group(1)):].strip():
+                fence = None
+            marks.append(False)
+        else:
+            marks.append(True)
+    return marks
+
+
 def criteria(body: str) -> list[int]:
     """Line indexes (in body.splitlines(keepends=True)) of the checkboxes under
     the body's one Acceptance heading, up to the next heading of its level or
-    higher. Refused when there is no such heading, or several."""
+    higher. Fenced code blocks are skipped. Refused when there is no such
+    heading, or several."""
     lines = body.splitlines(keepends=True)
+    markdown = _outside_fences(lines)
     headings = [(i, len(m.group(1))) for i, text in enumerate(lines)
-                if (m := HEADING_RE.match(text)) and "acceptance" in text.lower()]
+                if markdown[i] and (m := HEADING_RE.match(text)) and "acceptance" in text.lower()]
     if len(headings) != 1:
         raise Refused(f"the issue body has {len(headings)} Acceptance headings; --met numbers"
                       " the boxes under exactly one")
     start, level = headings[0]
     boxes = []
     for i in range(start + 1, len(lines)):
+        if not markdown[i]:
+            continue
         m = HEADING_RE.match(lines[i])
         if m and len(m.group(1)) <= level:
             break
@@ -258,6 +324,7 @@ class Plan:
     tabs: list[tuple[str, str]]
     message: str
     push: bool
+    merge_sha: str = ""
 
 
 def dirty_tracked(wt: Path) -> list[str]:
@@ -368,15 +435,15 @@ class Steps:
         print(f"[epic-slice] SKIP {step}: {why}")
 
     def attempt(self, step: str, action) -> bool:
-        """Run action() -> detail. Any failure a step can meet is its FAIL: a
-        command, the pin, a body the criteria cannot be read from, or output
-        that does not parse. After the merge a traceback would leave the
-        remaining steps undone with no list of them."""
+        """Run action() -> detail. Any exception is this step's FAIL, printed
+        with its type: after the merge a traceback would leave the remaining
+        steps undone with no list of them. Reported, not swallowed: the run
+        still exits 1 and names the step."""
         try:
             self.ok(step, action())
             return True
-        except (StepFailed, PinError, Refused, KeyError, ValueError) as err:
-            self.fail(step, str(err) or type(err).__name__)
+        except Exception as err:  # noqa: BLE001 - see the docstring
+            self.fail(step, f"{type(err).__name__}: {err}")
             return False
 
 
@@ -390,11 +457,30 @@ def is_ancestor(commit: str, of: str, cwd: Path) -> bool:
         raise
 
 
+def merge_commit_of(plan: Plan) -> str:
+    """The merge on <base>'s first-parent line that brought the slice in: the
+    oldest first-parent merge descended from the slice head whose second
+    parent reaches it. Read from history, so a re-run after <base> moved on
+    still names the right commit. StepFailed when there is none (the branch
+    came in by a fast-forward, or by another route)."""
+    merges = run(["git", "rev-list", "--first-parent", "--merges", "--ancestry-path",
+                  f"{plan.branch_sha}..HEAD"], cwd=plan.base_wt).split()
+    for sha in reversed(merges):
+        if is_ancestor(plan.branch_sha, f"{sha}^2", plan.base_wt):
+            return sha
+    raise StepFailed(f"{plan.branch_sha[:8]} is in {plan.base}, but no merge commit on its"
+                     " first-parent line brought it in")
+
+
 def do_merge(plan: Plan) -> str:
     if is_ancestor(plan.branch_sha, "HEAD", plan.base_wt):
-        return f"{plan.branch} is already in {plan.base}; nothing merged"
+        plan.merge_sha = merge_commit_of(plan)
+        return (f"{plan.branch} is already in {plan.base} (merged as {plan.merge_sha[:8]});"
+                " nothing merged")
     try:
-        run(["git", "merge", "--no-ff", "-m", plan.message, plan.branch], cwd=plan.base_wt)
+        # The sha the preflight read, not the name: a commit pushed to the
+        # branch since then was never reviewed.
+        run(["git", "merge", "--no-ff", "-m", plan.message, plan.branch_sha], cwd=plan.base_wt)
     except StepFailed as err:
         try:
             run(["git", "merge", "--abort"], cwd=plan.base_wt)
@@ -402,7 +488,8 @@ def do_merge(plan: Plan) -> str:
         except StepFailed as abort_err:
             after = f"git merge --abort ALSO failed, the base checkout needs a look: {abort_err}"
         raise StepFailed(f"{err}\n{after}") from None
-    return f"{plan.branch} merged into {plan.base} as {run(['git', 'rev-parse', '--short=8', 'HEAD'], cwd=plan.base_wt)}"
+    plan.merge_sha = run(["git", "rev-parse", "HEAD"], cwd=plan.base_wt)
+    return f"{plan.branch} ({plan.branch_sha[:8]}) merged into {plan.base} as {plan.merge_sha[:8]}"
 
 
 def do_verify(plan: Plan) -> str:
@@ -436,9 +523,12 @@ def do_tick(plan: Plan) -> str:
                            cwd=plan.base_wt))["body"]
     lines = after.splitlines(keepends=True)
     boxes = criteria(after)
+    if len(boxes) != plan.count:
+        raise StepFailed(f"read back after the edit: the body has {len(boxes)} criteria, not"
+                         f" {plan.count}; check the ticks by hand")
     unticked = [n for n in plan.met if BOX_RE.match(lines[boxes[n - 1]]).group(2) == " "]
-    if len(boxes) != plan.count or unticked:
-        raise StepFailed(f"read back after the edit: criteria {unticked or '?'} are not ticked")
+    if unticked:
+        raise StepFailed(f"read back after the edit: criteria {unticked} are not ticked")
     return f"ticked {met} of {plan.count}"
 
 
@@ -472,11 +562,19 @@ def do_label(plan: Plan) -> str:
 
 
 def do_pin(plan: Plan, pushed: bool) -> str:
-    merge_sha = run(["git", "rev-parse", "--short=8", "HEAD"], cwd=plan.base_wt)
+    # One entry per merge, whatever the date or the push of the run that
+    # wrote it: the slice head and the merge commit identify it.
+    key = f"{plan.branch_sha[:8]}: merged into {plan.base} as {plan.merge_sha[:8]},"
     met = ",".join(map(str, plan.met))
-    line = (f"- {today()} {plan.branch_sha[:8]}: merged into {plan.base} as {merge_sha},"
-            f" {'pushed' if pushed else 'NOT pushed'}; met {met} of {plan.count}.")
-    return append_attempt(plan.issue, plan.slug, line, plan.base_wt)
+    line = (f"- {today()} {key} {'pushed' if pushed else 'NOT pushed'};"
+            f" met {met} of {plan.count}.")
+    existing = [text for text in attempt_lines(find_pin(plan.issue, plan.slug, plan.base_wt)["body"])
+                if key in text]
+    if existing:
+        if not (pushed and f"{key} NOT pushed;" in existing[0]):
+            return f"the attempt log already records merge {plan.merge_sha[:8]}; left alone"
+        line = existing[0].replace(f"{key} NOT pushed;", f"{key} pushed;")
+    return append_attempt(plan.issue, plan.slug, line, plan.base_wt, key=key)
 
 
 def do_worktree(plan: Plan) -> str:
@@ -513,10 +611,14 @@ def close(plan: Plan) -> int:
         steps.attempt("label", lambda: do_label(plan))
         if not plan.tabs:
             steps.ok("tabs", "none named")
+        tabs_closed = True
         for label, tab_id in plan.tabs:
-            steps.attempt("tabs", lambda: (run(["herdr", "tab", "close", tab_id]),
-                                           f"closed {label} ({tab_id})")[1])
-        steps.attempt("worktree", lambda: do_worktree(plan))
+            tabs_closed &= steps.attempt("tabs", lambda: (run(["herdr", "tab", "close", tab_id]),
+                                                          f"closed {label} ({tab_id})")[1])
+        if tabs_closed:
+            steps.attempt("worktree", lambda: do_worktree(plan))
+        else:
+            steps.skip("worktree", "a tab close failed, and an agent may still run in the worktree")
 
     if steps.failed or steps.skipped:
         left = ", ".join(dict.fromkeys(steps.failed + steps.skipped))
