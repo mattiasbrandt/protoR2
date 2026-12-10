@@ -340,7 +340,8 @@ reporting passes that never ran. In the worker's worktree, personally:
    command on the block's JSON:
 
    ```
-   python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base>
+   python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> \
+       --log <n> --slug <s> --agent <worker>
    ```
 
    Exit 0 only when every row passes; a FAIL row says what to do next. For a
@@ -519,17 +520,21 @@ Before it changes anything, it refuses (exit 2) a `--met` the body does not
 have, a comment file without its `//` signature, a `<base>` checked out
 nowhere or with uncommitted tracked changes, a slice worktree with changes
 beyond the version stamps, a missing pin and a tab label that is not exactly
-one tab in your own workspace. Then it merges `--no-ff` (aborting a failed
-merge), checks `is-ancestor`, pushes `<base>` (the epic's standing approval;
-`--no-push` without one), ticks only the `--met` criteria (numbered from 1
-under the Acceptance heading; it prints the list), posts the comment, appends
-the merge to the pin's attempt log, removes `in-progress` once no criterion is
-left open (another slice may still run), closes the worker's
-and the reviewer's tabs, and removes the slice's worktree after restoring the
-version stamps. Each step prints OK, FAIL or SKIP; nothing after a failed merge
-runs, and a failed later step does not stop the others. Exit 1 lists what is
-left; a re-run repeats nothing that already happened (drop `--tabs` once the
-tabs are closed: a label naming no tab is refused). Never tick with a blanket
+one tab in your own workspace. Then it merges the branch tip it read then,
+`--no-ff` (aborting a failed merge), checks `is-ancestor`, pushes `<base>` (the
+epic's standing approval; `--no-push` without one), ticks only the `--met`
+criteria (numbered from 1 under the Acceptance heading, code fences skipped;
+it prints the list), posts the comment, writes the merge to the pin's attempt
+log, removes `in-progress` once no criterion is left open (another slice may
+still run), closes the worker's and the reviewer's tabs, and removes the
+slice's worktree after restoring the version stamps (skipped when a tab close
+failed). Each step prints OK, FAIL or SKIP; nothing after a failed merge runs,
+and any error in a later step is that step's FAIL without stopping the others.
+Exit 1 lists what is left. A re-run repeats nothing that already happened: an
+already merged branch, ticked boxes and the same comment are left alone, and
+the pin keeps one line per merge, found by its slice head and merge commit
+(its NOT pushed becomes pushed when the re-run pushes). Drop `--tabs` once the
+tabs are closed: a label naming no tab is refused. Never tick with a blanket
 `sed` over the body: #572 got a box it never met that way.
 
 Then, by hand: the suites on `<base>` (above), and the ticket is closed
