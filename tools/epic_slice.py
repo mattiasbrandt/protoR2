@@ -211,6 +211,7 @@ def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
         pin = find_pin(issue, slug, cwd)
     except StepFailed as err:
         raise StepFailed(f"reading the pin failed, nothing written to {where}: {err}") from None
+    replacing = any((key or line.strip()) in text for text in attempt_lines(pin["body"]))
     body = with_attempt(pin["body"], line, key)
     if body == pin["body"]:
         return f"already in {where}"
@@ -231,7 +232,7 @@ def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
         raise StepFailed(unsure.format(f"reading it back failed ({err})")) from None
     if after is None or line not in after["body"]:
         raise StepFailed(unsure.format("the read-back does not show the line"))
-    return f"{'replaced the entry in' if key and key != line.strip() else 'appended to'} {where}"
+    return f"{'replaced the entry in' if replacing else 'appended to'} {where}"
 
 
 # --- acceptance criteria -------------------------------------------------------
