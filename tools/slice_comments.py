@@ -334,8 +334,8 @@ def status_done(issue: int, slug: str, since: _dt.datetime | None = None) -> str
 def clear_done(issue: int, slug: str) -> str:
     """Drop the Status Comment's stale WORKER_DONE line, so its next token is
     the worker's new one. Returns the line saying what happened. Raises
-    StatusCommentError, GitHubError (the edit may not have gone through) or
-    UnconfirmedEdit."""
+    StatusCommentError, GitHubError (a failed read wrote nothing; a failed
+    PATCH may not have gone through) or UnconfirmedEdit."""
     status = find_status(issue, slug)
     if status is None:
         return f"no Status Comment on #{issue} yet; nothing to clear"
