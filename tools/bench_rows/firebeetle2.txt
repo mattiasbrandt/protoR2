@@ -881,3 +881,14 @@ pause Wait for the board to come back, re-attach, then press Enter
 http GET /api/config > st-back-to-hoverboard-config.json
 listen 1
 http GET /api/status > st-back-to-hoverboard-status.json
+
+# #604 - a POST whose body stops short of its Content-Length is refused before
+# the route runs: domeRotationRndSpeedPct=17 (26 bytes) goes out under a
+# declared 50, the sender half-closes, and the probe prints a 400 with "The
+# request arrived incomplete. Send it again." while
+# domeRotation.rndSpeedPct reads back unchanged. Before #604 the 17 was
+# applied. Pick another value if the before read already holds 17.
+@row 604 a-short-post-body-is-refused-on-the-p4
+http GET /api/config > short-body-before-config.json
+pause Run python3 -c "import socket;s=socket.create_connection(('<droid>',80),timeout=10);s.sendall(b'POST /api/config HTTP/1.1\r\nHost: droid\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 50\r\n\r\ndomeRotationRndSpeedPct=17');s.shutdown(socket.SHUT_WR);print(s.recv(4096).decode())" and keep what it prints. Press Enter.
+http GET /api/config > short-body-after-config.json
