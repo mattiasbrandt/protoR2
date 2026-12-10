@@ -469,6 +469,14 @@
       path: "components.domeRotation.protocol",
       values: { de_packet_serial: "Shares the Sabertooth's wire", rc_pwm: "On the dome pin" },
       ownClash: true,
+      // Why the droid runs a SyRen saved on the shared wire on the dome pin,
+      // by the droid's word for it (components.domeRotation.fallback,
+      // include/dome_rotation_member.h kSyrenSharedWireWords, #614). {baud}
+      // is the saved Sabertooth baud's word. Said through fallbackOf().
+      fallbacks: {
+        no_sabertooth: "Runs on the dome pin: the Foot Drive is not a Sabertooth.",
+        baud_too_fast: "Runs on the dome pin: a SyRen 10 cannot hear {baud} baud. Pick 38400 or slower.",
+      },
     },
     pcaAddress: { applies: "at-reboot", word: "PCA9685 address", path: "components.bodyServo.pcaAddress", clash: "cannot be 0x70-0x73" },
     enableProtoR2link: { label: "Dome link", applies: "at-reboot", word: "dome link", path: "components.protoR2link.enabled" },
@@ -730,6 +738,16 @@
   const unsetOf = (name) => entryFor(SETTING_WORDS, name, "unset");
   // A word-valued Setting's values, each with the word a builder reads.
   const valuesOf = (name) => entryFor(SETTING_WORDS, name, "values");
+  // A Setting's line for a reason the droid gives in one word (`fallbacks`),
+  // with each {fact} filled from `facts`. A reason with no words is a defect
+  // tools/check_setting_words.py stops at build time, so it throws here too.
+  const fallbackOf = (name, reason, facts = {}) => {
+    const words = entryFor(SETTING_WORDS, name, "fallbacks");
+    if (!Object.hasOwn(words, reason)) {
+      throw new TypeError(`${name} has no words for ${reason} in the words table (data/web_api.js)`);
+    }
+    return words[reason].replace(/\{(\w+)\}/g, (_, fact) => String(facts[fact] ?? ""));
+  };
 
   // An RC Channel as the builder reads it, "SBUS#1 CH 5", from the source and
   // channel GET /api/rc/map gives it. The RC page and the Dashboard both say a
@@ -918,6 +936,7 @@
     labelOf,
     unsetOf,
     valuesOf,
+    fallbackOf,
     isRcChannelSource,
     rcSourceLabel,
     rcChannelTitle,

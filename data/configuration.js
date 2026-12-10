@@ -298,21 +298,44 @@ const BOARD_LABELS = {
     else note.classList.remove("hidden");
   };
 
-  // A SyRen 10 moved from the Sabertooth's wire to the dome pin - by a Foot
+  // Why the droid runs a SyRen 10 saved sharing the Sabertooth's wire on the
+  // dome pin, in its own word (#614), while the saved Settings still hold the
+  // pair it booted that way for: GET /api/config's activeFallback, the boot's,
+  // equal to fallback, the saved Settings'. A save that fixes the pair takes
+  // `fallback` away, and the step then waits for a restart (WAITING.domerot).
+  // The rule is the droid's; this only compares its two answers.
+  const domeFallback = () => {
+    const dome = lastSaved?.components?.domeRotation;
+    return dome?.activeFallback && dome.fallback === dome.activeFallback ? dome.activeFallback : null;
+  };
+
+  // The note under the Dome Rotation step says one of two things, never both:
+  // why the droid runs the SyRen on the dome pin (domeFallback()), or that a
+  // SyRen 10 moved from the Sabertooth's wire to the dome pin - by a Foot
   // Drive picked away from the Sabertooth, which the droid answers by moving
   // it (configApply(), decision 4 on #607), or by the builder's own pick - is
-  // still wired to the Sabertooth until the builder rewires it. Said while the
-  // droid still runs it on the shared wire, or once this page's save moved
-  // it. Read off the picked product's lineup protocol against the wire it is
-  // on now, never its id.
+  // still wired to the Sabertooth until the builder rewires it. That is said
+  // while the droid still runs it on the shared wire, or once this page's
+  // save moved it, read off the picked product's lineup protocol against the
+  // wire it is on now, never its id.
   const paintDomeRewire = () => {
     if (!domeRewire) return;
+    const fitted = Boolean(featureToggles.domeRotation?.input?.checked);
+    const fallback = fitted ? domeFallback() : null;
+    if (fallback) {
+      const baud = footDriveOf(lastSaved)?.baud;
+      domeRewire.textContent = window.PAApi.fallbackOf("domeRotationProtocol", fallback, {
+        baud: baudWords()[baud] ?? baud,
+      });
+      domeRewire.classList.remove("hidden");
+      return;
+    }
     const picked = window.ComponentPicker?.chosenPart?.("dome_rotation");
     const dome = lastSaved?.components?.domeRotation;
     const stillShared = Boolean(dome?.member && dome.member === dome.activeMember)
       && dome?.activeProtocol === PACKET_SERIAL;
     const owed = picked?.protocol === PACKET_SERIAL && domeWireProtocol() === "rc_pwm"
-      && Boolean(featureToggles.domeRotation?.input?.checked)
+      && fitted
       && (stillShared || domeMovedToPin);
     if (owed) domeRewire.textContent = `Rewire the ${picked.name} to the dome pin, and set its switches for that.`;
     domeRewire.classList.toggle("hidden", !owed);
@@ -832,12 +855,15 @@ const BOARD_LABELS = {
     },
     // The Dome Rotation product and the way it is wired (#607) are read once
     // at start too: the wire against the one the droid reports it runs, for
-    // the product it runs.
+    // the product it runs. A SyRen the droid ran on the dome pin for a pair
+    // the saved Settings still hold (domeFallback(), #614) waits on nothing:
+    // a restart would run it the same way.
     domerot: () => {
       const dome = lastSaved?.components?.domeRotation;
       const memberWaiting = Boolean(dome?.member && dome?.activeMember && dome.member !== dome.activeMember);
       const wire = domeWireProtocol();
-      const wireWaiting = Boolean(!memberWaiting && dome?.activeProtocol && wire && wire !== dome.activeProtocol);
+      const wireWaiting = Boolean(!memberWaiting && !domeFallback() && dome?.activeProtocol && wire
+        && wire !== dome.activeProtocol);
       return toggleWaiting("domeRotation") || memberWaiting || wireWaiting;
     },
     domectl: () => toggleWaiting("protoR2link"),
