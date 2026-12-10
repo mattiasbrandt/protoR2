@@ -364,8 +364,9 @@ void addActiveMemberFields(JsonDocument& doc) {
     // sharing the Sabertooth's wire. Saved and running differ after a reboot
     // that is still to come, and where a SyRen 10 was stored on the shared
     // wire beside a Foot Drive that cannot carry it or at a baud it cannot
-    // hear, which boots it on the dome pin (domeRotationBindMember()). Only
-    // an image with the member setting has one to report.
+    // hear, which boots it on the dome pin (domeRotationBindMember()); why is
+    // addDomeRotationFallbackFields()'s to say. Only an image with the member
+    // setting has one to report.
     const ActiveDomeRotationMember& domeRotation = domeRotationActiveMember();
     if (domeRotation.part != nullptr) {
         components["domeRotation"]["activeMember"] = domeRotation.part->id;
@@ -373,6 +374,30 @@ void addActiveMemberFields(JsonDocument& doc) {
     }
 #endif
 }
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// Why a SyRen 10 stored sharing the Sabertooth's wire runs on the dome pin
+// (#614), as the pair rule's word (kSyrenSharedWireWords): `activeFallback`,
+// the verdict the boot took (domeRotationBootFallback()), beside
+// activeProtocol, and `fallback`, the same rule over the saved Settings in
+// `saved` (syrenStoredPairVerdict(), as configApply() asks it), beside
+// protocol. Each is absent when it is ok. A page tells "the pair the droid
+// cannot run, still saved" (the two equal: no restart would change the wire)
+// from "fixed, a restart owed" (fallback gone) with these and holds no copy of
+// the rule. Both are readings, ignored when a GET answer is posted back.
+void addDomeRotationFallbackFields(JsonDocument& doc, const SystemConfig& saved) {
+    JsonObject components = doc["components"];
+    if (components.isNull()) {
+        return;
+    }
+    if (const char* booted = syrenSharedWireWord(domeRotationBootFallback())) {
+        components["domeRotation"]["activeFallback"] = booted;
+    }
+    if (const char* stored = syrenSharedWireWord(syrenStoredPairVerdict(saved))) {
+        components["domeRotation"]["fallback"] = stored;
+    }
+}
+#endif
 
 // -----------------------------------------------------------------------------
 // addActiveFields()
@@ -577,6 +602,9 @@ void sendConfigSnapshot(WebRequest& req, const ConfigSnapshot& snap,
         addRenamedFieldWarnings(doc, *applied);
     }
     addActiveMemberFields(doc);
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    addDomeRotationFallbackFields(doc, snap.system);
+#endif
     addActiveFields(doc);
     addRecordFields(doc);
     WifiConfig activeWifi = {};

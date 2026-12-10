@@ -88,6 +88,12 @@ static_assert(domeRotationMembersInTable() ==
 // is documented as never null.
 static ActiveDomeRotationMember s_active = {nullptr, kDomeRotationMemberRows[0]};
 
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// Why the last bind ran a stored shared-wire SyRen on the dome pin, Ok when it
+// did not. Written by domeRotationBindMember() alone, beside s_active.
+static SyrenSharedWire s_bootFallback = SyrenSharedWire::Ok;
+#endif
+
 // The member's row for the stored way of wiring it: its first row, or a later
 // row of the same member that speaks the stored protocol. A stored protocol
 // none of its rows speaks - the ISDT ESC70's case for every value - leaves the
@@ -122,6 +128,9 @@ void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
     const DomeRotationBackendProfile* row =
         s_active.part != nullptr ? rowFor(*s_active.part, storedProtocol) : nullptr;
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+    // Each bind starts with no fallback: a bind that runs what was stored
+    // reports none, whatever an earlier one (a native test's) said.
+    s_bootFallback = SyrenSharedWire::Ok;
     // The SyRen 10 on the shared wire is carried by the Sabertooth's send(),
     // and nothing else drains the dome packet mailbox (#577), and it hears
     // only up to kSyren10FastestBaud (#585). Where the pair rule
@@ -136,9 +145,10 @@ void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
     // which it reads as rowFor() does, so it judges the row bound here.
     if (row == &kSyren10DomeRotationBackend) {
         const ComponentPartEntry* feet = driveActiveFootDriveMember().part;
-        switch (syrenSharedWireVerdict(s_active.part->id, storedProtocol,
-                                       feet != nullptr ? feet->id : nullptr,
-                                       storedSabertoothBaud)) {
+        s_bootFallback = syrenSharedWireVerdict(s_active.part->id, storedProtocol,
+                                                feet != nullptr ? feet->id : nullptr,
+                                                storedSabertoothBaud);
+        switch (s_bootFallback) {
             case SyrenSharedWire::NoSabertooth:
                 row = &kSyren10DomePinBackend;
                 PA_LOG_WARN(TAG, "%s shares the %s's wire, and the Foot Drive is not one - running it on the dome pin, the R/C pulse",
@@ -174,3 +184,9 @@ void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
 const ActiveDomeRotationMember& domeRotationActiveMember() {
     return s_active;
 }
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+SyrenSharedWire domeRotationBootFallback() {
+    return s_bootFallback;
+}
+#endif

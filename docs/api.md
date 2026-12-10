@@ -2104,6 +2104,18 @@ Returns current config snapshot.
   Sabertooth, or beside a `footDriveBaud` above `38400`, boots on the dome pin,
   and reads `rc_pwm` here (#612). `activeProtocol`
   is a reading, ignored when a GET answer is posted back.
+- `components.domeRotation.activeFallback` and `components.domeRotation.fallback`:
+  why a SyRen 10 saved sharing the Sabertooth's wire runs on the dome pin
+  (#614), as one of two words: `no_sabertooth`, the Foot Drive is not the
+  Sabertooth, or `baud_too_fast`, `footDriveBaud` is above the `38400` a
+  SyRen 10 hears. `activeFallback` is the reason the last boot started it on
+  the dome pin; `fallback` is the same rule applied to the saved Settings, so
+  it says whether the next boot will do the same. Each is absent when there
+  is nothing to report, and only an image with the Sabertooth carries them.
+  Equal values mean the saved pair is still one the droid cannot run, and a
+  restart changes nothing; `activeFallback` with no `fallback` means the
+  saved pair has been fixed and takes effect at the next boot. Both are
+  readings, ignored when a GET answer is posted back.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
   read whole from its row on `GET /api/servo/outputs` and written back the same
@@ -2458,7 +2470,8 @@ Updates supported config fields and persists to NVS.
   (`"field":"sbusTimeoutMs"`) whichever door it came in by. A key GET carries
   that is a reading rather than a setting - `wifi`, `activeToggles`,
   `drive.speedPreset`, `rc.activeInputMode`, `servo.cadenceFloorSource`, a
-  `label`, `activeMember`, `activeProtocol`, `guidedSetup.recorded` - is ignored, so a whole GET answer can be posted back
+  `label`, `activeMember`, `activeProtocol`, `activeFallback`, `fallback`,
+  `guidedSetup.recorded` - is ignored, so a whole GET answer can be posted back
   as it stands. A number or a boolean may arrive as JSON or as the text a form
   would carry; an object or list where one value belongs is refused. When a
   field arrives both on the form and in the body, the form's value wins.

@@ -711,6 +711,16 @@ bool applyOutputRows(JsonObjectConst body, const ConfigParamSource& form, Config
 
 }  // namespace
 
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+SyrenSharedWire syrenStoredPairVerdict(const SystemConfig& system) {
+    const ComponentPartEntry* dome = componentPartByValue(system.dome_rotation_member);
+    const ComponentPartEntry* feet = componentPartByValue(system.foot_drive_member);
+    return syrenSharedWireVerdict(dome != nullptr ? dome->id : nullptr,
+                                  system.dome_rotation_protocol,
+                                  feet != nullptr ? feet->id : nullptr, system.sabertooth_baud);
+}
+#endif
+
 void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
                   bool domeEnabledBefore, ConfigApplyResult* result) {
     *result = ConfigApplyResult{};
@@ -913,20 +923,13 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     // Whether it does is one rule the boot asks too
     // (syrenSharedWireVerdict(), include/dome_rotation_member.h, #612): the
     // rule says why a pair fails, and the door picks what happens and the
-    // words. Judged on what will be stored - each Setting as this request
+    // words. Asked through syrenStoredPairVerdict(), which GET /api/config
+    // asks of the saved Settings too (#614). Judged on what will be stored - each Setting as this request
     // sent it, else as stored - as the dome pulses are, so a request that
     // changes several to a pair that works is taken. The rule is asked again
     // after the Foot Drive's move below, never from an answer taken before it.
     const bool domeMemberSent = configParamHas(params, "domeRotationMember");
     const bool domeProtocolSent = configParamHas(params, "domeRotationProtocol");
-    const auto syrenPair = [](const SystemConfig& system) {
-        const ComponentPartEntry* dome = componentPartByValue(system.dome_rotation_member);
-        const ComponentPartEntry* feet = componentPartByValue(system.foot_drive_member);
-        return syrenSharedWireVerdict(dome != nullptr ? dome->id : nullptr,
-                                      system.dome_rotation_protocol,
-                                      feet != nullptr ? feet->id : nullptr,
-                                      system.sabertooth_baud);
-    };
 
     // No Sabertooth. Which half the request moved decides what happens
     // (operator, 2026-12-09 on #607):
@@ -941,7 +944,7 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     // cannot drive) boots the SyRen on the dome pin (domeRotationBindMember()).
     if (domeMemberSent || domeProtocolSent || configParamHas(params, "footDriveMember")) {
         SystemConfig& system = working->system;
-        if (syrenPair(system) == SyrenSharedWire::NoSabertooth) {
+        if (syrenStoredPairVerdict(system) == SyrenSharedWire::NoSabertooth) {
             if (domeMemberSent || domeProtocolSent) {
                 setError(result,
                          "The SyRen 10 can share the Sabertooth's wire only when the Foot Drive "
@@ -977,7 +980,7 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
         // it cannot move without them (#598).
         static_assert(kSyren10FastestBaud == 38400,
                       "the SyRen 10 refusal sentences below say 38400: change them with the rate");
-        if (syrenPair(working->system) == SyrenSharedWire::BaudTooFast) {
+        if (syrenStoredPairVerdict(working->system) == SyrenSharedWire::BaudTooFast) {
             // The sentence follows the half the request moved, as above: a
             // member - the dome product, or the Foot Drive moved onto the
             // Sabertooth - points to the baud, the baud to a slower rate or
