@@ -25,6 +25,8 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-10
+
 ### Changed
 
 #### Dome Rotation
