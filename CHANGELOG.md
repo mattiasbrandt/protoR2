@@ -25,6 +25,15 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+### Changed
+
+#### Dome Rotation
+- **A SyRen 10 saved on the Sabertooth's wire at 115200 baud now starts on
+  the dome pin.** It cannot hear that rate, so the dome never turned. The
+  droid now runs it on the dome pin, R/C mode, and the log says why. Your
+  saved settings stay as they are: pick 38400 or slower to put it back on
+  the shared wire.
+
 ## [1.9.0] - 2026-12-09
 
 ### Added

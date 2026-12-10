@@ -25,6 +25,10 @@
 
 #include "component_registry.h"
 #include "dome_rotation_backend.h"
+#include "sabertooth_baud.h"  // sabertoothBaudRate() - the rate the pair rule weighs
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+#include "drive_backend.h"  // kSabertoothRegistryId - the Foot Drive the pair rule needs
+#endif
 
 // -----------------------------------------------------------------------------
 // DomeRotationProtocol  --  how a Dome Rotation member that is wired more than
@@ -58,6 +62,61 @@ constexpr const char* domeRotationProtocolName(uint8_t value) {
                                                                   : nullptr;
 }
 
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// -----------------------------------------------------------------------------
+// The SyRen 10 on the Sabertooth's wire  --  the one rule for the pair (#612).
+//
+// A SyRen 10 sharing the Sabertooth's wire works only beside the Sabertooth as
+// the Foot Drive, whose send() is the one thing that carries its packet (#565,
+// #577), and only at a rate it hears: it autobauds at 2400, 9600, 19200 or
+// 38400 (spec sheet 6.4), and of the droid's products only a 2x32 runs
+// 115200, where the SyRen never bauds and the dome never answers (#585). Both
+// the boot (domeRotationBindMember()) and the config door (configApply()) ask
+// this one rule. It says why a pair fails; each caller picks what happens and
+// the words: the boot runs the SyRen on the dome pin, the door refuses or
+// moves it there.
+// -----------------------------------------------------------------------------
+
+// The fastest rate a SyRen 10 hears (spec sheet 6.4).
+inline constexpr uint32_t kSyren10FastestBaud = 38400;
+
+enum class SyrenSharedWire : uint8_t {
+    Ok = 0,            // not a SyRen on the shared wire, or one that works there
+    NoSabertooth = 1,  // on the shared wire, and the Foot Drive is not the Sabertooth
+    BaudTooFast = 2,   // beside the Sabertooth, at a rate above kSyren10FastestBaud
+};
+
+// Judge a pair from the Dome Rotation member's id and stored protocol, the
+// Foot Drive member's id and the stored footDriveBaud index (an index into
+// kSabertoothBauds, read through sabertoothBaudRate() as DriveTask opens the
+// UART). An id is nullptr where there is no member. The shared wire is the
+// protocol the bind reads it as: de_packet_serial, or a stored value no
+// protocol has, which leaves the SyRen its first row, the shared wire
+// (src/tasks/dome_rotation_member.cpp rowFor()). No Sabertooth is judged
+// before the rate. thread-safe: yes (pure; reads no RobotState, takes no lock,
+// allocates nothing).
+constexpr SyrenSharedWire syrenSharedWireVerdict(const char* domeRotationId,
+                                                 uint8_t domeRotationProtocol,
+                                                 const char* footDriveId,
+                                                 uint8_t storedSabertoothBaud) {
+    const bool sharesWire =
+        domeRotationId != nullptr &&
+        component_registry_detail::idEquals(domeRotationId, kSyren10RegistryId) &&
+        (domeRotationProtocol == (uint8_t)DomeRotationProtocol::DePacketSerial ||
+         domeRotationProtocolName(domeRotationProtocol) == nullptr);
+    if (!sharesWire) {
+        return SyrenSharedWire::Ok;
+    }
+    if (footDriveId == nullptr ||
+        !component_registry_detail::idEquals(footDriveId, kSabertoothRegistryId)) {
+        return SyrenSharedWire::NoSabertooth;
+    }
+    return sabertoothBaudRate(storedSabertoothBaud) > kSyren10FastestBaud
+               ? SyrenSharedWire::BaudTooFast
+               : SyrenSharedWire::Ok;
+}
+#endif
+
 // -----------------------------------------------------------------------------
 // ActiveDomeRotationMember  --  what this boot turns the dome with.
 // -----------------------------------------------------------------------------
@@ -82,16 +141,21 @@ struct ActiveDomeRotationMember {
 // takes effect at the next boot, exactly as a Component Toggle does (ADR 0027,
 // ADR 0042).
 //
-// The SyRen 10 sharing the Sabertooth's wire binds only beside the Sabertooth
-// as the Foot Drive, the one backend that carries its packet (#572). Stored
-// that way with any other Foot Drive - a droid the config door's move to the
-// dome pin did not reach, such as one whose stored Foot Drive this image
-// cannot drive - the boot binds the SyRen 10 on the dome pin instead, the R/C
-// pulse, still named the SyRen 10 (#607), and says so in the log.
+// The SyRen 10 sharing the Sabertooth's wire binds only where the pair rule
+// below answers ok: beside the Sabertooth as the Foot Drive, the one backend
+// that carries its packet (#572), at a baud the SyRen hears (#585). Stored
+// that way otherwise - a droid the config door did not reach, such as one
+// whose stored Foot Drive this image cannot drive, or one that stored the pair
+// at 115200 before the door refused it - the boot binds the SyRen 10 on the
+// dome pin instead, the R/C pulse, still named the SyRen 10 (#607), and the
+// log says which of the two it was (#612). The stored Settings are not
+// touched. `storedSabertoothBaud` is the stored footDriveBaud index, which
+// only that rule reads.
 //
 // Called once, from setup(), before any task is created, and after the Foot
-// Drive's binding (driveBindFootDriveMember()), which the rule above reads.
-void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol);
+// Drive's binding (driveBindFootDriveMember()), which the rule reads.
+void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
+                            uint8_t storedSabertoothBaud);
 
 // What setup() bound. Safe to read without a lock from any task: the binding
 // is written once, before any task exists, and never moves again.

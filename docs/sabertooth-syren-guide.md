@@ -51,7 +51,8 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   droid's baud setting offers 9600, 19200, 38400 and 115200, never 2400, which
   cannot keep up with the droid's 50 updates a second. With a SyRen on the
   wire, use 38400 or slower: a SyRen cannot hear 115200, and the droid
-  refuses that pair.
+  refuses that pair. A droid that already stored it at 115200 starts the SyRen
+  on the dome pin instead, and the log says why.
 - The droid never changes the controller's own baud. Change it in DEScribe,
   then set the same rate on the droid.
 - Set the battery type to the battery you run. DIP 3 OFF protects it from
