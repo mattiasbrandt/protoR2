@@ -52,7 +52,8 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   cannot keep up with the droid's 50 updates a second. With a SyRen on the
   wire, use 38400 or slower: a SyRen cannot hear 115200, and the droid
   refuses that pair. A droid that already stored it at 115200 starts the SyRen
-  on the dome pin instead, and the log says why.
+  on the dome pin instead, and the log says why: rewire the SyRen to the dome
+  pin in R/C mode, or set the Sabertooth and the droid to 38400 or slower.
 - The droid never changes the controller's own baud. Change it in DEScribe,
   then set the same rate on the droid.
 - Set the battery type to the battery you run. DIP 3 OFF protects it from
