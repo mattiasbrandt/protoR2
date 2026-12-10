@@ -114,16 +114,19 @@ class AttemptLog(unittest.TestCase):
         self.assertIn("### Attempt log", str(raised.exception))
         self.assertEqual(self.gh.patches, [])
 
-    def test_a_failure_before_the_patch_says_nothing_was_written(self):
-        for setup in (lambda: setattr(self.gh, "fail_read", lambda n: True),
-                      lambda: setattr(self.gh, "fail_patch", True)):
-            with self.subTest(setup=setup):
-                self.gh.fail_read, self.gh.fail_patch = None, False
-                setup()
-                with self.assertRaises(sc.GitHubError) as raised:
-                    sc.append_attempt(ISSUE, SLUG, "- a line")
-                self.assertIn("nothing written", str(raised.exception))
+    def test_a_failed_read_before_the_patch_says_nothing_was_written(self):
+        self.gh.fail_read = lambda n: True
+        with self.assertRaises(sc.GitHubError) as raised:
+            sc.append_attempt(ISSUE, SLUG, "- a line")
+        self.assertIn("nothing written", str(raised.exception))
         self.assertEqual(self.gh.body(self.pin), PIN_BODY)
+
+    def test_a_failed_patch_says_the_edit_may_not_have_gone_through(self):
+        self.gh.fail_patch = True
+        with self.assertRaises(sc.GitHubError) as raised:
+            sc.append_attempt(ISSUE, SLUG, "- a line")
+        self.assertIn("may not have gone through", str(raised.exception))
+        self.assertNotIn("nothing written", str(raised.exception))
 
     def test_a_patch_the_read_back_does_not_show_is_edited_but_unconfirmed(self):
         self.gh.drop_patches = True

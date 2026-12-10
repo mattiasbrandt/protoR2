@@ -20,9 +20,10 @@ tools, and had drifted apart, live here once:
   marker is refused, naming every one, rather than the first match being
   taken: whichever GitHub lists first is not a choice anyone made.
 - Every comment edit is edit_comment(): PATCH, then read the comment back. A
-  failure before the PATCH went through says nothing was written; a read-back
-  that fails or does not show the edit says "edited, but unconfirmed". A bad
-  write can still answer 200.
+  failed read before the PATCH says nothing was written; a failed PATCH says
+  the edit may not have gone through (one that timed out may still have
+  landed); a read-back that fails or does not show the edit says "edited, but
+  unconfirmed". A bad write can still answer 200.
 - GitHub sits behind one adapter with two verbs, list an issue's comments and
   PATCH a comment (GhCli). github() hands it out and is the one seam tests
   replace, with the in-memory fake in test/test_tools/slice_comments_fake.py.
@@ -248,9 +249,10 @@ def with_attempt(body: str, line: str, key: str | None = None) -> str:
 
 def append_attempt(issue: int, slug: str, line: str, key: str | None = None) -> str:
     """Put `line` in the slice's Attempt Log (with_attempt(), so `key` names an
-    entry to replace) and say what happened. PinError and GitHubError mean
-    nothing was written; UnconfirmedEdit, that the Pin was edited but the
-    read-back does not show the line."""
+    entry to replace) and say what happened. PinError, or GitHubError from
+    reading the Pin, means nothing was written; GitHubError from the PATCH,
+    that the edit may not have gone through; UnconfirmedEdit, that the Pin was
+    edited but the read-back does not show the line."""
     where = f"the Attempt Log of {pin_marker(slug)} on #{issue}"
     try:
         pin = find_pin(issue, slug, attempt_log=True)
@@ -332,7 +334,8 @@ def status_done(issue: int, slug: str, since: _dt.datetime | None = None) -> str
 def clear_done(issue: int, slug: str) -> str:
     """Drop the Status Comment's stale WORKER_DONE line, so its next token is
     the worker's new one. Returns the line saying what happened. Raises
-    StatusCommentError, GitHubError (nothing written) or UnconfirmedEdit."""
+    StatusCommentError, GitHubError (the edit may not have gone through) or
+    UnconfirmedEdit."""
     status = find_status(issue, slug)
     if status is None:
         return f"no Status Comment on #{issue} yet; nothing to clear"
@@ -354,14 +357,15 @@ def edit_comment(issue: int, comment_id: int, body: str, *, what: str,
     """PATCH the comment to `body`, then read it back. `what` names it in the
     messages. `shows` judges the read-back body (default: it is `body`).
 
-    GitHubError when the PATCH fails: nothing was written. UnconfirmedEdit
+    GitHubError when the PATCH fails: the edit may not have gone through, as
+    a PATCH that timed out may still have landed. UnconfirmedEdit
     when the PATCH went through but the read-back failed, lost the comment, or
     does not show the edit: a bad write can answer 200."""
     gh = github()
     try:
         gh.patch(comment_id, body)
     except GitHubError as err:
-        raise GitHubError(f"the edit of {what} failed, nothing written: {err}") from None
+        raise GitHubError(f"the edit of {what} failed, the edit may not have gone through: {err}") from None
     unsure = f"{what} was edited, but unconfirmed: {{}}; read it before editing it again"
     try:
         after = next((c for c in gh.comments(issue) if c.id == comment_id), None)
