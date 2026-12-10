@@ -739,13 +739,13 @@
   // A word-valued Setting's values, each with the word a builder reads.
   const valuesOf = (name) => entryFor(SETTING_WORDS, name, "values");
   // A Setting's line for a reason the droid gives in one word (`fallbacks`),
-  // with each {fact} filled from `facts`. A reason with no words is a defect
-  // tools/check_setting_words.py stops at build time, so it throws here too.
+  // with each {fact} filled from `facts`. null for a word this table does not
+  // hold: the word is the droid's, and a firmware flashed apart from this web
+  // image may send one it predates, which a page then leaves unsaid rather
+  // than break on. tools/check_setting_words.py holds one tree's words equal.
   const fallbackOf = (name, reason, facts = {}) => {
     const words = entryFor(SETTING_WORDS, name, "fallbacks");
-    if (!Object.hasOwn(words, reason)) {
-      throw new TypeError(`${name} has no words for ${reason} in the words table (data/web_api.js)`);
-    }
+    if (!Object.hasOwn(words, reason)) return null;
     return words[reason].replace(/\{(\w+)\}/g, (_, fact) => String(facts[fact] ?? ""));
   };
 

@@ -322,11 +322,14 @@ const BOARD_LABELS = {
     if (!domeRewire) return;
     const fitted = Boolean(featureToggles.domeRotation?.input?.checked);
     const fallback = fitted ? domeFallback() : null;
-    if (fallback) {
-      const baud = footDriveOf(lastSaved)?.baud;
-      domeRewire.textContent = window.PAApi.fallbackOf("domeRotationProtocol", fallback, {
-        baud: baudWords()[baud] ?? baud,
-      });
+    const baud = footDriveOf(lastSaved)?.baud;
+    // null for a word this web image predates: the rewire logic below then
+    // decides the note, as it would with no reason at all.
+    const reason = fallback
+      ? window.PAApi.fallbackOf("domeRotationProtocol", fallback, { baud: baudWords()[baud] ?? baud })
+      : null;
+    if (reason) {
+      domeRewire.textContent = reason;
       domeRewire.classList.remove("hidden");
       return;
     }
