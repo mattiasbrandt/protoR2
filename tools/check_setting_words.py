@@ -170,6 +170,33 @@ def _labels_named_twice(errors: list[str], droid: dict[str, str], settings: Path
                                   f"it is read from the entry ({WEB_API.name})")
 
 
+def _fallbacks_body(entry: str) -> str:
+    """The body of an entry's `fallbacks: { ... }`, "" when it has none.
+
+    Brace-balanced outside strings: a line may hold a `{fact}` placeholder,
+    whose `}` is not the object's.
+    """
+    match = re.search(r"fallbacks:\s*\{", entry)
+    if match is None:
+        return ""
+    depth = 1
+    at = match.end()
+    quote = None
+    while depth and at < len(entry):
+        char = entry[at]
+        if quote:
+            if char == "\\":
+                at += 1
+            elif char == quote:
+                quote = None
+        elif char in "\"'`":
+            quote = char
+        else:
+            depth += {"{": 1, "}": -1}.get(char, 0)
+        at += 1
+    return entry[match.end():at - 1]
+
+
 def check(errors: list[str], settings: Path | None = None, web_api: Path | None = None,
           records: list[Path] | None = None, acts: Path | None = None,
           pages: list[Path] | None = None, outputs: Path | None = None,
@@ -263,8 +290,7 @@ def check(errors: list[str], settings: Path | None = None, web_api: Path | None 
                 f"{field} is a declared RC Map refusal field with no words in SETTING_WORDS "
                 f"({WEB_API.name}) - a refusal of it would reach the RC page as its wire name"
             )
-    fallbacks = re.search(r"fallbacks:\s*\{([^}]*)\}", droid.get("domeRotationProtocol", ""))
-    worded = set(re.findall(r"(\w+):\s*\"", fallbacks.group(1))) if fallbacks else set()
+    worded = set(re.findall(r"(\w+):\s*\"", _fallbacks_body(droid.get("domeRotationProtocol", ""))))
     for word in setting_declarations.syren_fallback_words(dome_rotation):
         if word not in worded:
             errors.append(
