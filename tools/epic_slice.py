@@ -636,7 +636,10 @@ def status(issue: int, body_file: Path) -> int:
         if not found:
             path = _write_temp(body, ".md")
             try:
-                url = run(["gh", "issue", "comment", str(issue), "--body-file", str(path)])
+                # gh in this checkout, as slice_comments runs it: the caller
+                # may stand anywhere.
+                url = run(["gh", "issue", "comment", str(issue), "--body-file", str(path)],
+                          cwd=Path(__file__).resolve().parents[1])
             finally:
                 path.unlink()
             print(f"[epic-slice] OK   status: posted {url}".rstrip())
