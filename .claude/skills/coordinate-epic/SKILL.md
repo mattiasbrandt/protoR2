@@ -488,8 +488,8 @@ another write order, is `tools/fs_price.py` (`--order` is required, #462).
 That number is not this measurement, and a worker does not grow a private
 imager to answer it.
 Nothing is pushed to origin until the operator has said so: once per epic,
-recorded on the epic as its standing push approval, which `epic_slice.py
-close` then uses on every merge (`--no-push` until it is given).
+recorded on the epic as its standing push approval. Then pass `--push` to
+`epic_slice.py close` on every merge; without it the tool pushes nothing.
 
 **The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
 until the pane review of its final head approves. Then mark it ready
@@ -513,16 +513,16 @@ and the review approved, from anywhere in the repository:
 
 ```
 python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s> \
-    --met <i,j,...|all> --comment-file <file> --tabs <worker>,<reviewer> [--no-push]
+    --met <i,j,...|all> --comment-file <file> --tabs <worker>,<reviewer> [--push]
 ```
 
-Before it changes anything, it refuses (exit 2) a `--met` the body does not
-have, a comment file without its `//` signature, a `<base>` checked out
+Before it changes anything, it refuses (exit 2) a `<base>` that is the
+repository's default branch, a `--met` the body does not have, a comment file without its `//` signature, a `<base>` checked out
 nowhere or with uncommitted tracked changes, a slice worktree with changes
 beyond the version stamps, a missing pin and a tab label that is not exactly
 one tab in your own workspace. Then it merges the branch tip it read then,
-`--no-ff` (aborting a failed merge), checks `is-ancestor`, pushes `<base>` (the
-epic's standing approval; `--no-push` without one), ticks only the `--met`
+`--no-ff` (aborting a failed merge), checks `is-ancestor`, pushes `<base>` only
+with `--push` (the epic's standing approval), ticks only the `--met`
 criteria (numbered from 1 under the Acceptance heading, code fences skipped;
 it prints the list), posts the comment, writes the merge to the pin's attempt
 log, removes `in-progress` once no criterion is left open (another slice may
