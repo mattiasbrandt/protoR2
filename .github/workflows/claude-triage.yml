@@ -2,13 +2,16 @@ name: Claude Triage
 
 # Triage task (docs/factory.md, ADR 0071): one label and one evidence comment.
 #
-# Trigger: any new issue not opened by a bot and not a sub-issue of an epic
-# (the coordinator owns those), or the `triage` label on any issue. The label
-# is one of needs-info, ready-for-human, wontfix, duplicate or
-# ready-for-agent (ADR 0071, amended 2026-12-01). ready-for-agent dispatches
-# the cloud implementer, and tools/factory.py grants it only for a ticket
-# filed by someone with write access, with acceptance criteria, that needs
-# neither firmware nor hardware; anything else becomes ready-for-human.
+# Trigger: any new issue not opened by a bot, not a sub-issue of an epic and
+# not labelled `built-locally` (the coordinator owns those; tools/factory.py
+# checks both, so the `if:` below does not), or the `triage` label on any
+# issue. To hand a `built-locally` ticket to the factory, remove that label,
+# then add `triage`. The label triage applies is one of needs-info,
+# ready-for-human, wontfix, duplicate or ready-for-agent (ADR 0071, amended
+# 2026-12-01). ready-for-agent dispatches the cloud implementer, and
+# tools/factory.py grants it only for a ticket filed by someone with write
+# access, with acceptance criteria, that needs neither firmware nor hardware;
+# anything else becomes ready-for-human.
 #
 # The issue's author usually has no write access, so the action runs with the
 # workflow token and `allowed_non_write_users`, as its docs allow for a job
@@ -54,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Skip sub-issues and triaged issues
+      - name: Skip sub-issues, built-locally and triaged issues
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}

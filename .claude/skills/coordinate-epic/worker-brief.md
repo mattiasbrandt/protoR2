@@ -314,6 +314,10 @@ VERIFICATION (software-verified cap)
   already made, before the gate. It re-walks that image and fails a chain the
   rule no longer allows; the gate's `task stack chains` row is otherwise where
   you first hear of it (#545: +16 B). `--chip` is only for `--rewrite`.
+- Before the gate, run `make precheck BASE={BASE}`. It takes seconds: ASCII on
+  the lines you added to `src/`, `include/` and `tools/`, and the drift checks
+  the gate would otherwise fail after minutes. Fix what it names, commit, then
+  run the gate.
 - Run the gate once, as your last step, on every slice, docs and CI-only
   slices included:
   `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its

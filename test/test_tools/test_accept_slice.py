@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -189,6 +190,34 @@ class AcceptSlice(unittest.TestCase):
         out = self.assert_fails("gate result")
         self.assertIn("ok False", out)
         self.assertNotIn("gate check failed", out)
+
+    def test_log_appends_one_attempt_line_to_the_pin(self):
+        # gh stands in through epic_slice.run, the seam the pin edit goes
+        # through; the pin is a slice's, under its own marker.
+        import epic_slice
+        pin = {"id": 7, "body": ("<!-- coordinator-pin-x -->\n## Pin\n\n### Attempt log\n"
+                                 "- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched.\n"
+                                 "\n//Claude Code Claude Opus 5.5\n")}
+        real_run = epic_slice.run
+
+        def run(cmd, *a, **kw):
+            if cmd[:3] == ["gh", "api", "--paginate"]:
+                return json.dumps([[{"id": 6, "body": "other"}, pin]])
+            if cmd[:4] == ["gh", "api", "-X", "PATCH"]:
+                pin["body"] = json.loads(Path(cmd[cmd.index("--input") + 1]).read_text())["body"]
+                return ""
+            return real_run(cmd, *a, **kw)
+
+        with mock.patch.object(epic_slice, "run", run), \
+                mock.patch.object(epic_slice, "today", lambda: "2026-12-10"):
+            rc, out = self.run_tool("--log", "9", "--slug", "x", "--agent", "w9")
+        self.assertEqual(rc, 0, out)
+        head = self.git("rev-parse", "HEAD")[:8]
+        self.assertEqual(pin["body"], (
+            "<!-- coordinator-pin-x -->\n## Pin\n\n### Attempt log\n"
+            "- 2026-12-10 w9 (claude-opus-5-5, medium): dispatched.\n"
+            f"- 2026-12-10 w9 {head} ACCEPT 5/5\n"
+            "\n//Claude Code Claude Opus 5.5\n"))
 
 
 if __name__ == "__main__":

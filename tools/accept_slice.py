@@ -2,7 +2,7 @@
 """Check a worker's gate block against the branch it claims to describe.
 
     python3 tools/accept_slice.py --json /tmp/slice-<n>.json --worktree <path> --base <branch>
-                                  [--allow-gate-edit]
+                                  [--allow-gate-edit] [--log <issue> --slug <s> --agent <name>]
 
 The coordinate-epic critic protocol, step 1, as one command. Each row prints
 PASS or FAIL, and a FAIL row says what to do next:
@@ -23,7 +23,19 @@ PASS or FAIL, and a FAIL row says what to do next:
                    data/fs-version.json and data/fw-version.json
 
 Exit 0 only when every row passes, 1 when a row fails, 2 when the block or
-the base cannot be read.
+the base cannot be read, or when --log could not write the pin (the rows and
+the verdict are printed first, so the verdict is still on screen).
+
+--log <issue> --slug <s> --agent <name> appends one line to the attempt log of
+the slice's pin `<!-- coordinator-pin-<s> -->` on that issue:
+"- <date> <agent> <worktree HEAD, 8 chars> ACCEPT 5/5", or for a reject
+"- <date> <agent> <head> REJECT 3/5 (head, base tip)", naming the failed rows.
+It goes below the log's last line and above the signature, and is read back.
+A failure says whether the pin was edited: a failed read or edit wrote
+nothing; a failed read-back after the edit means read the pin before adding
+the line by hand.
+Nothing is logged when the block or the base cannot be read. The pin edit is
+tools/epic_slice.py's, the one home of the attempt-log format.
 
 --allow-gate-edit is the coordinator's, passed only after granting the worker
 --expect-gate-edit in the brief. It is not read from the block: the block's
@@ -240,7 +252,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-gate-edit", action="store_true",
                         help="you granted this slice --expect-gate-edit; hold the verifiers"
                              " it edits to HEAD")
+    parser.add_argument("--log", type=int, metavar="ISSUE",
+                        help="append the verdict to the attempt log of the slice's pin on ISSUE")
+    parser.add_argument("--slug", help="with --log: the slice's slug, as in <!-- coordinator-pin-<s> -->")
+    parser.add_argument("--agent", help="with --log: the worker the verdict is about, e.g. w594x")
     args = parser.parse_args(argv)
+    if args.log is not None and not (args.slug and args.agent):
+        parser.error("--log needs --slug and --agent")
+    if args.log is None and (args.slug or args.agent):
+        parser.error("--slug and --agent go with --log")
 
     if not args.worktree.is_dir():
         print(f"accept_slice: no worktree at {args.worktree}", file=sys.stderr)
@@ -259,7 +279,33 @@ def main(argv: list[str] | None = None) -> int:
             print(f"      next: {row.next_step}")
     failed = [row for row in rows if not row.passed]
     print(f"{'ACCEPT' if not failed else 'REJECT'}: {len(rows) - len(failed)}/{len(rows)} rows pass")
+    if args.log is not None:
+        verdict = f"{'ACCEPT' if not failed else 'REJECT'} {len(rows) - len(failed)}/{len(rows)}"
+        if failed:
+            verdict += f" ({', '.join(row.label for row in failed)})"
+        if not log_verdict(args.worktree, args.log, args.slug, args.agent, verdict):
+            return 2
     return 1 if failed else 0
+
+
+def log_verdict(worktree: Path, issue: int, slug: str, agent: str, verdict: str) -> bool:
+    """Append the verdict to the slice pin's attempt log; print what happened."""
+    # Imported here, not at the top: epic_slice imports this module for
+    # STAMP_PATHS and porcelain_paths, so a top-level import would be circular.
+    import epic_slice
+
+    try:
+        head = git(worktree, "rev-parse", "--short=8", "HEAD").stdout.strip()
+        line = f"- {epic_slice.today()} {agent} {head} {verdict}"
+        print(f"log: {epic_slice.append_attempt(issue, slug, line, cwd=worktree)}")
+        return True
+    except (Unreadable, epic_slice.PinError) as err:
+        print(f"accept_slice: --log failed, nothing appended: {err}", file=sys.stderr)
+        return False
+    except epic_slice.StepFailed as err:
+        # append_attempt's message says whether the PATCH went through.
+        print(f"accept_slice: --log failed: {err}", file=sys.stderr)
+        return False
 
 
 if __name__ == "__main__":
