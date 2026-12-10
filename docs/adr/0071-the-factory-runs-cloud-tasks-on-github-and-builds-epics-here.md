@@ -110,9 +110,11 @@ coordinator builds has no epic to hang under. On 2026-12-08 four such tickets
 three cloud runs stopped with no PR and one opened a PR out of turn.
 
 - Triage skips a `built-locally` issue when it is opened; the `triage` label
-  still runs it. The implementer refuses one silently, whatever else it
-  carries, so the coordinator's own `ready-for-agent` and `in-progress` never
-  start a cloud run.
+  still runs it, but never grants `ready-for-agent` while the label is on,
+  since the implementer would refuse the run its comment announced. The
+  implementer refuses one silently, whatever else it carries, so the
+  coordinator's own `ready-for-agent` and `in-progress` never start a cloud
+  run.
 - The check lives in `tools/factory.py` beside the parent check, not in the
   workflows' `if:` expressions, so it has one home and that home is tested.
 - To hand such a ticket to the factory, remove `built-locally`, then add
