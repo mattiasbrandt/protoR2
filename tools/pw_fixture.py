@@ -9,8 +9,11 @@ page. Each run gets FIXTURE=1, BASE_URL and TARGET_URL at that page, and
 HEADLESS=true. A route override installed after the page has loaded does not
 reach loadRehearsalFacts(); install it before goto, or page.reload() after.
 
-Every script runs, whatever the one before it did, so a hand run shows every
-red: each FAIL is printed as it happens and the last line names every script
+A script without that line needs a droid (make bench-auto) and is skipped.
+The skipped ones are named before the run, and the last line counts the run
+against the whole folder ("ok 2 of 10"), so a short run never reads as all of
+it. Every fixture script runs, whatever the one before it did, so a hand run
+shows every red: each FAIL is printed as it happens and the last line names every script
 that failed. The server is stopped when the folder finishes. Exit status is 1
 when any script did not exit 0, and 0 when all of them did.
 """
@@ -53,6 +56,14 @@ def _fixture_scripts(folder: Path) -> list[tuple[Path, str]]:
             if (page := _fixture_page(script))]
 
 
+def _partition(folder: Path) -> tuple[list[tuple[Path, str]], list[Path]]:
+    """The folder's scripts split into (script, page) for every fixture script,
+    and the scripts that name no fixture page, which need a droid."""
+    fixture = _fixture_scripts(folder)
+    named = {script for script, _ in fixture}
+    return fixture, [script for script in sorted(folder.glob("*.js")) if script not in named]
+
+
 def _fixture_folders() -> list[str]:
     """The folders under test/playwright that hold a fixture script: the valid --dir values."""
     return sorted(folder.name for folder in PLAYWRIGHT.iterdir()
@@ -88,12 +99,18 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     args.dir = _folder_name(args.dir)
     folder = PLAYWRIGHT / args.dir
-    scripts = _fixture_scripts(folder) if folder.is_dir() else []
+    scripts, skipped = _partition(folder) if folder.is_dir() else ([], [])
+    total = len(scripts) + len(skipped)
     if not scripts:
         why = "no fixture scripts in" if folder.is_dir() else "no such folder:"
         print(f"{why} {folder}", file=sys.stderr)
         print(f"folders with fixture scripts: {', '.join(_fixture_folders())}", file=sys.stderr)
         return 2
+
+    if skipped:
+        print(f"skipped {len(skipped)} of {total} with no `// bench-auto: fixture <page>.html` line"
+              f" (they need a droid: make bench-auto): {', '.join(s.name for s in skipped)}",
+              flush=True)
 
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
@@ -124,9 +141,11 @@ def main(argv: list[str] | None = None) -> int:
                 failed.append(script.name)
                 print(f"FAIL {script.name} exit {r.returncode}", file=sys.stderr, flush=True)
         if failed:
-            print(f"FAIL {len(failed)} of {len(scripts)} {args.dir}: {', '.join(failed)}", file=sys.stderr)
+            print(f"FAIL {len(failed)} of {len(scripts)} run ({total} in {args.dir}):"
+                  f" {', '.join(failed)}", file=sys.stderr)
             return 1
-        print(f"ok {len(scripts)} {args.dir}")
+        print(f"ok {len(scripts)} of {total} {args.dir}"
+              + (f" ({len(skipped)} skipped, they need a droid)" if skipped else ""))
         return 0
     finally:
         server.terminate()
