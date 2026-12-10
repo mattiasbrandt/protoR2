@@ -145,6 +145,9 @@ POST /api/config   (Content-Length: 50, 8 bytes sent, then the sender closed)
   ->  400   {"ok":false,"error":"The request arrived incomplete. Send it again."}
 ```
 
+`POST /api/estop` and `POST /api/seq/stop` are exempt: they read no body and
+only stop something, so a cut one still stops.
+
 The upload routes (`POST /api/take/file`, `POST /upload/firmware`,
 `POST /upload/filesystem`) stream their body in chunks and are not under this
 check. A short upload body stops the upload before its finishing step runs,

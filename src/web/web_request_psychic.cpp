@@ -627,27 +627,42 @@ bool seamBodyArrivedShort(PsychicRequest* vendorReq) {
     return true;
 }
 
+// The routes a short body never refuses: each only stops something and reads
+// nothing from its body. Compared like a route row, exact path only.
+constexpr const char* kSeamStopPaths[] = {"/api/estop", "/api/seq/stop"};
+
+bool seamPathIsStop(const char* uri, size_t pathLength) {
+    for (const char* stop : kSeamStopPaths) {
+        if (strncmp(stop, uri, pathLength) == 0 && stop[pathLength] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Runs on the server task for every /api/ request no upload endpoint claimed.
 // Allocates nothing: the path is compared in place inside uriCStr(), not
 // through request->path() or pathCStr(), which both build a string.
 esp_err_t dispatchSeamRoute(PsychicRequest* vendorReq, PsychicResponse* vendorResp,
                             WebMethod method) {
+    // The path is the URI up to its query string, as PsychicEndpoint::matches()
+    // cut it for the per-route endpoints this replaces.
+    const char* uri = vendorReq->uriCStr();
+    const char* query = strchr(uri, '?');
+    const size_t pathLength = query != nullptr ? (size_t)(query - uri) : strlen(uri);
+
     // Before any route runs: a body cut short would otherwise be applied in
     // part -- a Configuration save with its later fields missing, or a
-    // /api/seq/test whose form stops after the name.
-    if (seamBodyArrivedShort(vendorReq)) {
+    // /api/seq/test whose form stops after the name. A stop route is exempt
+    // (operator, 2026-12-10): it has nothing to apply in part, so refusing a
+    // cut one would only take a stop away.
+    if (!seamPathIsStop(uri, pathLength) && seamBodyArrivedShort(vendorReq)) {
         vendorResp->send(400, "application/json", kIncompleteBodyRefusal);
         // ESP_FAIL closes the session. The connection has lost bytes of its
         // request stream, so keeping it alive would read whatever arrives next
         // as the rest of this body, and the peer has usually gone already.
         return ESP_FAIL;
     }
-
-    // The path is the URI up to its query string, as PsychicEndpoint::matches()
-    // cut it for the per-route endpoints this replaces.
-    const char* uri = vendorReq->uriCStr();
-    const char* query = strchr(uri, '?');
-    const size_t pathLength = query != nullptr ? (size_t)(query - uri) : strlen(uri);
 
     WebRequestHandler handler = s_notFoundHandler;
     for (size_t i = 0; i < s_routeCount; i++) {
