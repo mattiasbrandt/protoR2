@@ -118,6 +118,26 @@ constexpr SyrenSharedWire syrenSharedWireVerdict(const char* domeRotationId,
                ? SyrenSharedWire::BaudTooFast
                : SyrenSharedWire::Ok;
 }
+
+// The word each failing verdict goes out under on GET /api/config
+// (components.domeRotation.fallback and activeFallback, #614), indexed by
+// SyrenSharedWire; nullptr for ok, which reports nothing. A page words a
+// fallback from these, never from the droid's log line, and
+// tools/check_setting_words.py fails when one has no words in the browser's
+// words table (data/web_api.js), so none reaches Configuration bare.
+inline constexpr const char* kSyrenSharedWireWords[] = {
+    nullptr,
+    "no_sabertooth",
+    "baud_too_fast",
+};
+static_assert(sizeof(kSyrenSharedWireWords) / sizeof(kSyrenSharedWireWords[0]) ==
+                  (size_t)SyrenSharedWire::BaudTooFast + 1,
+              "every SyrenSharedWire verdict needs its word in kSyrenSharedWireWords");
+
+// A verdict's word, or nullptr for ok. thread-safe: yes (pure).
+constexpr const char* syrenSharedWireWord(SyrenSharedWire verdict) {
+    return kSyrenSharedWireWords[(size_t)verdict];
+}
 #endif
 
 // -----------------------------------------------------------------------------
@@ -151,8 +171,9 @@ struct ActiveDomeRotationMember {
 // not reach, such as one whose stored Foot Drive this image cannot drive, or
 // one that stored the pair at 115200 before the door refused it - the boot
 // binds the SyRen 10 on the dome pin instead, the R/C pulse, still named the
-// SyRen 10 (#607), and the log says which of the two it was (#612). The
-// stored Settings are not touched. `storedSabertoothBaud` is the stored
+// SyRen 10 (#607), and the log says which of the two it was (#612), and
+// domeRotationBootFallback() keeps it (#614). The stored Settings are not
+// touched. `storedSabertoothBaud` is the stored
 // footDriveBaud index, which only that rule reads.
 //
 // Called once, from setup(), before any task is created, and after the Foot
@@ -163,6 +184,15 @@ void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
 // What setup() bound. Safe to read without a lock from any task: the binding
 // is written once, before any task exists, and never moves again.
 const ActiveDomeRotationMember& domeRotationActiveMember();
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// Why setup() bound the SyRen 10 on the dome pin though it was stored sharing
+// the Sabertooth's wire: the pair rule's verdict as the bind took it, kept so
+// GET /api/config reports it without judging the boot again (#614). Ok when
+// the boot ran what was stored, and before binding. Safe to read without a
+// lock from any task, as domeRotationActiveMember() is.
+SyrenSharedWire domeRotationBootFallback();
+#endif
 
 // Whether this boot bound the SyRen 10 sharing the Sabertooth's wire: the one
 // spelling of "is a SyRen on the drive wire" for the seam's dispatch, for
