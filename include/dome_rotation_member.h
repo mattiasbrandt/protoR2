@@ -52,6 +52,9 @@ enum class DomeRotationProtocol : uint8_t {
     DePacketSerial = 0,  // "de_packet_serial", the default: sharing the Sabertooth's wire (#572)
     RcPwm = 1,           // "rc_pwm": its own signal wire on the dome pin (#607)
 };
+// A new protocol word must also be read by syrenSharedWireVerdict(): its
+// "a value no protocol has is the shared wire" matches rowFor() only while
+// these two are the only words.
 inline constexpr uint8_t kDomeRotationProtocolCount = 2;
 
 // The protocol id a stored value names, or nullptr for a value no protocol
@@ -141,16 +144,16 @@ struct ActiveDomeRotationMember {
 // takes effect at the next boot, exactly as a Component Toggle does (ADR 0027,
 // ADR 0042).
 //
-// The SyRen 10 sharing the Sabertooth's wire binds only where the pair rule
-// below answers ok: beside the Sabertooth as the Foot Drive, the one backend
-// that carries its packet (#572), at a baud the SyRen hears (#585). Stored
-// that way otherwise - a droid the config door did not reach, such as one
-// whose stored Foot Drive this image cannot drive, or one that stored the pair
-// at 115200 before the door refused it - the boot binds the SyRen 10 on the
-// dome pin instead, the R/C pulse, still named the SyRen 10 (#607), and the
-// log says which of the two it was (#612). The stored Settings are not
-// touched. `storedSabertoothBaud` is the stored footDriveBaud index, which
-// only that rule reads.
+// The SyRen 10 sharing the Sabertooth's wire binds only where
+// syrenSharedWireVerdict() above answers ok: beside the Sabertooth as the
+// Foot Drive, the one backend that carries its packet (#572), at a baud the
+// SyRen hears (#585). Stored that way otherwise - a droid the config door did
+// not reach, such as one whose stored Foot Drive this image cannot drive, or
+// one that stored the pair at 115200 before the door refused it - the boot
+// binds the SyRen 10 on the dome pin instead, the R/C pulse, still named the
+// SyRen 10 (#607), and the log says which of the two it was (#612). The
+// stored Settings are not touched. `storedSabertoothBaud` is the stored
+// footDriveBaud index, which only that rule reads.
 //
 // Called once, from setup(), before any task is created, and after the Foot
 // Drive's binding (driveBindFootDriveMember()), which the rule reads.
