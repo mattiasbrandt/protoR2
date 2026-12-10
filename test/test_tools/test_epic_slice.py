@@ -343,6 +343,21 @@ class Close(unittest.TestCase):
         self.assertIn("default branch", err.getvalue())
         self.assert_nothing_happened(out.getvalue())
 
+    def test_an_origin_head_that_names_no_branch_of_origin_is_refused(self):
+        # Neither names a branch the guard could compare --base with, so the
+        # guard would not fire; refused rather than read as "main".
+        ref = "refs/remotes/origin/HEAD"
+        for setup in (lambda: self.git(self.main, "symbolic-ref", ref, "refs/heads/epic/x"),
+                      lambda: self.git(self.main, "update-ref", "--no-deref", ref,
+                                       self.base_before)):
+            with self.subTest(setup=setup):
+                self.git(self.main, "update-ref", "--no-deref", "-d", ref)
+                setup()
+                rc, out = self.close()
+                self.assertEqual(rc, 2, out)
+                self.assertIn("not a branch of origin", out)
+                self.assert_nothing_happened(out)
+
 
 if __name__ == "__main__":
     unittest.main()

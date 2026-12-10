@@ -344,15 +344,28 @@ def dirty_tracked(wt: Path) -> list[str]:
 def default_branch() -> str:
     """The repository's default branch, as origin/HEAD names it; main when
     origin/HEAD is not set (a clone of an empty repository, or one made
-    with --no-checkout, has none)."""
+    with --no-checkout, has none). Refused when origin/HEAD is set but names
+    no branch of origin: the guard would otherwise compare --base with a
+    name that can never match, and not fire."""
+    fix = "set it with `git remote set-head origin -a`"
     try:
         ref = run(["git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
     except StepFailed as err:
-        # Exit 1 is "not a symbolic ref": unset. Anything else is a real failure.
+        # Exit 1 is "not a symbolic ref": unset, or a plain ref. Anything
+        # else is a real failure.
         if getattr(err, "returncode", None) != 1:
             raise
-        return "main"
-    return ref.removeprefix("refs/remotes/origin/")
+        try:
+            run(["git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"])
+        except StepFailed as missing:
+            if getattr(missing, "returncode", None) != 1:
+                raise
+            return "main"
+        raise Refused(f"origin/HEAD is a plain ref, not a branch of origin; {fix}") from None
+    prefix = "refs/remotes/origin/"
+    if not ref.startswith(prefix):
+        raise Refused(f"origin/HEAD names {ref}, not a branch of origin; {fix}")
+    return ref.removeprefix(prefix)
 
 
 def resolve_tabs(labels: list[str]) -> list[tuple[str, str]]:
@@ -646,7 +659,7 @@ def close(plan: Plan) -> int:
             pushed = steps.attempt("push", lambda: do_push(plan))
         else:
             pushed = False
-            steps.ok("push", f"not pushed (no --push); {plan.base} is ahead of origin")
+            steps.ok("push", f"not pushed (no --push); origin's {plan.base} is not updated")
         steps.attempt("tick", lambda: do_tick(plan))
         steps.attempt("comment", lambda: do_comment(plan))
         steps.attempt("pin", lambda: do_pin(plan, pushed))
