@@ -197,7 +197,7 @@ class Close(unittest.TestCase):
         self.assert_nothing_happened(out)
 
     def test_a_partial_met_ticks_only_those_boxes(self):
-        rc, out = self.close("--tabs", "w9")
+        rc, out = self.close("--tabs", "w9", "--push")
         self.assertEqual(rc, 0, out)
         acceptance = self.gh.body.split("## Acceptance", 1)[1]
         self.assertIn("- [x] one", acceptance)
@@ -243,7 +243,7 @@ class Close(unittest.TestCase):
         # Run 1: origin is unreachable, so the push fails and the rest runs.
         hidden = self.origin.with_name("origin-away.git")
         self.origin.rename(hidden)
-        rc, out = self.close("--tabs", "w9")
+        rc, out = self.close("--tabs", "w9", "--push")
         self.assertEqual(rc, 1, out)
         self.assertIn("FAIL push", out)
         merge = self.git(self.main, "rev-parse", "epic/x")
@@ -254,7 +254,7 @@ class Close(unittest.TestCase):
         self.commit(self.main, "another slice")
         self.git(self.main, "checkout", "-q", "epic/x")
         self.git(self.main, "merge", "-q", "--no-ff", "-m", "Merge #10", "feat/10-y")
-        rc, out = self.close()
+        rc, out = self.close("--push")
         self.assertEqual(rc, 0, out)
         self.assertIn(f"merged as {merge[:8]}", out)
         log = [line for line in self.gh.comments[1]["body"].splitlines() if "merged into" in line]
@@ -289,7 +289,7 @@ class Close(unittest.TestCase):
         # A slice with no commits of its own: nothing to merge, no merge commit.
         self.git(self.wt, "reset", "-q", "--hard", self.base_before)
         self.slice_head = self.base_before
-        rc, out = self.close()
+        rc, out = self.close("--push")
         self.assertEqual(rc, 0, out)
         self.assertIn("already in epic/x with no merge commit", out)
         self.assertEqual(self.git(self.main, "rev-parse", "epic/x"), self.base_before, out)
@@ -297,6 +297,66 @@ class Close(unittest.TestCase):
                       f" {self.base_before[:8]}, pushed; met 1,3 of 4.",
                       self.gh.comments[1]["body"])
         self.assertIn("- [x] one", self.gh.body)
+
+    def test_no_push_without_push(self):
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        tip = self.git(self.main, "rev-parse", "epic/x")
+        self.assertNotEqual(tip, self.base_before, out)
+        self.assertEqual(self.git(self.origin, "rev-parse", "epic/x"), self.base_before, out)
+        self.assertIn("OK   push: not pushed (no --push)", out)
+        self.assertIn(f"as {tip[:8]}, NOT pushed; met 1,3 of 4.", self.gh.comments[1]["body"])
+
+    def test_a_rerun_after_a_fast_forward_does_not_name_a_later_slices_merge(self):
+        # Slice A reaches the base by a fast-forward: no merge commit of its own.
+        self.git(self.main, "merge", "-q", "--ff-only", "feat/9-x")
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        # Slice B forks after A's tip and merges with a merge commit.
+        self.git(self.main, "checkout", "-q", "-b", "feat/10-y")
+        self.write(self.main, "src/b.txt", "another slice\n")
+        self.commit(self.main, "another slice")
+        self.git(self.main, "checkout", "-q", "epic/x")
+        self.git(self.main, "merge", "-q", "--no-ff", "-m", "Merge #10", "feat/10-y")
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"recorded as its tip {self.slice_head[:8]}", out)
+        log = [line for line in self.gh.comments[1]["body"].splitlines() if "merged into" in line]
+        self.assertEqual(log, [f"- 2026-12-10 {self.slice_head[:8]}: merged into epic/x as"
+                               f" {self.slice_head[:8]}, NOT pushed; met 1,3 of 4."], out)
+
+    def test_the_default_branch_is_refused_as_a_base(self):
+        # origin/HEAD names the default branch; with none, it is main.
+        self.git(self.main, "symbolic-ref", "refs/remotes/origin/HEAD",
+                 "refs/remotes/origin/epic/x")
+        rc, out = self.close()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("default branch", out)
+        self.assert_nothing_happened(out)
+        self.git(self.main, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = epic_slice.main(["close", "9", "--base", "main", "--branch", "feat/9-x",
+                                  "--slug", "x", "--met", "1",
+                                  "--comment-file", str(self.comment)])
+        self.assertEqual(rc, 2, out.getvalue() + err.getvalue())
+        self.assertIn("default branch", err.getvalue())
+        self.assert_nothing_happened(out.getvalue())
+
+    def test_an_origin_head_that_names_no_branch_of_origin_is_refused(self):
+        # Neither names a branch the guard could compare --base with, so the
+        # guard would not fire; refused rather than read as "main".
+        ref = "refs/remotes/origin/HEAD"
+        for setup in (lambda: self.git(self.main, "symbolic-ref", ref, "refs/heads/epic/x"),
+                      lambda: self.git(self.main, "update-ref", "--no-deref", ref,
+                                       self.base_before)):
+            with self.subTest(setup=setup):
+                self.git(self.main, "update-ref", "--no-deref", "-d", ref)
+                setup()
+                rc, out = self.close()
+                self.assertEqual(rc, 2, out)
+                self.assertIn("not a branch of origin", out)
+                self.assert_nothing_happened(out)
 
 
 if __name__ == "__main__":

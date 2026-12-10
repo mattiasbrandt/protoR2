@@ -200,6 +200,15 @@ class TriageToAgent(unittest.TestCase):
     def test_other_labels_pass_through(self):
         self.assertEqual(f.triage_verdict({**self.OUT, "label": "needs-info"}, False, ""), ("needs-info", ""))
 
+    def test_built_locally_is_never_sent_to_the_implementer(self):
+        # `triage` added while `built-locally` is still on: decide_implement
+        # would refuse it, so "Sent to the cloud implementer" would be false.
+        label, note = f.triage_verdict(self.OUT, True, self.BODY, ["built-locally"])
+        self.assertEqual(label, "ready-for-human")
+        self.assertIn("remove `built-locally`", note)
+        self.assertEqual(f.triage_verdict({**self.OUT, "label": "needs-info"}, True, self.BODY,
+                                          ["built-locally"]), ("needs-info", ""))
+
 
 class Implement(unittest.TestCase):
     def issue(self, labels=("ready-for-agent",), assoc="OWNER", parent=None, state="open"):

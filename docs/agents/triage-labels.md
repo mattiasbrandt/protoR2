@@ -18,8 +18,9 @@ The triage task in the software factory (`docs/factory.md`) applies exactly one
 of `needs-info`, `ready-for-human`, `wontfix`, `duplicate` or `ready-for-agent`,
 checked in `tools/factory.py`. It grants `ready-for-agent`, which starts the
 cloud implementer, only to a ticket filed by someone with write access, with
-acceptance criteria (`- [ ]`), that needs neither firmware nor hardware;
-anything else it would have sent becomes `ready-for-human`.
+acceptance criteria (`- [ ]`), that needs neither firmware nor hardware and is
+not labelled `built-locally`; anything else it would have sent becomes
+`ready-for-human`.
 Triage skips a new issue labelled `built-locally`, as it skips an epic's
 sub-issue, and the cloud implementer refuses one; to hand it to the factory,
 remove `built-locally`, then add `triage`.

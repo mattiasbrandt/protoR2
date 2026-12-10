@@ -33,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 
 BOT = "claude[bot]"
 
@@ -293,18 +294,25 @@ def check_triage_output(raw: str) -> dict:
     return {"label": label, "comment": comment, **flags}
 
 
-def triage_verdict(out: dict, writer: bool, body: str) -> tuple[str, str]:
+def triage_verdict(out: dict, writer: bool, body: str,
+                   labels: Iterable[str] = ()) -> tuple[str, str]:
     """The label triage applies, and a note when it was not the model's.
 
     `ready-for-agent` sends the ticket straight to the cloud implementer, so it
     is granted only when all hold: someone with write access filed it (a
     stranger's text never steers a run that pushes code), it needs neither
-    firmware nor hardware, and it carries acceptance criteria (`- [ ]`).
-    Otherwise it becomes `ready-for-human`, with the reason."""
+    firmware nor hardware, it carries acceptance criteria (`- [ ]`), and it is
+    not labelled `built-locally` (the `triage` label runs triage on such a
+    ticket, but decide_implement() refuses it, so "Sent to the cloud
+    implementer" would be false). Otherwise it becomes `ready-for-human`, with
+    the reason. `labels` are the issue's label names."""
     label = out["label"]
     if label != "ready-for-agent":
         return label, ""
     why = []
+    local = LOCAL_LABEL in labels
+    if local:
+        why.append(f"it is labelled `{LOCAL_LABEL}`")
     if not writer:
         why.append("it was filed by someone without write access")
     if out.get("touches_firmware") is not False:
@@ -314,7 +322,11 @@ def triage_verdict(out: dict, writer: bool, body: str) -> tuple[str, str]:
     if not re.search(r"^\s*[-*] \[ \]", body or "", re.MULTILINE):
         why.append("it has no acceptance criteria (`- [ ]`)")
     if why:
-        return "ready-for-human", "Not sent to the implementer: " + "; ".join(why) + "."
+        # The remedy is its own sentence: inside the list it would run into
+        # the next reason and read as the whole fix.
+        remedy = (f" To hand it to the factory, remove `{LOCAL_LABEL}`, then add `triage`."
+                  if local else "")
+        return "ready-for-human", "Not sent to the implementer: " + "; ".join(why) + "." + remedy
     return label, ""
 
 
@@ -526,7 +538,8 @@ def cmd_triage_apply(a) -> int:
         return 1
     issue = gh_json("api", f"repos/{a.repo}/issues/{a.issue}")
     writer = issue.get("author_association") in OPERATOR_ASSOCIATIONS
-    label, note = triage_verdict(out, writer, issue.get("body") or "")
+    label, note = triage_verdict(out, writer, issue.get("body") or "",
+                                 [l["name"] for l in issue.get("labels", [])])
     tail = ("_Automated triage. Sent to the cloud implementer; the operator merges its PR._"
             if label == "ready-for-agent" else
             "_Automated triage. The operator decides what gets built._")

@@ -3,7 +3,7 @@
 
     python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
                                 --met <i,j,...|all> --comment-file <file>
-                                [--tabs <label,...>] [--message <merge subject>] [--no-push]
+                                [--tabs <label,...>] [--message <merge subject>] [--push]
 
 WHY THIS EXISTS
 ---------------
@@ -18,6 +18,10 @@ Integration section describes, and says what it did at every step.
 WHAT IT DOES, IN ORDER
 ----------------------
 Before anything changes, it refuses (exit 2, nothing changed) when:
+  - <base> is the repository's default branch (origin/HEAD, or main when
+    origin/HEAD is not set): a slice merges into an epic's integration
+    branch, and main takes only a pull request; or origin/HEAD is set but
+    names no branch of origin, so the default branch cannot be read;
   - --met is not "all" or a list of criterion numbers the issue has. Criteria
     are the checkboxes under the issue body's Acceptance heading, numbered
     from 1 in order, nested boxes included and fenced code blocks skipped;
@@ -47,9 +51,9 @@ prerequisite failed prints SKIP:
   -- every step below needs merge and verify; they are independent of each
      other, so one failing does not stop the rest, except that worktree
      needs its tabs closed --
-  push      `git push origin <base>`, under the epic's standing push
-            approval (AGENTS.md "Push and remote policy"); --no-push for an
-            epic without one, and the pin line then says NOT pushed
+  push      only with --push: `git push origin <base>`, under the epic's
+            standing push approval (AGENTS.md "Push and remote policy").
+            Without it nothing is pushed and the pin line says NOT pushed
   tick      ticks only the --met criteria, then reads the body back
   comment   posts the comment file on the issue
   pin       appends "- <date> <slice head>: merged into <base> as <merge>,
@@ -208,6 +212,7 @@ def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
         pin = find_pin(issue, slug, cwd)
     except StepFailed as err:
         raise StepFailed(f"reading the pin failed, nothing written to {where}: {err}") from None
+    replacing = any((key or line.strip()) in text for text in attempt_lines(pin["body"]))
     body = with_attempt(pin["body"], line, key)
     if body == pin["body"]:
         return f"already in {where}"
@@ -228,7 +233,7 @@ def append_attempt(issue: int, slug: str, line: str, cwd: Path | None = None,
         raise StepFailed(unsure.format(f"reading it back failed ({err})")) from None
     if after is None or line not in after["body"]:
         raise StepFailed(unsure.format("the read-back does not show the line"))
-    return f"{'replaced the entry in' if key and key != line.strip() else 'appended to'} {where}"
+    return f"{'replaced the entry in' if replacing else 'appended to'} {where}"
 
 
 # --- acceptance criteria -------------------------------------------------------
@@ -337,6 +342,33 @@ def dirty_tracked(wt: Path) -> list[str]:
                                strip=False))
 
 
+def default_branch() -> str:
+    """The repository's default branch, as origin/HEAD names it; main when
+    origin/HEAD is not set (a clone of an empty repository, or one made
+    with --no-checkout, has none). Refused when origin/HEAD is set but names
+    no branch of origin: the guard would otherwise compare --base with a
+    name that can never match, and not fire."""
+    fix = "set it with `git remote set-head origin -a`"
+    try:
+        ref = run(["git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+    except StepFailed as err:
+        # Exit 1 is "not a symbolic ref": unset, or a plain ref. Anything
+        # else is a real failure.
+        if getattr(err, "returncode", None) != 1:
+            raise
+        try:
+            run(["git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"])
+        except StepFailed as missing:
+            if getattr(missing, "returncode", None) != 1:
+                raise
+            return "main"
+        raise Refused(f"origin/HEAD is a plain ref, not a branch of origin; {fix}") from None
+    prefix = "refs/remotes/origin/"
+    if not ref.startswith(prefix):
+        raise Refused(f"origin/HEAD names {ref}, not a branch of origin; {fix}")
+    return ref.removeprefix(prefix)
+
+
 def resolve_tabs(labels: list[str]) -> list[tuple[str, str]]:
     """(label, tab id) for each label, in the caller's own Herdr workspace only:
     another session may own a tab of the same name in a neighbouring one."""
@@ -361,6 +393,11 @@ def resolve_tabs(labels: list[str]) -> list[tuple[str, str]]:
 
 def preflight(args: argparse.Namespace) -> Plan:
     """Every check that can refuse, before anything changes."""
+    default = default_branch()
+    if args.base == default:
+        raise Refused(f"--base {args.base} is the repository's default branch; a slice merges"
+                      " into its epic's integration branch, and the default branch takes only"
+                      " a pull request")
     if not args.met.strip():
         raise Refused("--met is empty: name the criteria met, e.g. --met 1,3, or all")
     comment_path = Path(args.comment_file)
@@ -465,13 +502,20 @@ def is_ancestor(commit: str, of: str, cwd: Path) -> bool:
 def merge_commit_of(plan: Plan) -> str | None:
     """The merge on <base>'s first-parent line that brought the slice in: the
     oldest first-parent merge descended from the slice head whose second
-    parent reaches it. Read from history, so a re-run after <base> moved on
-    still names the right commit. None when there is none: the branch came in
-    by a fast-forward, or has no commits beyond <base>."""
+    parent reaches it and whose first parent does not. Read from history, so
+    a re-run after <base> moved on still names the right commit. None when
+    there is none: the branch came in by a fast-forward, or has no commits
+    beyond <base>.
+
+    Both parents are checked: after a fast-forward the slice head is on the
+    first-parent line itself, and a later slice forked from there and merged
+    reaches it through its second parent too. That merge did not bring this
+    slice in; its first parent already had it."""
     merges = run(["git", "rev-list", "--first-parent", "--merges", "--ancestry-path",
                   f"{plan.branch_sha}..HEAD"], cwd=plan.base_wt).split()
     for sha in reversed(merges):
-        if is_ancestor(plan.branch_sha, f"{sha}^2", plan.base_wt):
+        if (is_ancestor(plan.branch_sha, f"{sha}^2", plan.base_wt)
+                and not is_ancestor(plan.branch_sha, f"{sha}^1", plan.base_wt)):
             return sha
     return None
 
@@ -616,7 +660,7 @@ def close(plan: Plan) -> int:
             pushed = steps.attempt("push", lambda: do_push(plan))
         else:
             pushed = False
-            steps.ok("push", f"not pushed (--no-push); {plan.base} is ahead of origin")
+            steps.ok("push", f"not pushed (no --push); origin's {plan.base} is not updated")
         steps.attempt("tick", lambda: do_tick(plan))
         steps.attempt("comment", lambda: do_comment(plan))
         steps.attempt("pin", lambda: do_pin(plan, pushed))
@@ -655,8 +699,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--comment-file", required=True, help="the close comment, ending in a // signature")
     p.add_argument("--tabs", help="comma-separated Herdr tab labels to close (the worker's, the reviewer's)")
     p.add_argument("--message", help="merge commit subject (default: Merge #<n>: <branch> into <base>)")
-    p.add_argument("--no-push", dest="push", action="store_false",
-                   help="leave <base> unpushed: the epic has no standing push approval")
+    p.add_argument("--push", action="store_true",
+                   help="push <base> after the merge: only under the epic's standing push approval")
     return parser
 
 
