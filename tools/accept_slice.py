@@ -31,6 +31,9 @@ the slice's pin `<!-- coordinator-pin-<s> -->` on that issue:
 "- <date> <agent> <worktree HEAD, 8 chars> ACCEPT 5/5", or for a reject
 "- <date> <agent> <head> REJECT 3/5 (head, base tip)", naming the failed rows.
 It goes below the log's last line and above the signature, and is read back.
+A failure says whether the pin was edited: a failed read or edit wrote
+nothing; a failed read-back after the edit means read the pin before adding
+the line by hand.
 Nothing is logged when the block or the base cannot be read. The pin edit is
 tools/epic_slice.py's, the one home of the attempt-log format.
 
@@ -296,8 +299,12 @@ def log_verdict(worktree: Path, issue: int, slug: str, agent: str, verdict: str)
         line = f"- {epic_slice.today()} {agent} {head} {verdict}"
         print(f"log: {epic_slice.append_attempt(issue, slug, line, cwd=worktree)}")
         return True
-    except (Unreadable, epic_slice.StepFailed, epic_slice.PinError) as err:
+    except (Unreadable, epic_slice.PinError) as err:
         print(f"accept_slice: --log failed, nothing appended: {err}", file=sys.stderr)
+        return False
+    except epic_slice.StepFailed as err:
+        # append_attempt's message says whether the PATCH went through.
+        print(f"accept_slice: --log failed: {err}", file=sys.stderr)
         return False
 
 
