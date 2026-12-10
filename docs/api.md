@@ -2101,7 +2101,8 @@ Returns current config snapshot.
   run since the last boot: `rc_pwm` for the ISDT ESC70 and for a SyRen 10 on the
   dome pin, `de_packet_serial` for a SyRen 10 sharing the Sabertooth's wire. A
   SyRen 10 saved on the shared wire beside a Foot Drive that is not the
-  Sabertooth boots on the dome pin, and reads `rc_pwm` here. `activeProtocol`
+  Sabertooth, or beside a `footDriveBaud` above `38400`, boots on the dome pin,
+  and reads `rc_pwm` here (#612). `activeProtocol`
   is a reading, ignored when a GET answer is posted back.
 - **No Output.** An Output - its wired tick, what is on its wire, its light's
   LED count, its Motion Profile and boot behaviour, its ends and its Parts - is
@@ -2196,7 +2197,10 @@ Updates supported config fields and persists to NVS.
   moves it to the dome pin: the same request stores `domeRotationProtocol`
   `rc_pwm` (#607). Nothing is refused unless the same request sends
   `domeRotationMember` or `domeRotationProtocol` (below); the builder rewires
-  the SyRen.
+  the SyRen. `sabertooth_2x32` beside that SyRen with a `footDriveBaud` above
+  `38400` - sent, else saved - is `400` with `field` `footDriveMember` and
+  `reason` `conflict` (#612):
+  `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.
@@ -2228,8 +2232,10 @@ Updates supported config fields and persists to NVS.
   `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   A SyRen 10 on the dome pin hears no baud and is never refused for one.
   Saved immediately, **takes effect at the next reboot**. A `syren10` saved on
-  `de_packet_serial` beside a Foot Drive this image cannot carry it with boots
-  on the dome pin.
+  `de_packet_serial` beside a Foot Drive this image cannot carry it with, or
+  beside a `footDriveBaud` above `38400` saved before the refusal above
+  existed, boots on the dome pin and logs which; the saved Settings are left
+  as they are (#612).
 - components: `footDriveProtocol(rc_pwm|vesc_uart)` — how a Flipsky Mini V6 MK5
   Foot Drive is driven (#544): `rc_pwm` (the default), one R/C pulse per foot
   on the drive lane's two pins, or `vesc_uart`, VESC UART at 115200 baud to the
@@ -2265,7 +2271,8 @@ Updates supported config fields and persists to NVS.
   controller's DIP switches or tool. `2400` is not offered, because it cannot
   carry a 50 Hz drive tick; it is refused like any value off the list, `400`
   with `field` `footDriveBaud` and `reason` `out-of-range`. Above `38400`
-  while a `syren10` shares the Sabertooth's wire - sent, else saved - is `400`
+  while a `syren10` on `de_packet_serial` shares the wire of the
+  `sabertooth_2x32` Foot Drive - sent, else saved - is `400`
   with `field` `footDriveBaud` and `reason` `conflict` (#585):
   `{"ok":false,"error":"A SyRen 10 sharing the Sabertooth's wire cannot hear faster than 38400 baud. Pick 38400 or slower, or wire the SyRen to the dome pin first."}`.
   The other Foot Drives ignore it. Declared on both boards, like

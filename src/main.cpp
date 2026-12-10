@@ -485,9 +485,11 @@ void setup() {
     // same reasons, before domeRotationTaskInit() reads its start-up rule. A
     // stored value this image cannot drive resolves to the ISDT ESC70. The way
     // it is wired is bound with it: the SyRen 10 on the Sabertooth's wire or
-    // on the dome pin (#607).
+    // on the dome pin (#607). The Sabertooth's baud goes with them, as the
+    // shared wire binds only at a rate the SyRen hears (#612).
     domeRotationBindMember(bootCfg.system.dome_rotation_member,
-                           bootCfg.system.dome_rotation_protocol);
+                           bootCfg.system.dome_rotation_protocol,
+                           bootCfg.system.sabertooth_baud);
 #if PA_CAP_FOOT_KILL_LINE
     // The kill line follows the member just bound, so it is claimed here and
     // not earlier; it is held low from here until DriveTask's first frame, and

@@ -111,7 +111,8 @@ static const DomeRotationBackendProfile* rowFor(const ComponentPartEntry& part,
     return chosen;
 }
 
-void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol) {
+void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol,
+                            uint8_t storedSabertoothBaud) {
     // componentResolveMember() has already substituted the default for a
     // stored value this image cannot drive -- 0, which names no part, or a
     // part of another family -- so the only way to reach the error below is a
@@ -122,22 +123,42 @@ void domeRotationBindMember(uint8_t storedMemberValue, uint8_t storedProtocol) {
         s_active.part != nullptr ? rowFor(*s_active.part, storedProtocol) : nullptr;
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The SyRen 10 on the shared wire is carried by the Sabertooth's send(),
-    // and nothing else drains the dome packet mailbox (#577). With any other
-    // Foot Drive bound its power would reach nobody, so the boot runs it on
-    // the dome pin instead: the R/C pulse, which a SyRen set to R/C mode
-    // answers, still named the SyRen 10 (#607). The config door moves a
-    // stored SyRen to the dome pin when the Foot Drive leaves the Sabertooth
-    // (configApply()); this is a droid that reached the pair anyway, such as
-    // one whose stored Foot Drive this image cannot drive. Needs the Foot
-    // Drive bound first, which setup() does.
+    // and nothing else drains the dome packet mailbox (#577), and it hears
+    // only up to kSyren10FastestBaud (#585). Where the pair rule
+    // (syrenSharedWireVerdict()) says it would not work, its power would reach
+    // nobody, so the boot runs it on the dome pin instead: the R/C pulse,
+    // which a SyRen set to R/C mode answers, still named the SyRen 10 (#607).
+    // The config door refuses or moves such a pair (configApply()); this is a
+    // droid that reached it anyway, such as one whose stored Foot Drive this
+    // image cannot drive or one stored at 115200 before the door refused it.
+    // The stored Settings stay as they are (#612). Needs the Foot Drive bound
+    // first, which setup() does. The rule is asked with the stored protocol,
+    // which it reads as rowFor() does, so it judges the row bound here.
     if (row == &kSyren10DomeRotationBackend) {
         const ComponentPartEntry* feet = driveActiveFootDriveMember().part;
-        if (feet == nullptr || strcmp(feet->id, kSabertoothRegistryId) != 0) {
-            row = &kSyren10DomePinBackend;
-            PA_LOG_WARN(TAG, "%s shares the %s's wire, and the Foot Drive is not one - running it on the dome pin, the R/C pulse",
-                        kSyren10DomeRotationBackend.id, kSabertoothRegistryId);
+        switch (syrenSharedWireVerdict(s_active.part->id, storedProtocol,
+                                       feet != nullptr ? feet->id : nullptr,
+                                       storedSabertoothBaud)) {
+            case SyrenSharedWire::NoSabertooth:
+                row = &kSyren10DomePinBackend;
+                PA_LOG_WARN(TAG, "%s shares the %s's wire, and the Foot Drive is not one - running it on the dome pin, the R/C pulse",
+                            kSyren10DomeRotationBackend.id, kSabertoothRegistryId);
+                break;
+            case SyrenSharedWire::BaudTooFast:
+                row = &kSyren10DomePinBackend;
+                PA_LOG_WARN(TAG, "%s shares the %s's wire at %lu baud, faster than the %lu it hears - running it on the dome pin, the R/C pulse",
+                            kSyren10DomeRotationBackend.id, kSabertoothRegistryId,
+                            (unsigned long)sabertoothBaudRate(storedSabertoothBaud),
+                            (unsigned long)kSyren10FastestBaud);
+                break;
+            case SyrenSharedWire::Ok:
+                break;
         }
     }
+#else
+    // Only the SyRen 10 on the Sabertooth's wire hears a baud, and this image
+    // links neither.
+    (void)storedSabertoothBaud;
 #endif
     if (row != nullptr) {
         s_active.profile = row;

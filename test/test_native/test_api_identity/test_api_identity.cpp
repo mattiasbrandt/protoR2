@@ -366,7 +366,8 @@ void test_components_payload_reports_the_foot_drive_bound_at_boot() {
     TEST_ASSERT_NOT_NULL(sabertooth);
     TEST_ASSERT_NOT_NULL(syren);
     driveBindFootDriveMember(sabertooth->value, (uint8_t)FootDriveProtocol::RcPwm);
-    domeRotationBindMember(syren->value, (uint8_t)DomeRotationProtocol::DePacketSerial);
+    domeRotationBindMember(syren->value, (uint8_t)DomeRotationProtocol::DePacketSerial,
+                           kSabertoothBaudDefault);
 
     WebRequestTestBackend backend;
     WebRequest req(&backend);
