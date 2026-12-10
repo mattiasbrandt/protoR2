@@ -4,6 +4,7 @@
     python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
                                 --met <i,j,...|all> --comment-file <file>
                                 [--tabs <label,...>] [--message <merge subject>] [--push]
+    python3 tools/epic_slice.py status <n> --body-file <file> [--rotate]
 
 WHY THIS EXISTS
 ---------------
@@ -86,6 +87,22 @@ closure PR body when a slice reverses an earlier decision.
 
 Exit codes: 0 every step OK; 1 a step failed (the output lists what is left
 to do); 2 refused before anything changed.
+
+STATUS
+------
+`status <n> --body-file <file>` writes the coordinator's one evolving status
+comment on the epic (the skill's Reporting section), first line
+`<!-- agent-status -->`. The file is the whole new body, ending in a `//`
+signature; the marker is put first when the file does not start with it. With
+no such comment on the issue it posts one; with one, it edits it through
+slice_comments.edit_comment(), which reads the edit back; with several it
+refuses, naming them, as the Pin and the Status Comment do. A body past
+STATUS_SIZE_BYTES is refused. --rotate keeps history: it first posts the
+current body as a new comment whose first line is `<!-- agent-status-history -->`
+(which the find above never matches, so the live comment stays the only one),
+then writes the new body into the live comment. Exit 0 written or already that
+text, 1 a write failed or is unconfirmed (a failed history post leaves the live
+comment as it was), 2 refused with nothing written.
 """
 
 from __future__ import annotations
@@ -106,6 +123,12 @@ import slice_comments
 from slice_comments import GitHubError, PinError
 
 IN_PROGRESS = "in-progress"
+EPIC_STATUS_MARKER = "<!-- agent-status -->"
+# A rotated-out status body's first line: not EPIC_STATUS_MARKER, so the live
+# comment stays the only one that starts with it.
+EPIC_HISTORY_MARKER = "<!-- agent-status-history -->"
+# The skill keeps the evolving comment under about 20 KB (Reporting).
+STATUS_SIZE_BYTES = 20_000
 BOX_RE = re.compile(r"^(\s*[-*+] \[)([ xX])(\])")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -300,15 +323,7 @@ def preflight(args: argparse.Namespace) -> Plan:
                       " a pull request")
     if not args.met.strip():
         raise Refused("--met is empty: name the criteria met, e.g. --met 1,3, or all")
-    comment_path = Path(args.comment_file)
-    if not comment_path.is_file():
-        raise Refused(f"--comment-file {comment_path}: no such file")
-    comment = comment_path.read_text(encoding="utf-8")
-    tail = [line for line in comment.splitlines() if line.strip()]
-    if not tail:
-        raise Refused(f"--comment-file {comment_path} is empty")
-    if not tail[-1].startswith("//"):
-        raise Refused(f"--comment-file {comment_path} does not end with a // signature line")
+    comment = signed_file(Path(args.comment_file), "--comment-file")
 
     base_wt = checked_out_in(args.base)
     if base_wt is None:
@@ -586,6 +601,74 @@ def close(plan: Plan) -> int:
     return 1 if steps.failed else 0
 
 
+def signed_file(path: Path, flag: str) -> str:
+    """The text of a comment file that ends in a `//` signature line; Refused
+    when it is missing, empty or unsigned."""
+    if not path.is_file():
+        raise Refused(f"{flag} {path}: no such file")
+    text = path.read_text(encoding="utf-8")
+    tail = [line for line in text.splitlines() if line.strip()]
+    if not tail:
+        raise Refused(f"{flag} {path} is empty")
+    if not tail[-1].startswith("//"):
+        raise Refused(f"{flag} {path} does not end with a // signature line")
+    return text
+
+
+def _post(issue: int, body: str) -> str:
+    """Post a new comment on the issue; returns its URL."""
+    path = _write_temp(body, ".md")
+    try:
+        # gh in this checkout, as slice_comments runs it: the caller may stand
+        # anywhere.
+        return run(["gh", "issue", "comment", str(issue), "--body-file", str(path)],
+                   cwd=Path(__file__).resolve().parents[1])
+    finally:
+        path.unlink()
+
+
+def status(issue: int, body_file: Path, rotate: bool = False) -> int:
+    """Post or edit the epic's one `<!-- agent-status -->` comment (STATUS above)."""
+    try:
+        body = signed_file(body_file, "--body-file")
+        if not body.startswith(EPIC_STATUS_MARKER):
+            body = f"{EPIC_STATUS_MARKER}\n{body}"
+        size = len(body.encode("utf-8"))
+        if size > STATUS_SIZE_BYTES:
+            raise Refused(f"the body is {size} bytes, past {STATUS_SIZE_BYTES}: cut it to the"
+                          " frontier, and pass --rotate to keep the current one as history")
+        found = [c for c in slice_comments.github().comments(issue)
+                 if c.body.startswith(EPIC_STATUS_MARKER)]
+        if len(found) > 1:
+            raise Refused(f"{len(found)} comments on #{issue} start with {EPIC_STATUS_MARKER}"
+                          f" (ids {', '.join(str(c.id) for c in found)}); keep one")
+    except Refused as err:
+        print(f"[epic-slice] REFUSED: {err}; nothing was written", file=sys.stderr)
+        return 2
+    except GitHubError as err:
+        print(f"[epic-slice] REFUSED: reading #{issue} failed: {err}; nothing was written",
+              file=sys.stderr)
+        return 2
+    what = f"the status comment on #{issue}"
+    try:
+        if not found:
+            print(f"[epic-slice] OK   status: posted {_post(issue, body)}".rstrip())
+            return 0
+        if found[0].body.replace("\r\n", "\n") == body.replace("\r\n", "\n"):
+            print(f"[epic-slice] OK   status: {what} already says this; left as is")
+            return 0
+        if rotate:
+            history = EPIC_HISTORY_MARKER + found[0].body[len(EPIC_STATUS_MARKER):]
+            print(f"[epic-slice] OK   status: kept the old body as history: {_post(issue, history)}"
+                  .rstrip())
+        slice_comments.edit_comment(issue, found[0].id, body, what=what)
+    except (StepFailed, GitHubError, slice_comments.UnconfirmedEdit) as err:
+        print(f"[epic-slice] FAIL status: {err}", file=sys.stderr)
+        return 1
+    print(f"[epic-slice] OK   status: edited {what} (comment {found[0].id}) and read it back")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[1])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -601,11 +684,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--message", help="merge commit subject (default: Merge #<n>: <branch> into <base>)")
     p.add_argument("--push", action="store_true",
                    help="push <base> after the merge: only under the epic's standing push approval")
+    s = sub.add_parser("status", help="post or edit the epic's one <!-- agent-status --> comment")
+    s.add_argument("issue", type=int, help="the epic's issue")
+    s.add_argument("--body-file", required=True, type=Path,
+                   help="the whole new body, ending in a // signature")
+    s.add_argument("--rotate", action="store_true",
+                   help="first post the current body as an <!-- agent-status-history --> comment")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "status":
+        return status(args.issue, args.body_file, args.rotate)
     try:
         plan = preflight(args)
     except Refused as err:
