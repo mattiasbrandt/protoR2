@@ -22,7 +22,10 @@
 #include "config_serializer.h"
 #include "board_output_enabled.h"
 #include "console_config_fields.h"
+#include "dome_rotation_member.h"  // domeRotationBindMember() - the boot's SyRen 10 fallback
 #include "droid_build.h"
+#include "drive_backend.h"  // kHoverboardRegistryId, kSabertoothRegistryId
+#include "drive_foot_member.h"  // driveBindFootDriveMember() - the Foot Drive the pair rule reads
 #include "aux_led_test_hooks.h"  // AuxLedTask's start snapshot, which the native build stubs
 #include "servo_task_test_hooks.h"  // ServoTask's boot snapshot, which the native build stubs
 #include "web_request_test_backend.h"
@@ -785,6 +788,108 @@ void test_each_output_row_carries_the_part_its_board_suggests_and_no_other() {
     TEST_ASSERT_EQUAL_UINT(2u, suggested);
 }
 
+// A SyRen 10 stored sharing the Sabertooth's wire in a pair the boot will not
+// run starts on the dome pin (domeRotationBindMember(), #612). GET reports why
+// the boot did that, beside activeProtocol, and the same rule over the SAVED
+// Settings (#614): the page tells "still the pair the droid cannot run" from
+// "fixed, a restart owed" with these two and holds no copy of the rule.
+namespace {
+
+struct DomeFallbackGet {
+    std::string active;  // components.domeRotation.activeFallback, "" when absent
+    std::string saved;   // components.domeRotation.fallback, "" when absent
+    std::string activeProtocol;
+};
+
+// Boot with `booted`, then save `saved`, then GET.
+DomeFallbackGet bootSaveAndGet(const SystemConfig& booted, const SystemConfig& saved) {
+    driveBindFootDriveMember(booted.foot_drive_member, (uint8_t)FootDriveProtocol::RcPwm);
+    domeRotationBindMember(booted.dome_rotation_member, booted.dome_rotation_protocol,
+                           booted.sabertooth_baud);
+    ConfigSnapshot snap = readSnapshot();
+    snap.system = saved;
+    configCacheReplace(snap);
+
+    WebRequestTestBackend backend;
+    WebRequest req(&backend);
+    handleConfigGet(req);
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, backend.sentBody));
+    JsonVariant dome = doc["components"]["domeRotation"];
+    return {dome["activeFallback"] | "", dome["fallback"] | "", dome["activeProtocol"] | ""};
+}
+
+}  // namespace
+
+void test_the_syren_boot_fallback_and_the_saved_verdict_are_reported() {
+    const ComponentPartEntry* syren = componentPartById(kSyren10RegistryId);
+    const ComponentPartEntry* esc70 = componentPartById(kIsdtEsc70RegistryId);
+    const ComponentPartEntry* sabertooth = componentPartById(kSabertoothRegistryId);
+    const ComponentPartEntry* hoverboard = componentPartById(kHoverboardRegistryId);
+    TEST_ASSERT_NOT_NULL(syren);
+    TEST_ASSERT_NOT_NULL(esc70);
+    TEST_ASSERT_NOT_NULL(sabertooth);
+    TEST_ASSERT_NOT_NULL(hoverboard);
+    const uint8_t shared = (uint8_t)DomeRotationProtocol::DePacketSerial;
+    const uint8_t pin = (uint8_t)DomeRotationProtocol::RcPwm;
+    const uint8_t at38400 = 2;
+    const uint8_t at115200 = 3;
+    TEST_ASSERT_EQUAL_UINT32(38400, kSabertoothBauds[at38400]);
+    TEST_ASSERT_EQUAL_UINT32(115200, kSabertoothBauds[at115200]);
+
+    SystemConfig tooFast = readSnapshot().system;
+    tooFast.foot_drive_member = sabertooth->value;
+    tooFast.dome_rotation_member = syren->value;
+    tooFast.dome_rotation_protocol = shared;
+    tooFast.sabertooth_baud = at115200;
+
+    // Booted at 115200 and still saved so: both say why.
+    DomeFallbackGet got = bootSaveAndGet(tooFast, tooFast);
+    TEST_ASSERT_EQUAL_STRING("rc_pwm", got.activeProtocol.c_str());
+    TEST_ASSERT_EQUAL_STRING("baud_too_fast", got.active.c_str());
+    TEST_ASSERT_EQUAL_STRING("baud_too_fast", got.saved.c_str());
+
+    // 38400 saved since: the boot's reason stays, the saved pair works.
+    SystemConfig fixedBaud = tooFast;
+    fixedBaud.sabertooth_baud = at38400;
+    got = bootSaveAndGet(tooFast, fixedBaud);
+    TEST_ASSERT_EQUAL_STRING("baud_too_fast", got.active.c_str());
+    TEST_ASSERT_EQUAL_STRING("", got.saved.c_str());
+
+    // No Sabertooth: the hoverboard as the Foot Drive.
+    SystemConfig noSabertooth = tooFast;
+    noSabertooth.foot_drive_member = hoverboard->value;
+    noSabertooth.sabertooth_baud = at38400;
+    got = bootSaveAndGet(noSabertooth, noSabertooth);
+    TEST_ASSERT_EQUAL_STRING("rc_pwm", got.activeProtocol.c_str());
+    TEST_ASSERT_EQUAL_STRING("no_sabertooth", got.active.c_str());
+    TEST_ASSERT_EQUAL_STRING("no_sabertooth", got.saved.c_str());
+
+    // The Sabertooth saved since: the saved pair works.
+    got = bootSaveAndGet(noSabertooth, fixedBaud);
+    TEST_ASSERT_EQUAL_STRING("no_sabertooth", got.active.c_str());
+    TEST_ASSERT_EQUAL_STRING("", got.saved.c_str());
+
+    // A pair that runs, the SyRen on the dome pin, and the ISDT ESC70: neither.
+    for (const SystemConfig& runs : {fixedBaud, [&] {
+             SystemConfig c = tooFast;
+             c.dome_rotation_protocol = pin;
+             return c;
+         }(), [&] {
+             SystemConfig c = tooFast;
+             c.dome_rotation_member = esc70->value;
+             return c;
+         }()}) {
+        got = bootSaveAndGet(runs, runs);
+        TEST_ASSERT_EQUAL_STRING("", got.active.c_str());
+        TEST_ASSERT_EQUAL_STRING("", got.saved.c_str());
+    }
+
+    // Leave the suite's other GETs the default binding.
+    driveBindFootDriveMember(COMPONENT_MEMBER_NONE, (uint8_t)FootDriveProtocol::RcPwm);
+    domeRotationBindMember(COMPONENT_MEMBER_NONE, shared, kSabertoothBaudDefault);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_the_servo_outputs_answer_lists_every_row_and_all_its_parts);
@@ -795,6 +900,7 @@ int main() {
     RUN_TEST(test_a_full_table_of_outputs_fits_under_the_route_ceiling);
     RUN_TEST(test_get_returns_config_json);
     RUN_TEST(test_the_booted_toggles_and_receiver_differ_from_a_staged_save);
+    RUN_TEST(test_the_syren_boot_fallback_and_the_saved_verdict_are_reported);
     RUN_TEST(test_pending_apply_is_false_when_staged_matches_active);
     RUN_TEST(test_every_output_is_read_whole_from_its_row_and_not_from_the_config);
     RUN_TEST(test_each_output_row_carries_the_part_its_board_suggests_and_no_other);

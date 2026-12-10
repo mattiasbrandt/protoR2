@@ -173,6 +173,7 @@ def catalog_binding_settings(source: Path | None = None) -> list[str]:
 CONFIG_RECORDS = ROOT / "include" / "config_records.inc"
 CONFIG_APPLY = ROOT / "src" / "web" / "api_config_apply.cpp"
 RC_MAP_RULES = ROOT / "include" / "rc_map_rules.h"
+DOME_ROTATION_MEMBER = ROOT / "include" / "dome_rotation_member.h"
 
 # A Record field is `{"form", "path", ApplyTiming::T, "example"}` in its module's kFields[].
 _RECORD_FIELD = re.compile(
@@ -223,3 +224,9 @@ def rc_map_fields(source: Path | None = None) -> list[str]:
     """Every field a refusal of POST /api/rc/map names, from kRcMapRefusalFields[]."""
     body = _table((source or RC_MAP_RULES).read_text(encoding="utf-8"), "kRcMapRefusalFields")
     return re.findall(r'"([\w.]+)"', body)
+
+
+def syren_fallback_words(source: Path | None = None) -> list[str]:
+    """Each word a SyRen 10 fallback goes out under, from kSyrenSharedWireWords[]."""
+    body = _table((source or DOME_ROTATION_MEMBER).read_text(encoding="utf-8"), "kSyrenSharedWireWords")
+    return re.findall(r'"([\w]+)"', body)

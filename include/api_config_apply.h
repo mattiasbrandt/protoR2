@@ -45,6 +45,7 @@
 #include "config.h"  // PA_CHIP_TARGET_ESP32 - a presence macro, so it must be in scope
 #include "config_cache.h"
 #include "config_records.h"
+#include "dome_rotation_member.h"  // SyrenSharedWire - the pair rule's verdict
 
 struct ConfigApplyError {
     bool hasError = false;
@@ -152,3 +153,13 @@ struct ConfigApplyResult {
 // reinitialized on entry (safe to reuse a static instance across calls).
 void configApply(const ConfigParamSource& params, ConfigSnapshot* working, bool domeEnabledBefore,
                   ConfigApplyResult* result);
+
+#if PA_CAP_DRIVE_BACKEND_SABERTOOTH
+// The SyRen 10 pair rule (syrenSharedWireVerdict()) over stored Settings: the
+// Dome Rotation member and the way it is wired, the Foot Drive member and the
+// footDriveBaud index, each read off `system` as stored. configApply() asks it
+// of what a request will store, and GET /api/config of what is saved
+// (components.domeRotation.fallback, #614), so the two read one pair the one
+// way. A member value that names no part is no member. thread-safe: yes (pure).
+SyrenSharedWire syrenStoredPairVerdict(const SystemConfig& system);
+#endif
