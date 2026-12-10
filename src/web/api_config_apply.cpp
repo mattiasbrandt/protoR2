@@ -959,7 +959,9 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
 
     // The baud: on its wire faster than it hears, the SyRen never bauds and
     // the dome never answers, so that pair is refused too, whichever half a
-    // request moves (#585, operator 2026-12-08). The rule weighs the rate
+    // request moves (#585, operator 2026-12-08): judged when a request sends
+    // domeRotationMember, domeRotationProtocol, footDriveMember or
+    // footDriveBaud. The rule weighs the rate
     // through sabertoothBaudRate(), not an index, so a faster rate added to
     // the list later is refused as well. When a request moves a member, the
     // pair above is judged first: a SyRen without a Sabertooth is refused for
@@ -968,23 +970,27 @@ void configApply(const ConfigParamSource& form, ConfigSnapshot* working,
     // only the baud, on a droid that stored the SyRen on the shared wire
     // without a Sabertooth, is taken: no Sabertooth carries the SyRen there,
     // so its rate reaches no SyRen, and the boot runs it on the dome pin.
+    const bool footDriveSent = configParamHas(params, "footDriveMember");
     const bool baudSent = configParamHas(params, "footDriveBaud");
-    if (domeMemberSent || domeProtocolSent || baudSent) {
+    if (domeMemberSent || domeProtocolSent || footDriveSent || baudSent) {
         // The two refusal sentences below spell the rate out as a literal, so
         // it cannot move without them (#598).
         static_assert(kSyren10FastestBaud == 38400,
                       "the SyRen 10 refusal sentences below say 38400: change them with the rate");
         if (syrenPair(working->system) == SyrenSharedWire::BaudTooFast) {
-            // The sentence follows the half the request moved, as above: the
-            // dome product points to the baud, the baud to a slower rate or
+            // The sentence follows the half the request moved, as above: a
+            // member - the dome product, or the Foot Drive moved onto the
+            // Sabertooth - points to the baud, the baud to a slower rate or
             // the dome pin. The field is the setting sent, as the conflict
             // refusal above names it.
-            if (domeMemberSent || domeProtocolSent) {
+            if (domeMemberSent || domeProtocolSent || footDriveSent) {
                 setError(result,
                          "A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's "
                          "baud to 38400 or slower first.",
                          ApplyRefusalReason::Conflict,
-                         domeProtocolSent ? "domeRotationProtocol" : "domeRotationMember");
+                         domeProtocolSent ? "domeRotationProtocol"
+                         : domeMemberSent ? "domeRotationMember"
+                                          : "footDriveMember");
             } else {
                 setError(result,
                          "A SyRen 10 sharing the Sabertooth's wire cannot hear faster than "

@@ -2197,7 +2197,10 @@ Updates supported config fields and persists to NVS.
   moves it to the dome pin: the same request stores `domeRotationProtocol`
   `rc_pwm` (#607). Nothing is refused unless the same request sends
   `domeRotationMember` or `domeRotationProtocol` (below); the builder rewires
-  the SyRen.
+  the SyRen. `sabertooth_2x32` beside that SyRen with a `footDriveBaud` above
+  `38400` - sent, else saved - is `400` with `field` `footDriveMember` and
+  `reason` `conflict` (#612):
+  `{"ok":false,"error":"A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or slower first."}`.
   Saved immediately, **takes effect at the next reboot**: DriveTask runs one
   Foot Drive for the whole boot, and a stored value an image cannot drive boots
   the hoverboard.

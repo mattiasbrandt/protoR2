@@ -16,6 +16,7 @@
 
 #include "api_config_apply.h"
 #include "component_registry.h"
+#include "dome_rotation_member.h"  // syren / Sabertooth ids, DomeRotationProtocol
 #include "drive_speed_preset.h"
 
 namespace {
@@ -917,6 +918,28 @@ void test_configApply_an_out_of_order_dome_pulse_set_is_refused(void) {
     TEST_ASSERT_EQUAL_UINT16(2000, fine.dome.dome_neutral_us);
 }
 
+// A SyRen 10 on the Sabertooth's wire hears 38400 baud or slower (#585), and
+// that pair is refused whichever half a request moves: a request that moves
+// only the Foot Drive onto a Sabertooth stored at 115200, beside a SyRen on
+// the shared wire, is refused too, naming the Setting sent (#612).
+void test_configApply_foot_drive_onto_a_sabertooth_too_fast_for_the_syren_is_refused(void) {
+    std::map<std::string, std::string> m = {{"footDriveMember", kSabertoothRegistryId}};
+    ConfigSnapshot snap = makeDefaultSnap();
+    snap.system.dome_rotation_member = componentPartById(kSyren10RegistryId)->value;
+    snap.system.dome_rotation_protocol = (uint8_t)DomeRotationProtocol::DePacketSerial;
+    snap.system.foot_drive_member = componentPartById(kHoverboardRegistryId)->value;
+    snap.system.sabertooth_baud = 3;  // 115200
+    ConfigApplyResult result;
+    configApply(makeSource(&m), &snap, false, &result);
+    TEST_ASSERT_TRUE(result.error.hasError);
+    TEST_ASSERT_EQUAL_STRING(
+        "A SyRen 10 cannot hear faster than 38400 baud. Set the Sabertooth's baud to 38400 or "
+        "slower first.",
+        result.error.message);
+    TEST_ASSERT_EQUAL(ApplyRefusalReason::Conflict, result.error.refusal.reason);
+    TEST_ASSERT_EQUAL_STRING("footDriveMember", result.error.refusal.field);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -977,5 +1000,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_configApply_a_shortest_pause_above_the_longest_is_refused);
     RUN_TEST(test_configApply_a_preset_clash_names_a_preset_that_clashes);
     RUN_TEST(test_configApply_a_stored_preset_clash_names_the_preset_sent);
+    RUN_TEST(test_configApply_foot_drive_onto_a_sabertooth_too_fast_for_the_syren_is_refused);
     return UNITY_END();
 }
