@@ -216,7 +216,7 @@ static bool __attribute__((noinline)) domeCalibratedNow() {
 // instead (#603). Out of line for the same reason as domeCalibratedNow().
 static bool __attribute__((noinline)) domeRadioHoldNow() {
     taskENTER_CRITICAL(&robotStateMux);
-    const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+    const bool radioLost = radioLostLocked();
     taskEXIT_CRITICAL(&robotStateMux);
     return domeHeldByKillLine(PA_CAP_FOOT_KILL_LINE != 0, domeRotationBoundIsSyren(), radioLost);
 }

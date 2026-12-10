@@ -156,8 +156,7 @@ static bool lineHighOnWire(bool drivePathUp, bool webTimedOut, bool syrenOnWire)
     return footKillLineHigh(
         drivePathUp, robotState.estop,
         footKillLineFailsafe(driveFailsafe, failsafeIsActiveExceptWebTimeout(),
-                             robotState.sbusSignalLost || robotState.sbusHwFailsafe,
-                             syrenOnWire));
+                             radioLostLocked(), syrenOnWire));
 }
 
 void test_a_web_timeout_leaves_the_line_high_with_a_syren() {
@@ -203,8 +202,7 @@ void test_the_failsafe_rule_leaves_out_the_web_timeout_only_with_a_syren() {
 // has the line, lost radio contact holds Dome Rotation as the estop does. Fed
 // from the gate's radio mirrors, as DomeRotationTask reads them.
 static bool domeHeld(bool killLineBuilt, bool syrenBound) {
-    return domeHeldByKillLine(killLineBuilt, syrenBound,
-                              robotState.sbusSignalLost || robotState.sbusHwFailsafe);
+    return domeHeldByKillLine(killLineBuilt, syrenBound, radioLostLocked());
 }
 
 void test_a_radio_loss_holds_the_dome_only_with_a_syren_on_the_line() {

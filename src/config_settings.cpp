@@ -222,8 +222,9 @@ const ConfigSetting kConfigSettings[] = {
     // 15 and never writes the controller's own baud (#562). Not 2400 (operator,
     // 2026-12-07): it cannot carry a 50 Hz tick, so a Sabertooth at 2400 is set
     // to 9600 in DEScribe or with its DIP switches or tool, and a 2400 here is
-    // refused like any value off the list. Read when DriveTask opens the UART;
-    // the other Foot Drives ignore it. Declared only where the Sabertooth is
+    // refused like any value off the list. Read when DriveTask opens the UART,
+    // and by the boot's SyRen 10 pair rule (#612); the other Foot Drives
+    // ignore it. Declared only where the Sabertooth is
     // built, and a POST naming it elsewhere is refused as a Setting this droid
     // does not take.
     PA_WORDS("footDriveBaud", "components.footDrive.baud", "ftd_baud", AtReboot, System,

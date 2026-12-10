@@ -14,6 +14,13 @@ from unittest import mock
 import importlib.util
 
 ROOT = Path(__file__).resolve().parents[2]
+# wait_worker is loaded from its file, so tools/ (for slice_comments) is put on
+# the path here rather than left to whichever test file ran first.
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from slice_comments_fake import FakeGitHub  # noqa: E402
+import slice_comments  # noqa: E402
 CSS = ROOT / "tools" / "css_where.py"
 CONSOLE = ROOT / "tools" / "console_client.py"
 WAIT = ROOT / "tools" / "wait_worker.py"
@@ -75,18 +82,21 @@ class CheckSheet(unittest.TestCase):
 # What a wait that saw nothing prints, with --timeout 0.
 TIMEOUT = (3, "TIMEOUT: nothing fired in 0s")
 
+# The worker's Status Comment on issue 1, slice s, as wait_worker names it.
+MARKER = slice_comments.status_marker(1, "s")
+WORKER = ["--issue", "1", "--slug", "s"]
+
 
 class WaitWorker(unittest.TestCase):
-    def verdict(self, body):
-        spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod._verdict_from_text(body)
+    def setUp(self):
+        self.gh = FakeGitHub().install(self)
+
+    def status(self, body, updated_at="2026-12-07T12:00:00Z"):
+        """The Status Comment on issue 1: MARKER, then body. Returns its id."""
+        return self.gh.add(1, f"{MARKER}\n{body}", updated_at)
 
     def test_the_comment_decides_and_the_file_can_only_veto_an_ok(self):
-        spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = self._mod()
         # The mid-slice gate run: the file says ok or blocked, the comment is
         # not done yet, so the wait goes on (#581 fired on a red file).
         self.assertIsNone(mod._combined(None, "ok"))
@@ -99,16 +109,15 @@ class WaitWorker(unittest.TestCase):
 
     def test_a_red_gate_file_does_not_end_a_wait_on_a_comment_still_open(self):
         mod = self._mod()
-        marker = "<!-- worker-status-1-s -->"
-        mod._comment_bodies = lambda issue: [(f"{marker}\nfixing the slice\n", "2026-12-07T12:00:00Z", 1)]
+        cid = self.status("fixing the slice\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")
-            args = ["--issue", "1", "--marker", marker, "--file", str(gate)]
+            args = [*WORKER, "--file", str(gate)]
             self.assertEqual(self._wait(mod, args), TIMEOUT)
-            mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: blocked\n", "2026-12-07T12:00:00Z", 1)]
+            self.gh.set_body(cid, f"{MARKER}\nWORKER_DONE: blocked\n")
             self.assertEqual(self._wait(mod, args), (1, "WORKER_DONE: blocked"))
-            mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: ok\n", "2026-12-07T12:00:00Z", 1)]
+            self.gh.set_body(cid, f"{MARKER}\nWORKER_DONE: ok\n")
             self.assertEqual(self._wait(mod, args), (1, "WORKER_DONE: blocked"))  # the veto
             self._gate(gate, True, "abc")
             self.assertEqual(self._wait(mod, args), (0, "WORKER_DONE: ok"))
@@ -121,10 +130,8 @@ class WaitWorker(unittest.TestCase):
 
     def test_a_blocked_exit_prints_the_blocker_the_operator_section_and_failed_gate_rows(self):
         mod = self._mod()
-        marker = "<!-- worker-status-1-s -->"
-        body = (f"{marker}\nSlice 1 done.\n\n### Blocked because\nthe board is not on the bench\n\n"
-                "### For the operator\nPick A or B.\n\nWORKER_DONE: blocked\n//sig\n")
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("Slice 1 done.\n\n### Blocked because\nthe board is not on the bench\n\n"
+                    "### For the operator\nPick A or B.\n\nWORKER_DONE: blocked\n//sig\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             gate.write_text(json.dumps({"ok": False, "gate": {"head": "abc"}, "checks": [
@@ -133,8 +140,7 @@ class WaitWorker(unittest.TestCase):
                  "notes": ["delta +0"]},
                 {"label": "web tests", "detail": "", "passed": False, "skipped": True, "notes": []},
             ]}))
-            code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate)])
+            code, out, err = self._wait_with_stderr(mod, [*WORKER, "--file", str(gate)])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("the board is not on the bench", err)
         self.assertNotIn("Slice 1 done", err)
@@ -147,9 +153,7 @@ class WaitWorker(unittest.TestCase):
     def test_a_blocked_exit_does_not_print_rows_from_a_gate_file_older_than_the_wait(self):
         # A rework: the comment blocks, and the file is the previous run's.
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             gate.write_text(json.dumps({"ok": False, "gate": {"head": "abc"}, "checks": [
@@ -157,8 +161,7 @@ class WaitWorker(unittest.TestCase):
                  "notes": []}]}))
             os.utime(gate, (1_700_000_000, 1_700_000_000))  # 2023, before --since
             code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
-                      "--since", "2026-12-07T11:00:00Z"])
+                mod, [*WORKER, "--file", str(gate), "--since", "2026-12-07T11:00:00Z"])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("needs a decision", err)
         self.assertIn("(gate file is not fresh for this wait: modified at or before --since)", err)
@@ -167,14 +170,11 @@ class WaitWorker(unittest.TestCase):
     def test_a_blocked_exit_with_no_gate_file_says_there_is_none(self):
         # Not "not fresh": there is no file at the path at all.
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
-                      "--since", "2026-12-07T11:00:00Z"])
+                mod, [*WORKER, "--file", str(gate), "--since", "2026-12-07T11:00:00Z"])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn(f"(no gate file at {gate})", err)
         self.assertNotIn("not fresh", err)
@@ -182,17 +182,14 @@ class WaitWorker(unittest.TestCase):
     def test_a_blocked_exit_with_an_unreadable_gate_file_says_one_is_there(self):
         # A file is there, half-written or not a gate run: never "no gate file".
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             for content in (b"{not json", json.dumps({"ok": "yes"}).encode(), b"\xff\xfe"):
                 with self.subTest(content=content):
                     gate.write_bytes(content)
                     code, out, err = self._wait_with_stderr(
-                        mod, ["--issue", "1", "--marker", marker, "--file", str(gate),
-                              "--since", "2026-12-07T11:00:00Z"])
+                        mod, [*WORKER, "--file", str(gate), "--since", "2026-12-07T11:00:00Z"])
                     self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
                     self.assertIn(f"(gate file at {gate} does not read as a gate run)", err)
                     self.assertNotIn("not fresh", err)
@@ -231,9 +228,7 @@ class WaitWorker(unittest.TestCase):
 
     def test_a_blocked_exit_names_a_gate_file_from_another_head_as_not_fresh(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n")
         with tempfile.TemporaryDirectory() as tmp:
             commit = self._repo(tmp)
             old = commit()
@@ -249,7 +244,7 @@ class WaitWorker(unittest.TestCase):
             mod._head = head
             new = commit()
             code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate), "--new-head", tmp])
+                mod, [*WORKER, "--file", str(gate), "--new-head", tmp])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn(f"(gate file is not fresh for this wait: a run on another HEAD than "
                       f"{new[:8]})", err)
@@ -259,9 +254,7 @@ class WaitWorker(unittest.TestCase):
     def test_a_blocked_exit_names_a_gate_file_with_no_head_as_naming_none(self):
         # No gate.head at all is not "another HEAD" (review r593c, N2).
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("### Blocked because\nneeds a decision\n\nWORKER_DONE: blocked\n")
         with tempfile.TemporaryDirectory() as tmp:
             commit = self._repo(tmp)
             old = commit()
@@ -275,7 +268,7 @@ class WaitWorker(unittest.TestCase):
             mod._head = head
             commit()
             code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate), "--new-head", tmp])
+                mod, [*WORKER, "--file", str(gate), "--new-head", tmp])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("(gate file is not fresh for this wait: a run that names no HEAD)", err)
         self.assertNotIn("another HEAD", err)
@@ -284,106 +277,123 @@ class WaitWorker(unittest.TestCase):
         # The last line is the token that counts; a quoted earlier one is not
         # what the worker said, so this is a veto, not a blocker.
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = (f"{marker}\nRework 1 ended with\nWORKER_DONE: blocked\n\nfixed since.\n\n"
-                "WORKER_DONE: ok\n")
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
+        self.status("Rework 1 ended with\nWORKER_DONE: blocked\n\nfixed since.\n\nWORKER_DONE: ok\n")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")
-            code, out, err = self._wait_with_stderr(
-                mod, ["--issue", "1", "--marker", marker, "--file", str(gate)])
+            code, out, err = self._wait_with_stderr(mod, [*WORKER, "--file", str(gate)])
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn(f"Worker said ok; gate file {gate} says ok:false", err)
         self.assertNotIn("Blocked because", err)
 
     def test_a_blocked_comment_without_the_section_says_so(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: blocked\n", "2026-12-07T12:00:00Z", 1)]
-        code, out, err = self._wait_with_stderr(mod, ["--issue", "1", "--marker", marker])
+        self.status("WORKER_DONE: blocked\n")
+        code, out, err = self._wait_with_stderr(mod, WORKER)
         self.assertEqual((code, out), (1, "WORKER_DONE: blocked"))
         self.assertIn("no `### Blocked because` section", err)
 
     def test_an_ok_exit_prints_the_operator_section_but_no_blocker(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        body = f"{marker}\n### For the operator\nDecide X.\n\nWORKER_DONE: ok\n"
-        mod._comment_bodies = lambda issue: [(body, "2026-12-07T12:00:00Z", 1)]
-        code, out, err = self._wait_with_stderr(mod, ["--issue", "1", "--marker", marker])
+        self.status("### For the operator\nDecide X.\n\nWORKER_DONE: ok\n")
+        code, out, err = self._wait_with_stderr(mod, WORKER)
         self.assertEqual((code, out), (0, "WORKER_DONE: ok"))
         self.assertIn("Decide X.", err)
         self.assertNotIn("Blocked because", err)
 
+    def test_a_second_status_comment_stops_the_wait_with_exit_2(self):
+        # Taking the first match read whichever came back first (#221); the
+        # wait stops rather than keep polling a slice it cannot tell apart.
+        mod = self._mod()
+        first = self.status("WORKER_DONE: ok\n")
+        second = self.status("starting\n")
+        for extra in ([], ["--clear-done"], ["--clear-done", "--no-wait"]):
+            with self.subTest(extra=extra):
+                code, out, err = self._wait_with_stderr(mod, [*WORKER, *extra])
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(f"2 comments on #1 start with {MARKER}", err)
+                self.assertIn(str(first), err)
+                self.assertIn(str(second), err)
+        self.assertEqual(self.gh.patches, [])
+
+    def test_a_failed_read_is_retried_and_the_wait_goes_on_to_the_token(self):
+        # GitHub answers 5xx for minutes at a time (2026-10-07): one failed
+        # read is not a verdict, so the loop says so and reads again.
+        mod = self._mod()
+        self.status("WORKER_DONE: ok\n")
+        self.gh.fail_read = lambda n: n == 1
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main([*WORKER, "--timeout", "5", "--interval", "0"])
+        self.assertEqual((code, out.getvalue().strip()), (0, "WORKER_DONE: ok"))
+        self.assertIn("reading #1 failed", err.getvalue())
+        self.assertIn("retrying", err.getvalue())
+
     def test_clear_done_alone_clears_and_exits_without_waiting(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        store = {"body": f"{marker}\nreport\nWORKER_DONE: ok\n"}
-        mod._comment_bodies = lambda issue: [(store["body"], "2026-12-07T12:00:00Z", 5)]
-
-        def patch(comment_id, body):
-            store["body"] = body
-        mod._patch_comment = patch
+        cid = self.status("report\nWORKER_DONE: ok\n")
         # No --timeout 0 here: a wait would loop; --no-wait must return at once.
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = mod.main(["--issue", "1", "--marker", marker, "--clear-done", "--no-wait"])
+            code = mod.main([*WORKER, "--clear-done", "--no-wait"])
         self.assertEqual((code, out.getvalue()), (0, ""))
-        self.assertEqual(store["body"], f"{marker}\nreport\n")
+        self.assertEqual(self.gh.body(cid), f"{MARKER}\nreport\n")
         self.assertIn("cleared", err.getvalue())
 
     def test_clear_done_alone_reports_a_failed_edit_as_exit_2(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: ok\n", "2026-12-07T12:00:00Z", 1)]
-
-        def refused(comment_id, body):
-            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
-        mod._patch_comment = refused
-        code, _out, _err = self._wait_with_stderr(
-            mod, ["--issue", "1", "--marker", marker, "--clear-done", "--no-wait"])
+        self.status("WORKER_DONE: ok\n")
+        self.gh.fail_patch = True
+        code, _out, _err = self._wait_with_stderr(mod, [*WORKER, "--clear-done", "--no-wait"])
         self.assertEqual(code, 2)
+
+    def test_a_clear_the_read_back_does_not_show_is_exit_2_and_says_unconfirmed(self):
+        # The PATCH answered OK and the token is still there: waiting on would
+        # end at once on the old verdict.
+        mod = self._mod()
+        cid = self.status("WORKER_DONE: ok\n")
+        self.gh.drop_patches = True
+        code, out, err = self._wait_with_stderr(mod, [*WORKER, "--clear-done"])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("edited, but unconfirmed", err)
+        self.assertEqual(self.gh.body(cid), f"{MARKER}\nWORKER_DONE: ok\n")
 
     def test_no_wait_without_clear_done_is_refused(self):
         mod = self._mod()
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            mod.main(["--issue", "1", "--marker", "<!-- m -->", "--no-wait"])
+            mod.main([*WORKER, "--no-wait"])
         self.assertEqual(raised.exception.code, 2)
+
+    def test_marker_is_gone_and_issue_and_slug_go_together(self):
+        mod = self._mod()
+        for args in (["--issue", "1", "--marker", MARKER], ["--issue", "1"], ["--slug", "s"],
+                     ["--issue", "1", "--slug", "S P"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as raised:
+                mod.main([*args, "--timeout", "0"])
+            self.assertEqual(raised.exception.code, 2)
 
     def test_exit_2_is_a_failed_clear_or_a_refusal_told_apart_by_stderr(self):
         # Both exit 2, as the docstring says; the first stderr line tells
         # which. Run as a process, as a coordinator's shell sees it.
-        refused = _run([str(WAIT), "--issue", "1", "--marker", "<!-- m -->", "--no-wait"])
+        refused = _run([str(WAIT), *WORKER, "--no-wait"])
         self.assertEqual(refused.returncode, 2)
         self.assertTrue(refused.stderr.startswith("usage:"), refused.stderr)
         mod = self._mod()
-        mod._comment_bodies = lambda issue: [("<!-- m -->\nWORKER_DONE: ok\n", "2026-12-07T12:00:00Z", 1)]
-
-        def denied(comment_id, body):
-            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
-        mod._patch_comment = denied
-        code, _out, err = self._wait_with_stderr(
-            mod, ["--issue", "1", "--marker", "<!-- m -->", "--clear-done", "--no-wait"])
+        self.status("WORKER_DONE: ok\n")
+        self.gh.fail_patch = True
+        code, _out, err = self._wait_with_stderr(mod, [*WORKER, "--clear-done", "--no-wait"])
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith("wait_worker: --clear-done failed"), err)
 
-    def test_token_is_the_last_line_and_a_signature_does_not_count(self):
-        self.assertEqual(self.verdict("WORKER_DONE: ok\n//Grok Build Grok 4.7\n"), "ok")
-        self.assertEqual(self.verdict("WORKER_DONE: blocked\n"), "blocked")
-        self.assertIsNone(self.verdict("WORKER_DONE: ok\n\nGate restarted; still running.\n"))
-        self.assertIsNone(self.verdict("WORKER_DONE: ok\nGate restarted; still running.\n//sig\n"))
-
     def test_since_ignores_a_comment_last_updated_before_the_rework(self):
-        spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        marker = "<!-- worker-status-1-s -->"
-        updated = "2026-10-08T15:00:00Z"
-        mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: ok\n", updated, 7)]
-        args = ["--issue", "1", "--marker", marker, "--timeout", "0", "--interval", "0"]
-        self.assertEqual(mod.main([*args, "--since", "2026-10-08T15:00:00Z"]), 3)
-        self.assertEqual(mod.main([*args, "--since", "2026-10-08T14:59:59Z"]), 0)
-        self.assertEqual(mod.main(args), 0)
+        mod = self._mod()
+        self.status("WORKER_DONE: ok\n", updated_at="2026-10-08T15:00:00Z")
+        args = [*WORKER, "--timeout", "0", "--interval", "0"]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mod.main([*args, "--since", "2026-10-08T15:00:00Z"]), 3)
+            self.assertEqual(mod.main([*args, "--since", "2026-10-08T14:59:59Z"]), 0)
+            self.assertEqual(mod.main(args), 0)
 
     def _mod(self):
         spec = importlib.util.spec_from_file_location("wait_worker", WAIT)
@@ -442,49 +452,33 @@ class WaitWorker(unittest.TestCase):
             calls.clear()
             self.assertEqual(self._wait(mod, args), (0, "WORKER_DONE: ok"))
 
-    def test_clear_done_drops_the_token_and_a_signature_after_it(self):
-        mod = self._mod()
-        stale = "<!-- m -->\nRework 1 notes.\n\nWORKER_DONE: blocked\n\n//Claude Code Opus 5.5 medium\n"
-        self.assertEqual(mod._cleared_body(stale), "<!-- m -->\nRework 1 notes.\n")
-        self.assertIsNone(mod._cleared_body("<!-- m -->\nWORKER_DONE: ok\nGate restarted.\n"))
-        self.assertIsNone(mod._cleared_body("<!-- m -->\nstill working\n//sig\n"))
-
     def test_clear_done_then_a_fresh_blocked_without_a_commit_ends_the_wait(self):
         # The rework that blocks before its first commit is seen at once,
         # while the old token it replaces never counted.
         mod = self._mod()
-        marker = "<!-- worker-status-1-s -->"
-        store = {"body": f"{marker}\nold report\nWORKER_DONE: blocked\n//sig\n"}
-        reads, patches = [], []
+        cid = self.status("old report\nWORKER_DONE: blocked\n//sig\n")
+        seen = []
 
-        def bodies(issue):
-            reads.append(store["body"])
-            if len(reads) == 3:  # the worker writes its new verdict
-                store["body"] += "new report\nWORKER_DONE: blocked\n"
-            return [(store["body"], "2026-12-05T12:00:00Z", 42)]
-
-        def patch(comment_id, body):
-            patches.append((comment_id, body))
-            store["body"] = body
-        mod._comment_bodies, mod._patch_comment = bodies, patch
+        def on_read(n):
+            # Reads 1 and 2 are the clear and its read-back, 3 the first
+            # round; before read 4 the worker writes its new verdict.
+            if n == 4:
+                self.gh.set_body(cid, self.gh.body(cid) + "new report\nWORKER_DONE: blocked\n")
+            seen.append(self.gh.body(cid))
+        self.gh.on_read = on_read
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = mod.main(["--issue", "1", "--marker", marker, "--clear-done",
-                             "--timeout", "5", "--interval", "0"])
-        self.assertEqual(patches, [(42, f"{marker}\nold report\n")])
-        self.assertEqual(reads[1], f"{marker}\nold report\n")  # first round: no verdict
+            code = mod.main([*WORKER, "--clear-done", "--timeout", "5", "--interval", "0"])
+        self.assertEqual(self.gh.patches, [(cid, f"{MARKER}\nold report\n")])
+        self.assertEqual(seen[2], f"{MARKER}\nold report\n")  # first round: no verdict
         self.assertEqual((code, out.getvalue().strip()), (1, "WORKER_DONE: blocked"))
-        self.assertEqual(len(reads), 4)  # the blocked report reads the comment once more
+        self.assertEqual(len(seen), 5)  # the blocked report reads the comment once more
 
     def test_a_failed_clear_stops_before_waiting(self):
         mod = self._mod()
-        marker = "<!-- m -->"
-        mod._comment_bodies = lambda issue: [(f"{marker}\nWORKER_DONE: ok\n", "2026-12-05T12:00:00Z", 1)]
-
-        def refused(comment_id, body):
-            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
-        mod._patch_comment = refused
-        self.assertEqual(self._wait(mod, ["--issue", "1", "--marker", marker, "--clear-done"]), (2, ""))
+        self.status("WORKER_DONE: ok\n", updated_at="2026-12-05T12:00:00Z")
+        self.gh.fail_patch = True
+        self.assertEqual(self._wait(mod, [*WORKER, "--clear-done"]), (2, ""))
 
     def test_since_ignores_a_gate_file_written_before_it(self):
         mod = self._mod()
@@ -508,21 +502,17 @@ class WaitWorker(unittest.TestCase):
         # The worker reruns the gate green, then posts ok: the red run read
         # before the comment must not veto the ok that follows it.
         mod = self._mod()
-        marker = "<!-- worker-status-1-s -->"
+        self.status("WORKER_DONE: ok\n", updated_at="2026-12-08T12:00:00Z")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")
-
-            def bodies(issue):
-                self._gate(gate, True, "abc")
-                return [(f"{marker}\nWORKER_DONE: ok\n", "2026-12-08T12:00:00Z", 1)]
-            mod._comment_bodies = bodies
-            args = ["--issue", "1", "--marker", marker, "--file", str(gate)]
+            self.gh.on_read = lambda n: self._gate(gate, True, "abc")
+            args = [*WORKER, "--file", str(gate)]
             self.assertEqual(self._wait(mod, args), (0, "WORKER_DONE: ok"))
 
     def test_a_gate_file_replaced_mid_read_is_not_judged_fresh_on_its_old_contents(self):
         mod = self._mod()
-        since = mod._instant("2023-11-14T22:13:20Z")
+        since = slice_comments.instant("2023-11-14T22:13:20Z")
         with tempfile.TemporaryDirectory() as tmp:
             gate = Path(tmp) / "gate.json"
             self._gate(gate, False, "abc")

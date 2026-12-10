@@ -481,7 +481,7 @@ DriveMoveOutcome driveMoveRequest(int16_t speed, int16_t steer) {
     ConfigSnapshot cfg = {};
     configCacheRead(&cfg);
     taskENTER_CRITICAL(&robotStateMux);
-    const bool sbusHealthy = !robotState.sbusSignalLost && !robotState.sbusHwFailsafe;
+    const bool sbusHealthy = !radioLostLocked();
     const bool blocked = robotState.estop || robotState.stationary ||
                          (!sbusHealthy && !robotState.webControlEnabled);
     taskEXIT_CRITICAL(&robotStateMux);
@@ -653,7 +653,7 @@ DomeBearingActOutcome domeBearingActRequest(DomeBearingAct act, CommandSource so
     taskENTER_CRITICAL(&robotStateMux);
     const bool estopLatched = robotState.estop;
     const bool sleepMode = robotState.sleepMode;
-    const bool radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+    const bool radioLost = radioLostLocked();
     taskEXIT_CRITICAL(&robotStateMux);
     // With the SyRen bound on the Sabertooth's wire, lost radio contact holds
     // the dome as the estop does (#602), and the task would discard the press;

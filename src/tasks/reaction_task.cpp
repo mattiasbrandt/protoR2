@@ -120,7 +120,7 @@ static void readInputs(ReactionInputs* in) {
     taskENTER_CRITICAL(&robotStateMux);
     in->estop = robotState.estop;
     in->sleepMode = robotState.sleepMode;
-    in->radioLost = robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+    in->radioLost = radioLostLocked();
     in->failsafeHold = in->radioLost || robotState.webDriveExpired;
     in->driveSpeed = robotState.driveOutputSpeed;
     in->driveSteer = robotState.driveOutputSteer;
