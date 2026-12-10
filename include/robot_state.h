@@ -654,6 +654,16 @@ inline void recordFailsafeZeroOutputLocked(uint32_t nowMs) {
     robotState.failsafeLastTriggerToZeroMs = (uint32_t)(nowMs - robotState.failsafeLastTriggerMs);
 }
 
+// Whether the drive receiver's radio is lost: the radio-loss input the Foot
+// Kill Line (footKillLineFailsafe()) and the dome's radio hold
+// (domeHeldByKillLine()) read. It includes boot before the first radio frame,
+// when setup() raises the SBUS_WATCHDOG layer for a drive receiver. The caller
+// holds robotStateMux and keeps its own snapshot: each site reads this beside
+// the other fields its decision needs, in the one section.
+inline bool radioLostLocked() {
+    return robotState.sbusSignalLost || robotState.sbusHwFailsafe;
+}
+
 // -----------------------------------------------------------------------------
 // FailsafeDiagnostics  --  canonical multi-field zone snapshot (ADR 0012)
 // -----------------------------------------------------------------------------
