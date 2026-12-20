@@ -90,3 +90,22 @@ purpose.
 - Reset classes that are *not* watchdogs — brownout, external reset, software
   reset, deep-sleep wake — are unchanged and still do not arm estop. This
   decision is about watchdogs, not about every abnormal boot.
+
+## Amendment (2026-12-20): a brownout can arm estop on a board that can tell
+
+A motor stall can sag the battery far enough to reset the controller. A droid
+that rebooted from a brownout was, moments earlier, not getting the power it
+needed to stay in control, so it must not drive until an operator has looked
+at it: the same reasoning this ADR applies to watchdogs.
+
+- On a Board Variant that can tell a brownout reset from switching the droid
+  on, a brownout reset arms estop at boot, like a watchdog reset. The
+  recovery is the same single `POST /api/estop/clear`.
+- Telling them apart is the Board Variant's job. A board whose supply
+  supervisor resets the chip before the chip's own brown-out detector sees
+  only a power-on reason, so it needs its own way to recognise a brownout
+  before this rule can apply to it.
+- artoo-esp32 and firebeetle2 are unchanged: brownout still does not arm
+  estop there.
+- External, software and deep-sleep resets that report their own reason are
+  unchanged and still do not arm estop.
