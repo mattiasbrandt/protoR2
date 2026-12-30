@@ -138,7 +138,7 @@ rows:
   - src/config_settings.cpp - `PA_RANGE("speedLimitMax", "drive.speedLimitMax", "spd_max"` declares the Setting configApply() checks and applies
   - src/web/api_config_apply.cpp - `working->drive.speedLimitMax` applied
   - include/config_store.h - bool `configSaveDrive` (Commit Step)
-  notes: NVS key cfg_spdMax. Apply Core (ADR 0011). Speed cap value itself. No additional guard (stored config only).
+  notes: NVS key spd_max. Apply Core (ADR 0011). Speed cap value itself. No additional guard (stored config only).
 - name: drive.config.steering-limit
   anchor_kind: config
   evidence:
