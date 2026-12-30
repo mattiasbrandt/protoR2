@@ -1,4 +1,4 @@
-// bench-auto: droid
+// bench-auto: fixture wiring.html
 // On Wiring, a dome link that is switched off draws no line: it rides no wire,
 // as a free Output draws none (operator, 2026-09-29 on #411: "foot drive is
 // now set to "not fitted" so why is then wiring drawing still listing it as
@@ -8,8 +8,8 @@
 //
 // PRECONDITION: the droid reports a protor2link Board Lane (GET /api/identity
 // board_lanes) and its dome link is switched OFF (GET /api/config
-// components.protoR2link.enabled false). NOT ASSESSED otherwise - the rule is
-// about the switched-off lane. Writes nothing.
+// components.protoR2link.enabled false). The fixture's artoo droid reports
+// both. Writes nothing.
 //
 // WHAT IT PROVES. Once the sheet has painted (#wiring-wires-summary carries
 // its count), there is no .wd-link[data-wire="protor2link"] in it, and the
@@ -18,12 +18,7 @@
 //
 // WHY A REAL BROWSER. The sheet is generated from three live reads.
 //
-// RUN:
-//   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules \
-//     node test/playwright/wiring/dome-link-off-reads-switched-off.js
-//   BASE_URL=http://<board>   (default http://10.0.0.22)   HEADLESS=true   no window
-// Offline proof: FIXTURE=1 BASE_URL=http://127.0.0.1:<port> HEADLESS=true
-// against tools/serve_editor_fixture.py (routes in ../_lib/fixture_routes.js).
+// RUN: make pw-fixture DIR=wiring
 // Self-tests, each must FAIL the row: SELFTEST=drawn puts a line for the lane
 // back into the sheet; SELFTEST=wired marks the link's table row wired.
 const lib = require('../_lib/checks.js');

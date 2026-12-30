@@ -49,8 +49,9 @@ This is not a generic application review. Review as an embedded firmware reviewe
 2. Identify which files changed, what task/fix they relate to, and how they connect.
 3. Reverse-engineer the relevant architecture and data flow before judging the patch.
 4. Read the full changed file and its call sites — never review diffs in isolation.
-5. Work through each checklist category below, CRITICAL first.
-6. Report every finding you believe is real, each with its severity and your confidence; whoever acts on the review does the filtering.
+5. When the diff changes what an existing shared value means, or when it reads zero, list every place that reads it - firmware, web, RC, Console - and say for each whether it still holds. The list goes in the review. (#624 missed it twice: Reactions took the browser's dead-man stop for an operator's hard stop, and a mirrored speed of 0 during a VESC UART hold made a held stick stop counting as driving.)
+6. Work through each checklist category below, CRITICAL first.
+7. Report every finding you believe is real, each with its severity and your confidence; whoever acts on the review does the filtering.
 
 ## Review Scope Boundaries
 
@@ -255,7 +256,7 @@ For broad audits where the user explicitly asks for architecture review, also in
 - Refactoring strategies that preserve behavior.
 - Verification checks needed after each refactor slice.
 
-End every review with a summary table:
+End every review with a summary table (a brief that names its own ending, such as `HEAD:`, `VERDICT:` and `REVIEW_DONE`, has those lines last, after the table):
 
 ```
 ## Review Summary

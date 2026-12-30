@@ -7,7 +7,7 @@ Each slice of an epic ticket keeps two comments on its issue (GLOSSARY.md):
   Its `--fenced` line is the fences make_brief.py puts into the worker's gate
   command, and under its `### Attempt log` heading is the slice's **Attempt
   Log**, one dated line per dispatch, verdict and merge, which
-  accept_slice.py --log and epic_slice.py close append to.
+  accept_slice.py --log and epic_slice.py review and close append to.
 - the **Status Comment**, the worker's, first line
   `<!-- worker-status-<issue>-<slug> -->`. Its last line, `WORKER_DONE: ok` or
   `WORKER_DONE: blocked`, is the worker's done signal: wait_worker.py waits on

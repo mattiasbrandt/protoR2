@@ -9,7 +9,8 @@ firmware vocabulary, never a narrative, never a philosophy.
 The test for every sentence: **would a maker with no firmware knowledge get
 this on first read, in one breath?** If not, rewrite it before shipping.
 
-This file has two halves, and they answer two halves of one question. **The
+Guides (`docs/*-guide.md`) have their own section below. The rest of this file
+has two halves, and they answer two halves of one question. **The
 rules** below say how a sentence is written. **The anatomy**, further down,
 says where that sentence sits and what it is written on — which is the other
 half of whether a builder gets it on first read, because a consequence line in
@@ -290,6 +291,22 @@ review that reads the words and not the layout has read half the page.
     operator cannot restyle, it renders differently on every machine, and it
     carries nothing the word beside it did not. `make check-surface-anatomy`
     fails on a pictograph in `data/` and on a `<use>` that names no symbol.
+
+## Guides (`docs/*-guide.md`)
+
+A guide walks a builder through fitting and setting up a product. The register
+above holds; a guide may run longer than a note, and these rules are its own:
+
+- **The reader builds a droid and has never read firmware source.** Name what
+  they see, hold or type, not the code behind it.
+- **No ticket or PR numbers or links in the text** (AGENTS.md "Docs Level").
+  A link the reader needs, such as where to post a test report, is a footer
+  note.
+- **No version-like number that goes stale or reads as a version.** A product
+  named "4.20" looks like a release: name it so nobody can take it for one.
+- **Say what a source is before citing it**: "a YouTube video", not "the talk".
+- **Other makers' products: only what matters for protoR2.** How their tools
+  and updates work is theirs to document. The served pages say the least.
 
 ## Not our vocabulary
 

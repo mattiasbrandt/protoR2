@@ -10,9 +10,8 @@ The facts and their sources are in the
 [Flipsky Mini V6 MK5 spec sheet](spec-sheets/flipsky-vesc-foot-drive.md),
 which wins if the two disagree.
 
-**Test reports** go on the pinned issue
-[#554](https://github.com/mattiasbrandt/protoR2/issues/554). A report from a
-running droid is what moves this product from Supported to Tested.
+**Running it?** A report from a running droid is what moves this product from
+Supported to Tested. See [What to report](#what-to-report).
 
 ## How it connects
 
@@ -188,12 +187,14 @@ FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
 - The Foot Drive kill line and battery sense both want GPIO52: you can fit one
   or the other ([pin map](pin_map.md)).
 
-## What to report on #554
+## What to report
 
 - Each ESC's firmware version.
 - Every value you set on this page, on both ESCs.
 - How the stop felt on estop, with and without the Foot Drive kill line if you
   tried both.
+
+Where to post it is at the foot of this page.
 
 ## Builder notes: hub motors on Flipsky VESCs
 
@@ -289,3 +290,8 @@ Smooth, slow and steady acceleration and steering. Not speed.
 - That what their ESCs do carries over to the MK5.
 - That pushing an unpowered droid is harmless. The builders disagreed on it.
   (55:35-58:26)
+
+---
+
+Test reports are collected on
+[this GitHub page](https://github.com/mattiasbrandt/protoR2/issues/554).

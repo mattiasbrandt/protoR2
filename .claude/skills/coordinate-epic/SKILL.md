@@ -375,7 +375,11 @@ reporting passes that never ran. In the worker's worktree, personally:
    `.claude/agents/code-reviewer.md` for the standard, edits nothing, and
    writes `/tmp/review-<n>-<s>.md` ending in
    `REVIEW_DONE`; wait on that with `wait_worker.py --review --since`,
-   its instant taken before the reviewer starts (Reporting). The operator asked for this on 2026-12-05 (#543): a
+   its instant taken before the reviewer starts (Reporting). Write each round,
+   REJECT or APPROVE, to the attempt log as soon as it ends:
+   `python3 tools/epic_slice.py review <n> --slug <s> --agent <reviewer> --file /tmp/review-<n>-<s>.md`
+   (verdict and head come from the file, the round from the log). `close`
+   refuses a head with no result there. The operator asked for this on 2026-12-05 (#543): a
    reviewer inside the coordinator's process shares its blind spots and
    cannot be watched.
 
@@ -418,7 +422,10 @@ reporting passes that never ran. In the worker's worktree, personally:
    finding that blocks, changes behaviour, or would mislead a builder goes
    back through rework and review. A review that APPROVEs with only LOW or
    nit findings (wording, a comment, a name) gets one fold-in, sent to the
-   same worker; you read that fold-in's diff yourself, and the work then
+   same worker; you read that fold-in's diff yourself, log its new head with
+   `epic_slice.py review <n> --slug <s> --none "<reason>" --head <branch>`
+   (any head you merge without a pane review takes this; the rework of a
+   REJECT never does, it goes back to the reviewer), and the work then
    merges, or for a PR into `main` goes to the operator. No new reviewer and
    no new `@claude review` for it. **Why:** #596 went through 11 rounds and
    #595 through 9. Their real defects (a POST sent twice, the `pio_lock` core
@@ -436,8 +443,9 @@ reporting passes that never ran. In the worker's worktree, personally:
   reject: add `--log <n> --slug <s> --agent <worker>` to the
   `accept_slice.py` line (Critic step 1), and it appends
   `- <date> <agent> <head> ACCEPT 5/5` (or `REJECT 3/5 (<failed rows>)`)
-  under the pin's "### Attempt log" and reads it back. Add the review verdict
-  and the rejected approaches to that log yourself; the tool knows neither.
+  under the pin's "### Attempt log" and reads it back. `epic_slice.py
+  review` writes the review verdicts (Critic step 3). Add the rejected
+  approaches to that log yourself; no tool knows them.
 - First rejection: back to the SAME worker with the defect list, written to a
   file and sent with `herdr_capped_agent.py --name <agent> --prompt-file <file>`.
   Read each instruction in that file against the worker's head before sending
@@ -491,6 +499,12 @@ Nothing is pushed to origin until the operator has said so: once per epic,
 recorded on the epic as its standing push approval. Then pass `--push` to
 `epic_slice.py close` on every merge; without it the tool pushes nothing.
 
+**The epic's own body is brought up to date before `gh pr create`.** Read
+every criterion in it against `<base>`: tick what holds, and rewrite the text
+the slices changed. One that does not hold is open work, not a box to tick.
+**Why:** #624 reached its closure PR with 23 open boxes and text from before
+the build, until the operator asked (#634).
+
 **The PR into `main` opens as a draft** (`gh pr create --draft`) and stays one
 until the pane review of its final head approves. Then mark it ready
 (`gh pr ready`): that starts the factory review once, on that head.
@@ -519,8 +533,10 @@ python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
 Before it changes anything, it refuses (exit 2) a `<base>` that is the
 repository's default branch, a `--met` the body does not have, a comment file without its `//` signature, a `<base>` checked out
 nowhere or with uncommitted tracked changes, a slice worktree with changes
-beyond the version stamps, a missing pin and a tab label that is not exactly
-one tab in your own workspace. Then it merges the branch tip it read then,
+beyond the version stamps, a missing pin, an attempt log whose last review
+result for the branch tip is missing or a REJECT, an attempt-log line that
+names a commit and a review but is not as the tool writes it, and a tab label that is not
+exactly one tab in your own workspace. Then it merges the branch tip it read then,
 `--no-ff` (aborting a failed merge), checks `is-ancestor`, pushes `<base>` only
 with `--push` (the epic's standing approval), ticks only the `--met`
 criteria (numbered from 1 under the Acceptance heading, code fences skipped;
