@@ -379,7 +379,8 @@ curl -s -X POST http://artoo.local/api/web-control/enable
 
 ### POST /api/web-control/disable
 
-Disables explicit web control mode and pushes a zero internal drive command.
+Disables explicit web control mode and pushes a commanded stop: a browser drive
+command that stops the feet at once, as `stop=true` on `POST /api/drive` does.
 
 - Body: none
 - Success: `200` `{"ok":true}`
@@ -460,13 +461,21 @@ Sends browser drive command.
 - Body fields:
 - `speed`: integer
 - `steer`: integer
+- `stop` (optional): `true`/`1` or `false`/`0`. `true` makes this a commanded
+  stop, one the droid applies at once and never eases to: speed and steer
+  are zero whatever the request carries. Absent or `false` is an ordinary
+  command, and an ordinary zero is a stick let go. `speed` and `steer` stay
+  required with `stop`, so send both as `0`: firmware without the field
+  ignores it and still stops
 - Behavior:
 - clamps both values to `[-cfg_speedLimitMax, +cfg_speedLimitMax]`
-- blocked when `estop`, `stationary`, or SBUS unhealthy without web-control enable
+- blocked when `estop`, `stationary`, or SBUS unhealthy without web-control
+  enable, a stop included
 - Success: `200` `{"ok":true}`
 - Errors:
 - `400` `{"ok":false,"error":"missing speed or steer"}`
 - `400` `{"ok":false,"error":"speed and steer must be integers"}`
+- `400` `{"ok":false,"error":"stop must be true or false"}`
 - `409` `{"ok":false,"error":"drive blocked by safety state"}`
 
 #### Example request
@@ -474,6 +483,13 @@ Sends browser drive command.
 ```bash
 curl -s -X POST http://artoo.local/api/drive \
   -d 'speed=260&steer=0'
+```
+
+A commanded stop:
+
+```bash
+curl -s -X POST http://artoo.local/api/drive \
+  -d 'speed=0&steer=0&stop=true'
 ```
 
 #### Example response

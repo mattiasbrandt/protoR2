@@ -88,9 +88,14 @@ layer.
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
-command no longer stops the feet. Releasing the browser's drive button and
-turning browser control off both send a zero browser command, so each starts the
-timeout like any other.
+command no longer stops the feet. Releasing a pressed drive button sends an
+ordinary zero browser command. The pad's stop button, and turning browser
+control off from the page, the manual command or the Console, send a commanded
+stop instead: a zero marked to take effect at once, never eased. Either kind
+starts the timeout like any other browser command. A lost standard PWM signal
+and having no valid drive source at all are commanded stops too; the radio-loss
+layers, this timeout and the estop raise the failsafe flag, which is immediate
+already.
 
 ## Layer 4 - Watchdog reset
 
