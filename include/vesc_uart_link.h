@@ -272,8 +272,9 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 // -1000..1000, sent as duty value / 1000 (#532) scaled by maxDutyPct, the
 // Maximum duty Setting in percent (#629): value / 1000 x maxDutyPct / 100.
 // maxDutyPct is held to 100, so no caller can raise a duty; both ESCs take
-// the same one. ESC 1 is the left foot and ESC 2 the right. Outside Driving both are ignored and ESC 1 gets zero; in
-// Driving with waitingForBoth both are ignored and both ESCs get zero.
+// the same one. ESC 1 is the left foot and ESC 2 the right. Outside Driving
+// both are ignored and ESC 1 gets zero; in Driving with waitingForBoth both
+// are ignored and both ESCs get zero.
 // thread-safe: only from the task that owns the port and the link.
 void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
                       int16_t leftFoot, int16_t rightFoot, uint8_t maxDutyPct);
