@@ -14,11 +14,12 @@
 // Arbitration logic (#631; first match wins, docs/failsafe.md, Layer 3):
 //   - A moved stick, or a radio commanded stop: the radio, whatever the web
 //     sent and whichever is newer.
-//   - With the sticks centred (RC speed and steer zero, not a stop): a web
-//     commanded stop resolves as stopNow, web control on or off; with web
-//     control on, a fresh web command drives, and an expired one newer than
-//     the last moved stick resolves as stopNow (the dead-man stop), the radio
-//     still the active source and no failsafe layer raised.
+//   - With the sticks centred (RC speed and steer zero, not a stop), only a
+//     web command sent after the last moved stick counts: a web commanded
+//     stop resolves as stopNow, web control on or off; with web control on, a
+//     fresh web command drives, and an expired one resolves as stopNow (the
+//     dead-man stop), the radio still the active source and no failsafe layer
+//     raised. A web command older than the last moved stick is ignored.
 //   - Otherwise the most recent source (within timeout window) wins.
 //   - Web source times out after cfg_webDriveTimeoutMs. The timeout holds the
 //     output at zero only while the web command is also the most recent one;

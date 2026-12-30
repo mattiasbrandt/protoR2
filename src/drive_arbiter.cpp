@@ -200,13 +200,18 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
     }
 
     // Arbitration, first match wins (#631). The web pad drives while the
-    // sticks are centred, and a moved stick takes over at once.
+    // sticks are centred, and a moved stick takes over at once. Moving a stick
+    // ends the browser's last command: only one sent after the stick last
+    // moved counts in 2 and 3, so a browser that died while driving cannot
+    // drive on once the operator has taken over and centred the stick.
     //   1. A moved stick, or a radio commanded stop (the lost standard PWM
     //      signal): the radio, whatever the browser sent and whichever is newer.
     //   With the sticks centred, the radio's command zero and not a stop:
-    //   2. A browser commanded stop: the browser, web control on or off, so a
-    //      centred frame never turns the stop into an ordinary zero.
-    //   3. Web control on and a fresh browser command: the browser.
+    //   2. A browser commanded stop sent after the last moved stick: the
+    //      browser, web control on or off, so a centred frame never turns the
+    //      stop into an ordinary zero.
+    //   3. Web control on and a fresh browser command sent after the last
+    //      moved stick: the browser.
     //   4. Web control on and an expired browser command newer than the last
     //      moved stick: the browser's dead-man stop, as a stop now. The radio
     //      stays the active source, and while its frames keep coming they are
@@ -214,7 +219,9 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
     //      and no failsafe layer is raised (#394). Once a stick has moved
     //      since, a centred stick is an ordinary zero again.
     //   5. Anything else: the most recent valid source (a tie goes to the
-    //      radio), or no valid source.
+    //      radio), or no valid source. A browser command older than the last
+    //      moved stick lands here, and the radio's centred command, sent at or
+    //      after that move, wins as an ordinary zero.
     // "Newer" is the wrap-safe signed difference, as above.
     enum class Winner : uint8_t { Rc, Web, DeadManStop, None };
     const bool rcMoved = rcValid && (g_arbiter.rcSpeed != 0 || g_arbiter.rcSteer != 0);
@@ -225,7 +232,8 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
     Winner winner = Winner::None;
     if (rcValid && !rcCentred) {
         winner = Winner::Rc;
-    } else if (rcCentred && webValid && (g_arbiter.webStop || cfg.webControlEnabled)) {
+    } else if (rcCentred && webValid && !stickMovedSinceWeb &&
+               (g_arbiter.webStop || cfg.webControlEnabled)) {
         winner = Winner::Web;
     } else if (rcCentred && cfg.webControlEnabled && webExpired && !stickMovedSinceWeb) {
         winner = Winner::DeadManStop;

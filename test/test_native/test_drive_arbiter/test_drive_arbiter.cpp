@@ -680,6 +680,51 @@ void test_centring_a_stick_moved_since_the_browser_is_an_ordinary_zero() {
     TEST_ASSERT_FALSE(out.stopNow);
 }
 
+void test_web_command_older_than_moved_stick_does_not_drive_until_the_next() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+
+        // The browser drives Forward and dies; the operator moves the stick
+        // inside the web timeout and centres it.
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 1100);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1200);
+        DriveOutput out = driveArbiterResolve(cfg, 1210);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+
+        // The next browser command drives.
+        driveArbiterSubmit(DriveSource::WEB_API, 150, 0, 1250);
+        out = driveArbiterResolve(cfg, 1255);
+        assertDriveOutput(out, 150, 0, false, DriveSource::WEB_API);
+
+        // A tie between the browser's command and the moved stick goes to
+        // the radio.
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 2000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 2000);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 2020);
+        out = driveArbiterResolve(cfg, 2025);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+    }
+}
+
+void test_web_stop_older_than_moved_stick_is_an_ordinary_zero() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+        driveArbiterReset();
+        driveArbiterSubmitStop(DriveSource::WEB_API, 1000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 1100);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1200);
+
+        DriveOutput out = driveArbiterResolve(cfg, 1210);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+    }
+}
+
 void test_stick_centred_again_while_pad_held_web_drives_again() {
     const DriveArbiterConfig cfg = centredRadioCfg(true);
     // The pad button is held: the browser posts every 50 ms.
@@ -821,6 +866,8 @@ int main() {
     RUN_TEST(test_centred_radio_web_control_on_fresh_web_drives);
     RUN_TEST(test_quiet_browser_over_centred_radio_stops_now_without_failsafe);
     RUN_TEST(test_centring_a_stick_moved_since_the_browser_is_an_ordinary_zero);
+    RUN_TEST(test_web_command_older_than_moved_stick_does_not_drive_until_the_next);
+    RUN_TEST(test_web_stop_older_than_moved_stick_is_an_ordinary_zero);
     RUN_TEST(test_stick_centred_again_while_pad_held_web_drives_again);
     RUN_TEST(test_centred_radio_web_control_off_newest_command_wins);
     RUN_TEST(test_lost_radio_zeroes_whatever_the_web_sends);
