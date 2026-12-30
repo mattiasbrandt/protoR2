@@ -91,7 +91,9 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   No value is documented to turn it off.
 - If the droid eases off more slowly than you set, a longer ramp is stored in
   the controller: use the software that set it to send command 16 with 1, the
-  factory value, or 10, the shortest documented ramp.
+  factory value, or 10, the shortest documented ramp. If you do not know what
+  set it, any software that can send Sabertooth packet serial commands can
+  set it back.
 
 ## Stopping
 

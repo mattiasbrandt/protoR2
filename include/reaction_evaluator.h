@@ -254,9 +254,10 @@ inline bool reactionIsReaction(const RcTriggerBinding& binding) {
 // becomes a stop once it has stayed there REACTION_STOP_CONFIRM_MS with no
 // failsafe holding it; a radio dropout, an expired browser command or a Foot
 // Drive holding the feet inside that window voids it, and nothing reads the
-// droid as having come to rest until it has driven and stopped again. A hold that begins after the stop was
-// confirmed - the browser's own dead-man, half a second after the operator let
-// go - changes nothing: the operator stopped the droid, not the timeout.
+// droid as having come to rest until it has driven and stopped again. A
+// browser's dead-man stop that begins after the stop was confirmed, half a
+// second after the operator let go, changes nothing: the operator stopped the
+// droid, not the timeout.
 inline void reactionTrackMotion(ReactionMotion* motion, const ReactionInputs& in) {
     const bool moving = driveOutputCommanded(in.driveSpeed, in.driveSteer);
     if (moving) {
