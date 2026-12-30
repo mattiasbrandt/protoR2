@@ -127,7 +127,8 @@ run on a real droid.
 |  | CHIRP Audio Trigger | ✓ | ✓ |  |
 |  | DFPlayer Mini |  |  | ✓ |
 
-The Flipsky Mini V6 MK5 runs on the FireBeetle 2 only, and is waiting for a builder to test it.
+The Flipsky Mini V6 MK5 runs on the FireBeetle 2 only, and is waiting for a builder to test it
+([setup guide](docs/flipsky-vesc-guide.md)).
 The Sabertooth 2x32 and the SyRen 10 are waiting for a builder to test them too
 ([setup guide](docs/sabertooth-syren-guide.md)).
 
