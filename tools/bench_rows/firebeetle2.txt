@@ -930,8 +930,10 @@ http GET /api/config > short-body-after-config.json
 #
 # Rows end with Smooth Drive off (times 0, steering limit 100, response curve
 # 0), the web control timeout at its default 500 ms and the estop clear. The
-# speed preset is left on Normal. The receiver stays none and the Foot Drive
-# the hoverboard, switched on, as the first row left them.
+# speed preset is left on Normal, and the droid out of Stationary, which
+# set-mode saves. The receiver stays none and the Foot Drive the hoverboard,
+# switched on, as the first row left them. Sleep Mode needs no row: nothing
+# on the drive path reads it (driveMoveBlocked(), src/tasks/drive.cpp).
 # =============================================================================
 
 # #626 #627 #629 - Smooth Drive is off on a controller updated from the
@@ -1054,9 +1056,11 @@ http GET /api/status
 # (kept) shows speed v of 0.54 L or more and webDriveExpired false; the
 # first read after it is kept too. Eased over Time to stop 2000 ms, that
 # read would show v - L x dt / 2000, dt being the two kept reads' uptimeMs
-# apart: one read, 0.15 s plus the answer, and under 0.85 s even through a
-# reset and its retry, so 0.11 L or more (about 40 at L 350). Stopped at
-# once, it reads 0, 0: the estop is a failsafe, which the shaper never eases.
+# apart, so the row decides while dt is under 2000 x v / L ms: 1.08 s at
+# 0.54 L. dt is one read, 0.15 s plus the answer, and the estop send
+# between them, one Console round trip; a reset and its retry add 0.5 s.
+# Stopped at once, it reads 0, 0: the estop is a failsafe, which the shaper
+# never eases.
 # Then Smooth Drive off and the timeout back at 500 ms, so the old move is
 # stale before the estop clears, and a commanded stop after the clear, so
 # no command left over drives again.
@@ -1104,8 +1108,8 @@ http GET /api/status
 # (driveArbiterSubmitStop, src/web/api_drive.cpp and
 # include/console_direct_action_system.h), which the shaper never eases. The
 # first read after it is 0, 0 where an eased stop would still read
-# v - L x dt / 2000, 0.11 L or more. Web control is left off; the next ramp
-# row turns it on again.
+# v - L x dt / 2000, above 0 while dt is under 2000 x v / L ms. Web control
+# is left off; the next ramp row turns it on again.
 @row 630 web-control-off-during-a-ramp-stops-at-once-on-the-p4
 send system.action.enable-web-control
 send system.action.estop-clear

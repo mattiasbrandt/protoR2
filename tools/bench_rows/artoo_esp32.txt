@@ -875,8 +875,10 @@ http GET /api/config > short-body-after-config.json
 #
 # Rows end with Smooth Drive off (times 0, steering limit 100, response curve
 # 0), the web control timeout at its default 500 ms and the estop clear. The
-# speed preset is left on Normal. The receiver stays none and the Foot Drive
-# the hoverboard, switched on, as the first row left them.
+# speed preset is left on Normal, and the droid out of Stationary, which
+# set-mode saves. The receiver stays none and the Foot Drive the hoverboard,
+# switched on, as the first row left them. Sleep Mode needs no row: nothing
+# on the drive path reads it (driveMoveBlocked(), src/tasks/drive.cpp).
 # =============================================================================
 
 # #626 #627 - Smooth Drive is off on a controller updated from the
