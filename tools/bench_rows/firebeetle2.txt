@@ -711,14 +711,18 @@ send rc.config.mode
 # pulses on GPIO20/21 are #546's "not proven" list, never rows.
 # =============================================================================
 
-# #541 #544 #547 - the MK5 Settings refuse what is out of range and keep what
-# was saved. A refusal writes nothing; the second GET must equal the first.
+# #541 #544 #547 #629 - the MK5 Settings refuse what is out of range and keep
+# what was saved. A refusal writes nothing; the second GET must equal the first.
 @row 547 the-mk5-settings-refuse-out-of-range-on-the-p4
 http GET /api/config > mk5-config-before-refusals.json
 listen 1
 http POST /api/config footDrivePolePairs=0
 listen 1
 http POST /api/config footDrivePolePairs=65
+listen 1
+http POST /api/config footDriveMaxDutyPct=4
+listen 1
+http POST /api/config footDriveMaxDutyPct=101
 listen 1
 http POST /api/config footDriveEsc2CanId=256
 listen 1
