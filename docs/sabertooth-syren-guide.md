@@ -86,9 +86,12 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
   it works in every mode.
 - protoR2 never sets it. A ramp left there by other software still adds to
   protoR2's Smooth Drive, so the droid eases off more slowly than you set.
-- Dimension Engineering's 2x25 V2 manual gives the factory ramp as a quarter of
-  a second from full forward to full reverse. It does not say which value turns
-  the ramp off.
+- The factory ramp is a quarter of a second from full forward to full reverse
+  (command 16 at 1; [spec sheet 6.3](spec-sheets/sabertooth-syren-packet-serial.md#63-commands)).
+  No value is documented to turn it off.
+- If the droid eases off more slowly than you set, a longer ramp is stored in
+  the controller: use the software that set it to send command 16 with 1, the
+  factory value, or 10, the shortest documented ramp.
 
 ## Stopping
 
