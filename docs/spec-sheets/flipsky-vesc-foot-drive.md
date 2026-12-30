@@ -526,17 +526,26 @@ has to be done again (Section 6.4).
 
 At start the firmware reads its stored app and motor configurations back and
 checks each one's CRC. If the read or the check fails, it loads the defaults,
-keeping only the CAN baud and the `controller_id` of the app configuration
-(`conf_general.c:335-367` and `:436-466`, `release_7_00`). The CRC is taken
+and sets the app configuration's CAN baud and `controller_id` from its backup
+data (`conf_general.c:335-367` and `:436-466`, `release_7_00`). The CRC is taken
 over the whole structure at the running firmware's size (`app.c:225-235`).
 Both structures changed between 6.02 and 7.00: the app configuration drops the
 Balance app's settings (`datatypes.h:965` at `release_6_02`), the motor
 configuration gains new limits such as `l_in_current_map_start`, and both
 signatures differ (`confgenerator.h:11-12`). So a 6.02 configuration is read
 back against a different layout, and coming back at defaults is the expected
-result: *expected, unverified*, nothing has been updated on hardware. The CAN
-id and CAN baud are kept across firmware updates since 6.06.6 (`CHANGELOG.md`,
-6.06.6).
+result: *expected, unverified*, nothing has been updated on hardware.
+
+**When the CAN id and baud are kept.** 7.00 takes them from its backup data
+only when that data carries a CAN init flag; otherwise it falls back to the
+default baud, `CAN_BAUD_500K`, and an id derived from the chip's UUID
+(`conf_general.c:136-143`, `release_7_00`; `HW_DEFAULT_ID`, `hwconf/hw.h:566-568`).
+6.02's backup data has no CAN fields and no such flag: odometer, runtime and
+hardware config only (`datatypes.h:1449-1459`, `release_6_02`). So an ESC
+updated from 6.02 comes back with the default baud and a UUID-derived id. They
+are kept on a later update from 6.06.6 or newer, which is what the CHANGELOG's
+"Persistent CAN ID and CAN Baud across firmware updates" means (`CHANGELOG.md`,
+6.06.6). *Expected, unverified.*
 
 ## 8. Two ways in: VESC UART and R/C PPM
 

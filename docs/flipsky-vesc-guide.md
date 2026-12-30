@@ -39,9 +39,8 @@ The labels come from VESC Tool's own 7.00 parameter files.
    ESC reports. If it lists more than one, pick the one that matches that name:
    VESC Tool warns that firmware for the wrong hardware damages it (spec sheet
    6.4). Which name a shipped unit reports has not been read.
-2. **Expect every setting back at its default.** VESC Tool says an update
-   clears them; only the VESC ID and the CAN baud are kept (spec sheet 7.7). Do
-   every step below after the update.
+2. **Expect every setting back at its default,** the VESC ID and the CAN baud
+   included (spec sheet 7.7). Do every step below after the update.
 3. **Motor detection and FOC tuning**, per motor, wheels off the ground, with
    the battery cells set first (builder notes). Without it the ESC cannot run
    the motor at all (spec sheet 1).
@@ -99,7 +98,9 @@ The labels come from VESC Tool's own 7.00 parameter files.
   4.3).
 - **CAN** (spec sheet 8.1):
   - Give each ESC its own **VESC ID** (`controller_id`) by hand, so both are
-    known. The default derives one from the chip.
+    known. The default derives one from the chip, and an update from 6.02
+    puts it back to that (spec sheet 7.7): set it again after the update, and
+    match ESC 2's id in protoR2 if you set one there.
   - Leave **CAN Baud Rate** (`can_baud_rate`, 500K) and **CAN Mode**
     (`can_mode`, VESC) at their defaults on both.
   - Measure across `CAL` and `CAH` with the power off: a bus terminated at both
