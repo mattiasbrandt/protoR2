@@ -176,7 +176,7 @@ void driveTask(void* pvParameters) {
 
         // Smooth Drive (include/drive_shaper.h): the resolved speed and steer
         // become the shaped ones here, before the mirror below, so the
-        // reported output, the kill line and the frame all see what is sent.
+        // reported output and the frame both carry what is sent.
         // A safety stop resets the shaper on this tick: zero at once, and
         // driving afterwards starts from zero. failsafeActive and stopNow are
         // left as resolved, so the web timeout sync and the zero-output

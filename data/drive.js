@@ -513,7 +513,8 @@
     savedTimeToStopMs = Number(drive.timeToStopMs) || 0;
     renderSmoothDrive();
     // The Flipsky Mini V6 MK5 on R/C PWM ramps by itself as well, and the two
-    // add up; over VESC UART the droid sends it a current, not a pulse.
+    // add up. Over VESC UART the droid sends the duty itself and the ESC
+    // does not ramp it.
     const footDrive = components.footDrive || {};
     if (smoothDriveEscHint) {
       smoothDriveEscHint.hidden = !(footDrive.member === "flipsky_vesc" && footDrive.protocol === "rc_pwm");
