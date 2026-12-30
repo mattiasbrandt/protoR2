@@ -3437,6 +3437,21 @@ void test_commanded_mode_disable_web_control_calls_setter() {
     TEST_ASSERT_FALSE(g_test_commanded_web_control);
 }
 
+// Turning web control off is a commanded stop (#625): the browser's last
+// command is replaced by one that resolves as "stop now".
+void test_disable_web_control_resolves_as_stop_now() {
+    g_test_commanded_web_control = true;
+    driveArbiterSubmit(DriveSource::WEB_API, 150, 0, millis());
+
+    runQuery("system.action.disable-web-control");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    const DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_TRUE(out.stopNow);
+}
+
 void test_commanded_mode_rc_debug_enable_and_disable() {
     runQuery("rc.action.toggle-debug enabled=true");
     TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
@@ -5871,6 +5886,7 @@ int main(int, char**) {
     RUN_TEST(test_commanded_mode_sleep_rejects_an_argument);
     RUN_TEST(test_commanded_mode_enable_web_control_calls_setter);
     RUN_TEST(test_commanded_mode_disable_web_control_calls_setter);
+    RUN_TEST(test_disable_web_control_resolves_as_stop_now);
     RUN_TEST(test_commanded_mode_rc_debug_enable_and_disable);
     RUN_TEST(test_commanded_mode_rc_debug_missing_argument);
     RUN_TEST(test_commanded_mode_rc_debug_malformed_value);

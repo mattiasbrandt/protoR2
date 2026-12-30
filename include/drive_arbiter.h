@@ -18,6 +18,9 @@
 //     any newer command, an RC one included, ends the hold.
 //   - Speed/steer are clamped to +/-speedLimitMax before output.
 //   - If any failsafe layer or web timeout is active, output is zeroed.
+//   - A commanded stop (driveArbiterSubmitStop()) and "no valid source" resolve
+//     as stopNow; a centred stick or a released drive button is an ordinary
+//     zero (#625).
 // =============================================================================
 #pragma once
 
@@ -36,6 +39,13 @@ struct DriveOutput {
     bool failsafeActive;        // true if FailsafeGate or web timeout requires zero output
     bool webTimedOut;           // true when the web command is stale AND no newer RC command exists
     bool rcTimedOut;            // true when the latest RC command is stale (diagnostics)
+    // True when the output must reach zero now rather than ease there (#625):
+    // the winning source's command is a commanded stop, or no source is valid
+    // (boot, or every command stale). False for an ordinary zero. It does not
+    // repeat failsafeActive -- a web timeout hold can zero the output while an
+    // ordinary RC zero wins -- so a stop that must not be eased is
+    // `failsafeActive || stopNow`.
+    bool stopNow;
     DriveSource activeSource;   // which source provided the current output (RC or WEB_API)
     uint32_t activeTimestampMs; // submit timestamp of the winning source (for status mirrors)
 };
@@ -58,6 +68,12 @@ void driveArbiterSubmit(DriveSource src,
                         int16_t speed,
                         int16_t steer,
                         uint32_t timestampMs);
+
+// Submit a commanded stop from `src`: speed and steer zero, marked so that it
+// resolves as stopNow while it is that source's latest command. Same threading
+// and timestamp rules as driveArbiterSubmit(); the next command from `src`
+// replaces it.
+void driveArbiterSubmitStop(DriveSource src, uint32_t timestampMs);
 
 // Resolve final output for this tick.
 // Called only from DriveTask (Core 1), once per control loop.

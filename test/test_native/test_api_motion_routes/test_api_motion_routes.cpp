@@ -577,6 +577,99 @@ void test_radio_drives_after_browser_control_is_disabled() {
     TEST_ASSERT_EQUAL_INT16(120, out.speed);
 }
 
+// A commanded stop (#625) is told apart from an ordinary zero. Each case
+// drives first, so the stop that resolves is the browser's own command and
+// not the arbiter's no-valid-source branch.
+void driveFromTheBrowser() {
+    const WebRequestTestParam params[] = {{"speed", "150"}, {"steer", "0"}};
+    WebRequestTestBackend backend;
+    backend.params = params;
+    backend.paramCount = 2;
+    WebRequest req(&backend);
+    handleDrivePost(req);
+    TEST_ASSERT_EQUAL_INT(200, backend.sentCode);
+}
+
+void assertBrowserStopNow() {
+    const DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_EQUAL_INT16(0, out.steer);
+    TEST_ASSERT_TRUE(out.stopNow);
+}
+
+void test_drive_stop_request_resolves_as_stop_now_with_zero_speed_and_steer() {
+    robotState.webControlEnabled = true;
+    driveFromTheBrowser();
+
+    const WebRequestTestParam params[] = {{"speed", "120"}, {"steer", "40"}, {"stop", "true"}};
+    WebRequestTestBackend backend;
+    backend.params = params;
+    backend.paramCount = 3;
+    WebRequest req(&backend);
+    handleDrivePost(req);
+
+    TEST_ASSERT_EQUAL_INT(200, backend.sentCode);
+    assertBrowserStopNow();
+}
+
+// What a released direction button sends, and all an older page ever sends.
+void test_drive_zero_request_without_stop_is_an_ordinary_zero() {
+    robotState.webControlEnabled = true;
+    driveFromTheBrowser();
+
+    const WebRequestTestParam params[] = {{"speed", "0"}, {"steer", "0"}};
+    WebRequestTestBackend backend;
+    backend.params = params;
+    backend.paramCount = 2;
+    WebRequest req(&backend);
+    handleDrivePost(req);
+
+    TEST_ASSERT_EQUAL_INT(200, backend.sentCode);
+    const DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_drive_stop_that_is_not_a_boolean_is_rejected() {
+    robotState.webControlEnabled = true;
+    driveFromTheBrowser();
+
+    const WebRequestTestParam params[] = {{"speed", "0"}, {"steer", "0"}, {"stop", "maybe"}};
+    WebRequestTestBackend backend;
+    backend.params = params;
+    backend.paramCount = 3;
+    WebRequest req(&backend);
+    handleDrivePost(req);
+
+    TEST_ASSERT_EQUAL_INT(400, backend.sentCode);
+    TEST_ASSERT_NOT_NULL(strstr(backend.sentBody, "stop must be true or false"));
+    // Refused before anything reached the arbiter: the browser still drives.
+    TEST_ASSERT_EQUAL_INT16(150, resolvedDriveOutput().speed);
+}
+
+void test_web_control_disable_post_resolves_as_stop_now() {
+    robotState.webControlEnabled = true;
+    driveFromTheBrowser();
+
+    WebRequestTestBackend backend;
+    WebRequest req(&backend);
+    handleWebControlDisablePost(req);
+
+    TEST_ASSERT_EQUAL_INT(200, backend.sentCode);
+    assertBrowserStopNow();
+}
+
+void test_disable_web_control_manual_command_resolves_as_stop_now() {
+    robotState.webControlEnabled = true;
+    driveFromTheBrowser();
+
+    assertManualCommand(ManualCommandResult::Applied,
+                        executeManualCommand("disable_web_control"));
+    assertBrowserStopNow();
+}
+
 // -----------------------------------------------------------------------------
 // Manual command routing (shared with POST /api/manual-command)
 // -----------------------------------------------------------------------------
@@ -1776,6 +1869,11 @@ int main(int, char**) {
     RUN_TEST(test_speed_preset_reports_a_failed_persist);
     RUN_TEST(test_web_control_disable_submits_a_zero_frame);
     RUN_TEST(test_radio_drives_after_browser_control_is_disabled);
+    RUN_TEST(test_drive_stop_request_resolves_as_stop_now_with_zero_speed_and_steer);
+    RUN_TEST(test_drive_zero_request_without_stop_is_an_ordinary_zero);
+    RUN_TEST(test_drive_stop_that_is_not_a_boolean_is_rejected);
+    RUN_TEST(test_web_control_disable_post_resolves_as_stop_now);
+    RUN_TEST(test_disable_web_control_manual_command_resolves_as_stop_now);
 
     RUN_TEST(test_manual_command_keywords_are_case_insensitive);
     RUN_TEST(test_manual_command_rejects_an_unknown_keyword);

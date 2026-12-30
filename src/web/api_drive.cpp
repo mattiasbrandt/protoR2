@@ -371,7 +371,7 @@ ManualCommandResult executeManualCommand(const char* raw) {
 
         case MC_DISABLE_WEB_CONTROL:
             commandedSetWebControl(false, SRC_WEB_API);
-            driveArbiterSubmit(DriveSource::WEB_API, 0, 0, millis());
+            driveArbiterSubmitStop(DriveSource::WEB_API, millis());
             return ManualCommandResult::Applied;
 
         case MC_REBOOT:
@@ -472,22 +472,27 @@ void handleWebControlEnablePost(WebRequest& req) {
 
 void handleWebControlDisablePost(WebRequest& req) {
     commandedSetWebControl(false, SRC_WEB_API);
-    driveArbiterSubmit(DriveSource::WEB_API, 0, 0, millis());
+    driveArbiterSubmitStop(DriveSource::WEB_API, millis());
     PA_LOG_INFO(TAG, "[WEB] POST /api/web-control/disable - browser control disabled");
     req.send(200, "application/json", "{\"ok\":true}");
 }
 
-DriveMoveOutcome driveMoveRequest(int16_t speed, int16_t steer) {
-    ConfigSnapshot cfg = {};
-    configCacheRead(&cfg);
+static bool driveMoveBlocked() {
     taskENTER_CRITICAL(&robotStateMux);
     const bool sbusHealthy = !radioLostLocked();
     const bool blocked = robotState.estop || robotState.stationary ||
                          (!sbusHealthy && !robotState.webControlEnabled);
     taskEXIT_CRITICAL(&robotStateMux);
-    if (blocked) {
+    return blocked;
+}
+
+DriveMoveOutcome driveMoveRequest(int16_t speed, int16_t steer) {
+    if (driveMoveBlocked()) {
         return DriveMoveOutcome::Blocked;
     }
+
+    ConfigSnapshot cfg = {};
+    configCacheRead(&cfg);
 
     // Widened to int on all three arguments: Arduino's constrain() is a macro
     // on the device but a same-type template on the host, and the clamp has to
@@ -497,6 +502,14 @@ DriveMoveOutcome driveMoveRequest(int16_t speed, int16_t steer) {
     const int16_t clampedSpeed = (int16_t)constrain((int)speed, (int)-maxOut, (int)maxOut);
     const int16_t clampedSteer = (int16_t)constrain((int)steer, (int)-maxOut, (int)maxOut);
     driveArbiterSubmit(DriveSource::WEB_API, clampedSpeed, clampedSteer, millis());
+    return DriveMoveOutcome::Submitted;
+}
+
+DriveMoveOutcome driveStopRequest() {
+    if (driveMoveBlocked()) {
+        return DriveMoveOutcome::Blocked;
+    }
+    driveArbiterSubmitStop(DriveSource::WEB_API, millis());
     return DriveMoveOutcome::Submitted;
 }
 
@@ -518,7 +531,19 @@ void handleDrivePost(WebRequest& req) {
         return;
     }
 
-    if (driveMoveRequest(speed, steer) == DriveMoveOutcome::Blocked) {
+    // Optional, and absent from an older page: absent is an ordinary command.
+    // Borrowed rather than copied, so no buffer can truncate "truex" into a
+    // valid "true". speed and steer stay required even for a stop, so a page
+    // that sends one still stops a droid on firmware without this field.
+    bool stop = false;
+    const char* stopRaw = req.paramRef("stop");
+    if (stopRaw != nullptr && !parseBoolValue(stopRaw, &stop)) {
+        webSendJsonError(req, 400, "stop must be true or false");
+        return;
+    }
+
+    const DriveMoveOutcome outcome = stop ? driveStopRequest() : driveMoveRequest(speed, steer);
+    if (outcome == DriveMoveOutcome::Blocked) {
         PA_LOG_WARN(TAG, "[WEB] POST /api/drive - rejected: blocked by safety state");
         webSendJsonError(req, 409, "drive blocked by safety state");
         return;

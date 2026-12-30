@@ -33,10 +33,12 @@ struct ArbiterState {
     int16_t rcSpeed;          // RC: speed
     int16_t rcSteer;          // RC: steer
     uint32_t rcTimestampMs;   // RC: timestamp of last command
+    bool rcStop;              // RC: last command was a commanded stop
 
     int16_t webSpeed;         // WEB: speed
     int16_t webSteer;         // WEB: steer
     uint32_t webTimestampMs;  // WEB: timestamp of last command
+    bool webStop;             // WEB: last command was a commanded stop
 
 };
 
@@ -44,9 +46,11 @@ static ArbiterState g_arbiter = {
     .rcSpeed = 0,
     .rcSteer = 0,
     .rcTimestampMs = 0,
+    .rcStop = false,
     .webSpeed = 0,
     .webSteer = 0,
     .webTimestampMs = 0,
+    .webStop = false,
 };
 
 // =============================================================================
@@ -66,16 +70,21 @@ void driveArbiterReset() {
     g_arbiter.rcSpeed = 0;
     g_arbiter.rcSteer = 0;
     g_arbiter.rcTimestampMs = 0;
+    g_arbiter.rcStop = false;
     g_arbiter.webSpeed = 0;
     g_arbiter.webSteer = 0;
     g_arbiter.webTimestampMs = 0;
+    g_arbiter.webStop = false;
     taskEXIT_CRITICAL(g_arbiterMux);
 }
 
-void driveArbiterSubmit(DriveSource src,
-                        int16_t speed,
-                        int16_t steer,
-                        uint32_t timestampMs) {
+// The stop mark is stored with the command and replaced by the next one, never
+// consumed in resolve(): resolve() stays a pure read (#625).
+static void submitCommand(DriveSource src,
+                          int16_t speed,
+                          int16_t steer,
+                          bool stop,
+                          uint32_t timestampMs) {
     if (g_arbiterMux == nullptr) {
         PA_LOG_ERROR(TAG, "driveArbiterSubmit called before init");
         return;
@@ -89,10 +98,12 @@ void driveArbiterSubmit(DriveSource src,
         g_arbiter.rcSpeed = speed;
         g_arbiter.rcSteer = steer;
         g_arbiter.rcTimestampMs = timestampMs;
+        g_arbiter.rcStop = stop;
     } else if (src == DriveSource::WEB_API) {
         g_arbiter.webSpeed = speed;
         g_arbiter.webSteer = steer;
         g_arbiter.webTimestampMs = timestampMs;
+        g_arbiter.webStop = stop;
         freshWebCommand = true;
     }
 
@@ -101,6 +112,17 @@ void driveArbiterSubmit(DriveSource src,
     if (freshWebCommand) {
         failsafeClear(FailsafeLayer::WEB_TIMEOUT);
     }
+}
+
+void driveArbiterSubmit(DriveSource src,
+                        int16_t speed,
+                        int16_t steer,
+                        uint32_t timestampMs) {
+    submitCommand(src, speed, steer, false, timestampMs);
+}
+
+void driveArbiterSubmitStop(DriveSource src, uint32_t timestampMs) {
+    submitCommand(src, 0, 0, true, timestampMs);
 }
 
 DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
@@ -113,6 +135,7 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
             .failsafeActive = true,
             .webTimedOut = false,
             .rcTimedOut = false,
+            .stopNow = true,
             .activeSource = DriveSource::RC,
             .activeTimestampMs = 0,
         };
@@ -124,6 +147,7 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
     uint32_t activeTimestampMs = 0;
     bool webTimedOut = false;
     bool rcTimedOut = false;
+    bool stopNow = false;
 
     taskENTER_CRITICAL(g_arbiterMux);
 
@@ -169,18 +193,24 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
         outputSpeed = g_arbiter.rcSpeed;
         outputSteer = g_arbiter.rcSteer;
         activeTimestampMs = g_arbiter.rcTimestampMs;
+        stopNow = g_arbiter.rcStop;
     } else if (webValid) {
         // Web wins: it's valid and (RC is not valid or RC is older)
         activeSource = DriveSource::WEB_API;
         outputSpeed = g_arbiter.webSpeed;
         outputSteer = g_arbiter.webSteer;
         activeTimestampMs = g_arbiter.webTimestampMs;
+        stopNow = g_arbiter.webStop;
     } else {
-        // No valid source: zero output
+        // No valid source: zero output, and at once. This is also the boot
+        // state, before any command. The failsafe flag can be false here (a
+        // stale radio command is not a failsafe by itself), so the stop carries
+        // its own mark (#625).
         activeSource = DriveSource::RC;
         outputSpeed = 0;
         outputSteer = 0;
         activeTimestampMs = 0;
+        stopNow = true;
     }
 
     taskEXIT_CRITICAL(g_arbiterMux);
@@ -213,6 +243,7 @@ DriveOutput driveArbiterResolve(const DriveArbiterConfig& cfg,
         .failsafeActive = failsafeActive,
         .webTimedOut = webTimedOut,
         .rcTimedOut = rcTimedOut,
+        .stopNow = stopNow,
         .activeSource = activeSource,
         .activeTimestampMs = activeTimestampMs,
     };

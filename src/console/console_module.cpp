@@ -86,9 +86,9 @@
                                      // table (#226; see its own header for why this is
                                      // hand-written C++ rather than registry-generated)
 #include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
-#include "drive_arbiter.h"     // driveArbiterSubmit(), DriveSource - the zero-frame release
-                               // disable-web-control already submits (src/web/api_drive.cpp),
-                               // and (#222) drive.action.move's own submission
+#include "drive_arbiter.h"     // driveArbiterSubmitStop(), DriveSource - the commanded stop
+                               // disable-web-control submits, as src/web/api_drive.cpp
+                               // does (#625)
 #include "drive_speed_preset.h"  // SpeedPresetId, applySpeedPresetPersisted() - #222's
                                   // drive.action.speed-preset-{slow,normal,turbo} executors
                                   // reuse this verbatim, the same function
