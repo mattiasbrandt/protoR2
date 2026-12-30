@@ -34,25 +34,19 @@ running droid is what moves this product from Supported to Tested.
 Settings are named by their VESC Tool label, with the firmware name beside it.
 The labels come from VESC Tool's own 7.00 parameter files.
 
-1. **Update both ESCs to VESC 7.00** first, with the firmware made for that
-   exact board. VESC Tool lists only the firmware for the hardware name the
-   ESC reports. If it lists more than one, check that the one you pick names
-   the hardware the ESC reports: VESC Tool warns that firmware for the wrong
-   hardware damages it. When the ESC reports no name, VESC Tool lists them
-   all, so do not pick by guess (spec sheet 6.4). Which name a shipped unit
-   reports has not been read.
-2. **Expect every setting back at its default,** the VESC ID and the CAN baud
-   included (spec sheet 7.7). Do every step below after the update.
-3. **Motor detection and FOC tuning**, per motor, wheels off the ground, with
+1. **Update both ESCs** to the latest stable VESC firmware (7.00 at the time
+   of writing) with VESC Tool, before the setup below: an update can reset the
+   ESC's settings.
+2. **Motor detection and FOC tuning**, per motor, wheels off the ground, with
    the battery cells set first (builder notes). Without it the ESC cannot run
    the motor at all (spec sheet 1).
-4. **The app,** for R/C PWM or VESC UART, below.
-5. **The smoothness values**, below.
-6. **The timeout and brake current**, and **Kill Switch Mode** when the Foot
+3. **The app,** for R/C PWM or VESC UART, below.
+4. **The smoothness values**, below.
+5. **The timeout and brake current**, and **Kill Switch Mode** when the Foot
    Drive kill line is fitted, both below.
-7. **Write each configuration, then read it back** from the ESC and check every
-   value from steps 4 to 6 before driving. Copy ESC 1 to ESC 2 only as below.
-8. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
+6. **Write each configuration, then read it back** from the ESC and check every
+   value from steps 3 to 5 before driving. Copy ESC 1 to ESC 2 only as below.
+7. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
    each foot turns the way the stick says, then press the estop and watch how
    both feet stop. With the Foot Drive kill line fitted, run its reset check
    too (The Foot Drive kill line, below).
@@ -99,10 +93,8 @@ The labels come from VESC Tool's own 7.00 parameter files.
   and `GND` to its ground. 3.3 V both ways, no level shifter (spec sheet 4.2,
   4.3).
 - **CAN** (spec sheet 8.1):
-  - Give each ESC its own **VESC ID** (`controller_id`) by hand, so both are
-    known. The default derives one from the chip, and an update from 6.02
-    puts it back to that (spec sheet 7.7): set it again after the update, and
-    match ESC 2's id in protoR2 if you set one there.
+  - Give each ESC its own **VESC ID** (`controller_id`) by hand. If ESC 2's id
+    is set in protoR2, it must match.
   - Leave **CAN Baud Rate** (`can_baud_rate`, 500K) and **CAN Mode**
     (`can_mode`, VESC) at their defaults on both.
   - Measure across `CAL` and `CAH` with the power off: a bus terminated at both
@@ -260,9 +252,8 @@ Smooth, slow and steady acceleration and steering. Not speed.
 
 ### Where protoR2 differs from the talk
 
-- **We update the firmware.** The talk advises against it (1:01:07), for the
-  4.20 and 6.7 ESCs they run. For the MK5 protoR2 recommends VESC 7.00 (VESC
-  Tool, step by step, above).
+- **We update the firmware;** the talk's advice not to (1:01:07) was for their
+  ESCs.
 - **Pulses stay at 1.0 / 1.5 / 2.0 ms.** Do not copy the false maximum pulse
   used to limit speed. (1:19:28)
 - **The "500 ms failsafe" in the talk is not the signal timeout.** That is

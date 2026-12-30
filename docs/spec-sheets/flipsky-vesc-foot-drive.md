@@ -19,18 +19,10 @@ data, or from library source. Claims that could not be sourced are marked
 `UNKNOWN` with the artefact or bench test that would settle them. Every claim
 about how a real motor behaves is *expected, unverified*.
 
-**Re-read at `release_7_00`** (2026-12-30), the latest stable release. Line
-citations below are at `release_6_02` unless they say otherwise. At 7.00 the
-following read the same: `app_ppm.c` for the duty control types, deadband,
-ramp, lost pulse and multiple ESCs; the timeout and kill switch in `timeout.c`;
-every default this sheet quotes from `appconf_default.h` and `l_max_duty` in
-`mcconf_default.h`; the five kill switch modes; the command ids; the
-`COMM_GET_VALUES` reply; ADC2's pin mode; both hwconfs' `HW_NAME`s; and VESC
-Tool's labels in `res/config/7.00` for every setting named here. What differs:
-`APPCONF_SIGNATURE` and `MCCONF_SIGNATURE` (`confgenerator.h:11-12`), both
-configurations' layouts (Section 7.7), the Balance app is gone from
-`app_to_use` (Section 8.3), CAN Mode gains "UAVCAN and VESC", and `timeout.c`
-adds a kill set from firmware as well as from the pin.
+The facts here were checked again at VESC `release_7_00` (2026-12-30), the
+latest stable release; line citations are at `release_6_02` unless they say
+otherwise. What differs for protoR2 is the app config's signature
+(`APPCONF_SIGNATURE`, `confgenerator.h:12`).
 
 > [!CAUTION]
 > **Two findings shape any integration.**
@@ -125,11 +117,7 @@ on 2026-09-10. Prices are USD, all seven were `available: true`:
 > (Section 6.3) need **firmware >= 5.03**: neither exists on it. The Flipsky
 > Mini V6 MK5 ships 6.02 and has both. This is why the 6.7 PRO is out of scope.
 >
-> This is Flipsky's statement about the 6.7 PRO, not the MK5. Flipsky's
-> comparison blog says only that the MK5 "has been flashed the latest firmware
-> 6.02", with no warning against updating it. The MK5's own product page could
-> not be read on 2026-12-30 (HTTP 429), so whether it says anything about
-> updating is `UNKNOWN`.
+> This warning is about the 6.7 PRO, not the MK5.
 
 ## 3. Sources Checked
 
@@ -379,19 +367,7 @@ The vendor names its hardware `60_MK5` and `60` in its spec body and its
 comparison blog, which matches the Trampa VESC 6 target, not the Flipsky one.
 protoR2 takes `60_MK5` on the Trampa VESC 6 hwconf as the supported target
 (Section 1.1). A shipped unit has not been read; until one is, do not match on
-the exact string. Both hwconfs carry the same names at `release_7_00`.
-
-**How VESC Tool picks firmware for it** (`vedderb/vesc_tool`, branch
-`release_7_00`, `pages/pagefirmware.cpp`). The firmware page shows the
-hardware name the connected ESC reported (`:189-190`). It splits each
-firmware folder's name at `_o_` and lists the folder only when one part equals
-that hardware name, case ignored; it lists them all when the ESC reported none
-(`:251-262`). Before it uploads, it
-warns that an upload clears all the ESC's settings when one firmware matched
-(`:626-632`), and that firmware for the wrong hardware version will damage the
-hardware when more than one is listed (`:633-638`). Which folder names the
-firmware bundle holds was not read: the firmware files are not in the
-repository's tree.
+the exact string.
 
 ## 7. Safety
 
@@ -446,7 +422,7 @@ it. Two commands write it, both whole:
 | `COMM_SET_APPCONF` (id 16) | all | Rewrites the app config and stores it in flash |
 | `COMM_SET_APPCONF_NO_STORE` | **6.00 and later** | Rewrites it for this boot only: applies the timeout at once and writes no flash |
 
-So on the Flipsky Mini V6 MK5's 6.02 or 7.00 a host *could* read the app config, edit
+So on the Flipsky Mini V6 MK5's 6.02 a host *could* read the app config, edit
 the two fields and write it back for one boot. A blob from another firmware
 version is refused. On a 6.7 PRO's 5.2 only the flash-writing command exists.
 
@@ -464,8 +440,7 @@ on it, independently of the serial link. It needs **firmware >= 5.03** (the
 firmware CHANGELOG adds kill-switch support under 5.03), so a 6.7 PRO on 5.2 has
 none. The table is `master`'s ten modes; `release_6_02`, which the Flipsky Mini
 V6 MK5 ships, has only the first five: disabled, PPM low and high, ADC2 low and
-high (`datatypes.h:915-921` at that tag), and so does `release_7_00`
-(`datatypes.h:894-900`). ADC2 low, the one protoR2 uses, is in
+high (`datatypes.h:915-921` at that tag). ADC2 low, the one protoR2 uses, is in
 both:
 
 | Mode | Watches |
@@ -519,34 +494,6 @@ slowest LSI). It is fed only if the monitored motor, CAN and timer threads all
 report progress. A wedged VESC resets itself in well under a tenth of a second.
 Nothing a host does affects this, and a host cannot rely on it either: a reset
 ESC comes back with its outputs off and its serial app restarting.
-
-### 7.7 After a firmware update
-
-When one firmware matched, VESC Tool warns that an upload clears all the
-ESC's settings and the configuration has to be done again (Section 6.4).
-
-At start the firmware reads its stored app and motor configurations back and
-checks each one's CRC. If the read or the check fails, it loads the defaults,
-and sets the app configuration's CAN baud and `controller_id` from its backup
-data (`conf_general.c:335-367` and `:436-466`, `release_7_00`). The CRC is taken
-over the whole structure at the running firmware's size (`app.c:225-235`).
-Both structures changed between 6.02 and 7.00: the app configuration drops the
-Balance app's settings (`datatypes.h:965` at `release_6_02`), the motor
-configuration gains new limits such as `l_in_current_map_start`, and both
-signatures differ (`confgenerator.h:11-12`). So a 6.02 configuration is read
-back against a different layout, and coming back at defaults is the expected
-result: *expected, unverified*, nothing has been updated on hardware.
-
-**When the CAN id and baud are kept.** 7.00 takes them from its backup data
-only when that data carries a CAN init flag; otherwise it falls back to the
-default baud, `CAN_BAUD_500K`, and an id derived from the chip's UUID
-(`conf_general.c:136-143`, `release_7_00`; `HW_DEFAULT_ID`, `hwconf/hw.h:566-568`).
-6.02's backup data has no CAN fields and no such flag: odometer, runtime and
-hardware config only (`datatypes.h:1449-1459`, `release_6_02`). So an ESC
-updated from 6.02 comes back with the default baud and a UUID-derived id. They
-are kept on a later update from 6.06.6 or newer, which is what the CHANGELOG's
-"Persistent CAN ID and CAN Baud across firmware updates" means (`CHANGELOG.md`,
-6.06.6). *Expected, unverified.*
 
 ## 8. Two ways in: VESC UART and R/C PPM
 
@@ -651,8 +598,7 @@ identification, no way to know the ESC is even connected.
 ### 8.3 They are not freely combinable
 
 `app.c` (`release_6_02`) starts the COMM header UART for four `app_use`
-values, one of them only conditionally. `release_7_00` has no `APP_BALANCE`
-(`datatypes.h:598-610`, `app.c`), so there it is the first three:
+values, one of them only conditionally:
 
 | `app_to_use` | COMM header UART started? |
 | --- | --- |
@@ -855,7 +801,7 @@ How a builder sets it up and wires it for protoR2 is the
 - Field: Motor timeout. Value: **1000 ms** default. No command sets it on its own; `COMM_SET_APPCONF_NO_STORE` (6.00+) rewrites the whole app config for one boot. protoR2 reads it and warns, never writes.
 - Field: Timeout brake current. Value: **0.0 A** default -- the motor is **released**, not braked.
 - Field: Commands that reset the timeout. Value: the seven `COMM_SET_*` motor commands and `COMM_ALIVE`. **`COMM_GET_VALUES` does not.**
-- Field: Kill switch. Value: `KILL_SW_MODE`; on `release_6_02` and `release_7_00` five modes, on the PPM or ADC2 pin (`master` adds ADC3, SWDIO and SWCLK); **disabled by default**; **firmware >= 5.03**.
+- Field: Kill switch. Value: `KILL_SW_MODE`; on `release_6_02` five modes, on the PPM or ADC2 pin (`master` adds ADC3, SWDIO and SWCLK); **disabled by default**; **firmware >= 5.03**.
 - Field: ESC independent watchdog. Value: STM32 IWDG, **12 ms** window, fed by thread progress.
 - Field: App required for serial control. Value: **`APP_UART`**, `APP_PPM_UART` or `APP_ADC_UART` (`APP_BALANCE` also starts it with the internal IMU). With `APP_PPM` the COMM header UART is **not started**.
 - Field: PPM defaults. Value: control type **`NONE`** (disabled), 1.0/1.5/2.0 ms, safe start **on**, ramp 0.4 s up / 0.2 s down.
@@ -910,8 +856,6 @@ How a builder sets it up and wires it for protoR2 is the
 - `CHANGELOG` -- kill-switch support added in 5.03
 - Firmware tags compared: `5.02`, `6.00`, `release_6_02` (#310 gap research,
   2026-12-05), and `release_7_00` (2026-12-30)
-- `conf_general.c`, `applications/app.c`, `confgenerator.h` at `release_7_00`
-  -- what a stored configuration that fails its check falls back to
 
 **Normative (primary): vendor**
 
@@ -927,9 +871,6 @@ How a builder sets it up and wires it for protoR2 is the
 - VESC Tool and firmware downloads: https://vesc-project.com/
 - VESC Tool's parameter files for 6.02 and 7.00, the label (`longName`) of each
   setting: https://github.com/vedderb/vesc_tool/tree/master/res/config/7.00
-- VESC Tool's firmware page at branch `release_7_00`, how it lists firmware for
-  the connected hardware and what it warns before an upload:
-  https://github.com/vedderb/vesc_tool/blob/release_7_00/pages/pagefirmware.cpp
 - TI, *Controller Area Network Physical Layer Requirements* (SLLA270), CAN
   termination: https://www.ti.com/lit/an/slla270/slla270.pdf
 
