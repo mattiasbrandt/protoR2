@@ -56,11 +56,14 @@
 
   // Smooth Drive's Settings (POST /api/config, docs/api.md): one row each, so
   // a Setting added here is in the form, the readouts, "Use starting values"
-  // and "Off" alike. Off is 0 for every one.
+  // and "Off" alike. "Off" sets each to its neutral value, which is also what
+  // a field the droid does not send reads as.
   const SMOOTH_DRIVE = [
-    { field: "timeToSpeedMs", id: "time-to-speed", starting: 800 },
-    { field: "timeToStopMs", id: "time-to-stop", starting: 400 },
-    { field: "timeToFullTurnMs", id: "time-to-full-turn", starting: 500 },
+    { field: "timeToSpeedMs", id: "time-to-speed", starting: 800, neutral: 0, unit: " ms" },
+    { field: "timeToStopMs", id: "time-to-stop", starting: 400, neutral: 0, unit: " ms" },
+    { field: "timeToFullTurnMs", id: "time-to-full-turn", starting: 500, neutral: 0, unit: " ms" },
+    { field: "steeringLimitPct", id: "steering-limit", starting: 50, neutral: 100, unit: "%" },
+    { field: "responseCurvePct", id: "response-curve", starting: 30, neutral: 0, unit: "%" },
   ].map((setting) => ({
     ...setting,
     input: document.getElementById(setting.id),
@@ -507,8 +510,8 @@
     if (speedPresetTurbo) speedPresetTurbo.value = drive.speedPresetTurbo;
     if (speedPresetTurboReadout) speedPresetTurboReadout.textContent = drive.speedPresetTurbo ?? "—";
     if (webDriveTimeout) webDriveTimeout.value = drive.webDriveTimeoutMs;
-    SMOOTH_DRIVE.forEach(({ field, input }) => {
-      if (input) input.value = drive[field] ?? 0;
+    SMOOTH_DRIVE.forEach(({ field, input, neutral }) => {
+      if (input) input.value = drive[field] ?? neutral;
     });
     savedTimeToStopMs = Number(drive.timeToStopMs) || 0;
     renderSmoothDrive();
@@ -535,10 +538,11 @@
   // The faders' readouts and the line by the speed preset, from the faders.
   const renderSmoothDrive = () => {
     let on = false;
-    SMOOTH_DRIVE.forEach(({ input, readout }) => {
-      const ms = Number(input?.value) || 0;
-      if (ms > 0) on = true;
-      if (readout) readout.textContent = ms > 0 ? `${ms} ms` : "off";
+    SMOOTH_DRIVE.forEach(({ input, readout, neutral, unit }) => {
+      const raw = input?.value;
+      const value = raw == null || raw === "" ? neutral : Number(raw);
+      if (value !== neutral) on = true;
+      if (readout) readout.textContent = value !== neutral ? `${value}${unit}` : "off";
     });
     if (smoothDriveState) smoothDriveState.hidden = !on;
   };
@@ -580,7 +584,7 @@
         speedPresetNormal: speedPresetNormal?.value ?? "350",
         speedPresetTurbo: speedPresetTurbo?.value ?? "600",
         webDriveTimeoutMs: webDriveTimeout?.value ?? "500",
-        ...Object.fromEntries(SMOOTH_DRIVE.map(({ field, input }) => [field, input?.value ?? "0"])),
+        ...Object.fromEntries(SMOOTH_DRIVE.map(({ field, input, neutral }) => [field, input?.value ?? String(neutral)])),
       }, { timeoutMs: 3000 });
 
       renderConfig(result.data);
@@ -633,7 +637,7 @@
     debouncedSave();
   }));
   smoothDriveStarting?.addEventListener("click", () => setSmoothDrive(({ starting }) => starting));
-  smoothDriveOff?.addEventListener("click", () => setSmoothDrive(() => 0));
+  smoothDriveOff?.addEventListener("click", () => setSmoothDrive(({ neutral }) => neutral));
   // The feet's live state rides the Live Reading, which owns the stream or the
   // one fallback poll for the whole shell (data/live_reading.js). The hold
   // loop above is a command loop, not a read, and is deliberately not its.
