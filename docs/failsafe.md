@@ -110,6 +110,7 @@ decides:
 |---|---|---|
 | A stick is moved | anything, a browser stop included | the radio, at once |
 | Lost: any failsafe layer, or the lost standard PWM signal | anything | nobody: zero |
+| Sticks centred | its last command came before a stick last moved | nobody: an ordinary zero |
 | Sticks centred | a commanded stop, web control on or off | nobody: zero, applied at once |
 | Sticks centred | web control on, command fresh | the browser |
 | Sticks centred | web control on, command timed out | nobody: zero, applied at once |
@@ -120,6 +121,11 @@ decides:
   timeout expires, at once and never eased, though this layer is not raised:
   the radio is live. That stop lasts until a stick moves; after that, centring
   the stick is an ordinary zero again.
+- Moving a stick ends the browser's last command: over centred sticks only a
+  browser command sent after the stick last moved drives, or holds as a stop.
+  A browser that dies while driving cannot drive on once the operator has
+  moved and centred the stick. A pad button still held sends again within
+  50 ms.
 - A browser stop never stops the radio: turning web control off while a stick
   is moved leaves the radio driving with no zero in between.
 - Turning web control off from a centred radio sends a commanded stop, and it
