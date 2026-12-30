@@ -64,7 +64,8 @@ rows:
   - include/api_drive.h - `void handleDrivePost(WebRequest& req)`
   - src/web/api_drive.cpp - `void handleDrivePost(WebRequest& req)`
   - src/web/api_drive.cpp - `driveArbiterSubmit(DriveSource::WEB_API, clampedSpeed, clampedSteer, millis())`
-  notes: 'Guard at api_drive.cpp:329-330: blocked if estop OR stationary OR (!sbusHealthy AND !webControlEnabled). Speed cap enforced. Queue guarded.'
+  - "src/web/api_drive.cpp - `stop ? driveStopRequest() : driveMoveRequest(speed, steer)`, the optional commanded stop (#625)"
+  notes: 'Guard in driveMoveBlocked(), a stop included: blocked if estop OR stationary OR (!sbusHealthy AND !webControlEnabled). Speed cap enforced. stop=true submits a commanded stop, applied at once and never eased.'
 - name: drive.action.speed
   anchor_kind: rc_internal
   evidence:
@@ -112,6 +113,24 @@ rows:
   - src/rc_channel_mapper.cpp - `readChannelRaw` processes `driveSteer` binding
   - src/tasks/rc_input.cpp - `rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer)`
   notes: 'Analog RC. SBUS: rc_sbus_drive_steer; PWM: rc_pwm_drive_steer. No guard (steering follows speed arbiter).'
+- name: drive.config.maximum-duty
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint8_t vesc_max_duty_pct`
+  - src/config_settings.cpp - `PA_RANGE("footDriveMaxDutyPct", "components.footDrive.maxDutyPct", "ftd_max_duty"` declares the Setting inside `#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC`
+  - src/drivers/drive_backend_flipsky_vesc_uart.cpp - `configCacheVescMaxDutyPct()`, read every tick over VESC UART
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveSystem` (Commit Step)
+  notes: Maximum duty (#629). Immediate. Declared on firebeetle2 only; the registry row's board_capability makes the Console answer not-on-this-board elsewhere. Ignored on R/C PWM.
+- name: drive.config.response-curve
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint8_t responseCurvePct`
+  - src/config_settings.cpp - `PA_RANGE("responseCurvePct", "drive.responseCurvePct", "resp_curve"` declares the Setting, 0..100, default 0
+  - src/tasks/drive.cpp - `.responseCurvePct = runtimeCfg.drive.responseCurvePct`, read from the cache every frame for the Drive Shaper
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveDrive` (Commit Step)
+  notes: Smooth Drive (#627). Immediate. 0 is linear.
 - name: drive.config.speed-limit
   anchor_kind: config
   evidence:
@@ -119,7 +138,43 @@ rows:
   - src/config_settings.cpp - `PA_RANGE("speedLimitMax", "drive.speedLimitMax", "spd_max"` declares the Setting configApply() checks and applies
   - src/web/api_config_apply.cpp - `working->drive.speedLimitMax` applied
   - include/config_store.h - bool `configSaveDrive` (Commit Step)
-  notes: NVS key cfg_spdMax. Apply Core (ADR 0011). Speed cap value itself. No additional guard (stored config only).
+  notes: NVS key spd_max. Apply Core (ADR 0011). Speed cap value itself. No additional guard (stored config only).
+- name: drive.config.steering-limit
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint8_t steeringLimitPct`
+  - src/config_settings.cpp - `PA_RANGE("steeringLimitPct", "drive.steeringLimitPct", "steer_limit"` declares the Setting, 10..100, default 100
+  - src/tasks/drive.cpp - `.steeringLimitPct = runtimeCfg.drive.steeringLimitPct`, read from the cache every frame for the Drive Shaper
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveDrive` (Commit Step)
+  notes: Smooth Drive (#627). Immediate. 100 is off.
+- name: drive.config.time-to-full-turn
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint16_t timeToFullTurnMs`
+  - src/config_settings.cpp - `PA_RANGE("timeToFullTurnMs", "drive.timeToFullTurnMs", "time_to_turn"` declares the Setting, 0..3000, default 0
+  - src/tasks/drive.cpp - `.timeToFullTurnMs = runtimeCfg.drive.timeToFullTurnMs`, read from the cache every frame for the Drive Shaper
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveDrive` (Commit Step)
+  notes: Smooth Drive (#626). Immediate. 0 is off.
+- name: drive.config.time-to-speed
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint16_t timeToSpeedMs`
+  - src/config_settings.cpp - `PA_RANGE("timeToSpeedMs", "drive.timeToSpeedMs", "time_to_speed"` declares the Setting, 0..5000, default 0
+  - src/tasks/drive.cpp - `.timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs`, read from the cache every frame for the Drive Shaper
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveDrive` (Commit Step)
+  notes: Smooth Drive (#626). Immediate. 0 is off.
+- name: drive.config.time-to-stop
+  anchor_kind: config
+  evidence:
+  - include/config_store.h - `uint16_t timeToStopMs`
+  - src/config_settings.cpp - `PA_RANGE("timeToStopMs", "drive.timeToStopMs", "time_to_stop"` declares the Setting, 0..2000, default 0
+  - src/tasks/drive.cpp - `.timeToStopMs = runtimeCfg.drive.timeToStopMs`, read from the cache every frame for the Drive Shaper
+  - src/console/console_module.cpp - `g_settingOps` row, executed by `consoleExecuteSettingOp()`
+  - include/config_store.h - bool `configSaveDrive` (Commit Step)
+  notes: Smooth Drive (#626). Immediate. 0 is off. Never applied to an estop, a failsafe or a commanded stop.
 - name: drive.event.failsafe-triggered
   anchor_kind: event
   evidence:

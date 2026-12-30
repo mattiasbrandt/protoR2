@@ -2274,6 +2274,15 @@ struct ConsoleSettingOp {
 static const ConsoleSettingOp g_settingOps[] = {
     {"dome.config.stand-down", "standDownSequence"},
     {"drive.config.speed-limit", "speedLimitMax"},
+    {"drive.config.time-to-speed", "timeToSpeedMs"},
+    {"drive.config.time-to-stop", "timeToStopMs"},
+    {"drive.config.time-to-full-turn", "timeToFullTurnMs"},
+    {"drive.config.steering-limit", "steeringLimitPct"},
+    {"drive.config.response-curve", "responseCurvePct"},
+    // Declared only where a Flipsky Mini V6 MK5 is built. Elsewhere its row is
+    // off-board in the catalog, answered before this table is read, and
+    // configSettingByForm() would find no Setting by this name anyway.
+    {"drive.config.maximum-duty", "footDriveMaxDutyPct"},
     {"rc.config.mode", "rcInputMode"},
     {"servo.config.cadence-floor", "cadenceFloorMs"},
     {"system.config.log-level", "logLevel"},

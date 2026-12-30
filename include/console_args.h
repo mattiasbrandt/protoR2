@@ -438,9 +438,10 @@ inline ConsoleArgSchemaStatus consoleValidateArgsAgainstSchema(const ConsolePara
 
         if (strcmp(p->type, CONSOLE_PARAM_TYPE_STRING) == 0 ||
             strcmp(p->type, CONSOLE_PARAM_TYPE_BOOL) == 0) {
-            // No numeric range applies, and no wired action entry uses
-            // type=bool today - shape validation for those is a #226
-            // config concern, not invented here.
+            // No numeric range applies. A bool's words are read by its own
+            // executor with parseBoolValue(), the parser POST uses
+            // (drive.action.move's stop, system.action.set-identity's
+            // mdnsUseName).
             continue;
         }
 
