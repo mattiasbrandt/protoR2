@@ -185,6 +185,8 @@ void driveTask(void* pvParameters) {
             .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
             .timeToStopMs = runtimeCfg.drive.timeToStopMs,
             .timeToFullTurnMs = runtimeCfg.drive.timeToFullTurnMs,
+            .steeringLimitPct = runtimeCfg.drive.steeringLimitPct,
+            .responseCurvePct = runtimeCfg.drive.responseCurvePct,
         };
         const DriveShaped shaped = driveShaperStep(shaper, driveOut.speed, driveOut.steer,
                                                    driveOut.failsafeActive || driveOut.stopNow,

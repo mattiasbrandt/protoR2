@@ -122,6 +122,15 @@ const ConfigSetting kConfigSettings[] = {
              timeToStopMs, 0, 2000, 0),
     PA_RANGE("timeToFullTurnMs", "drive.timeToFullTurnMs", "time_to_turn", Immediate, Drive, DriveConfig,
              timeToFullTurnMs, 0, 3000, 0),
+    // And how far it lets the droid steer, as a percentage of the live speed
+    // limit, and how soft it makes the stick around its centre. 100 and 0 are
+    // off, so a droid updated to them, or restored from a backup without
+    // them, steers as it did before. The steering limit stops at 10 so a
+    // droid cannot be set to not steer at all.
+    PA_RANGE("steeringLimitPct", "drive.steeringLimitPct", "steer_limit", Immediate, Drive, DriveConfig,
+             steeringLimitPct, 10, 100, 100),
+    PA_RANGE("responseCurvePct", "drive.responseCurvePct", "resp_curve", Immediate, Drive, DriveConfig,
+             responseCurvePct, 0, 100, 0),
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
