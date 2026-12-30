@@ -247,9 +247,9 @@
             "domeRotationTask"
           ],
           "frames": [],
-          "chain_bytes": 3824,
+          "chain_bytes": 3840,
           "stack_bytes": 5120,
-          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> domeRotationBackendWrite() -> domeRcPwmWrite() -> ledcPwmSetPulseWidth() -> ledc_set_duty -> esp_log -> paLogIdfVprintf() -> paLogLine() -> ... (20 more); widest frames _svfprintf_r 1152 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B, paLogf() 336 B. The Dome Rotation backend seam (#504) put the backend write on this route, and the stack moved 4608 -> 5120 B then. The SyRen 10 (#572) makes domeRotationBackendWrite() the dispatch to the bound row, a frame of its own above the Dome ESC's domeRcPwmWrite(): the chain went 3760 -> 3824 B, inside the 5120 B step (3824 x 1.25 = 4780). The SyRen's write ends in the mailbox and logs nothing, so the Dome ESC's branch stays the deeper one.",
+          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> domeRotationBackendWrite() -> domeRcPwmWrite() -> ledcPwmSetPulseWidth() -> ledc_set_duty -> esp_log -> paLogIdfVprintf() -> paLogLine() -> ... (20 more); widest frames _svfprintf_r 1152 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B, paLogf() 336 B. The Dome Rotation backend seam (#504) put the backend write on this route, and the stack moved 4608 -> 5120 B then. The SyRen 10 (#572) makes domeRotationBackendWrite() the dispatch to the bound row, a frame of its own above the Dome ESC's domeRcPwmWrite(): the chain went 3760 -> 3824 B, inside the 5120 B step (3824 x 1.25 = 4780). The SyRen's write ends in the mailbox and logs nothing, so the Dome ESC's branch stays the deeper one. It grew 3824 -> 3840 B with #630, walked off the image (the cause inside a frame not measured): domeRotationTask now reads the Foot Drive's held-back command into its DriveMotionReading each tick; the route is unchanged and still inside the 5120 B step (3840 x 1.25 = 4800).",
           "created": "only when bootCfg.system.enable_dome_esc: dome output is enabled at boot (ADR 0027)"
         }
       }
@@ -589,9 +589,9 @@
             }
           ],
           "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer. Only that one member of each linked row is stitched as a callee, not the whole row: a 'tables' stitch would make begin, send and pollFeedback callees of this task too, which it never calls. This image links two rows, the hoverboard's and the Sabertooth 2x32's (#574).",
-          "chain_bytes": 3344,
+          "chain_bytes": 3360,
           "stack_bytes": 4608,
-          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. It grew 3344 -> 3360 B with #630, walked off the image (the cause inside a frame not measured): reactionTask's root frame now reads the Foot Drive's held-back command into ReactionInputs each tick; the route is unchanged and the chain is still on the rule for its 4608 B stack.",
           "created": "always"
         },
         "esp32p4": {
