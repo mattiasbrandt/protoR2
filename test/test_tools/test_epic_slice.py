@@ -272,6 +272,17 @@ class Close(unittest.TestCase):
         self.log(self.approved(self.slice_head).replace("APPROVE", "REJECT"))
         rc, out = self.review(*none)
         self.assertEqual(rc, 2, out)
+        # Nor is a rework of it, on another head.
+        self.log(self.approved(self.base_before).replace("APPROVE", "REJECT"))
+        rc, out = self.review(*none)
+        self.assertEqual(rc, 2, out)
+
+    def test_a_capitalised_review_line_is_refused_not_skipped(self):
+        self.log(self.approved(self.slice_head),
+                 self.approved(self.slice_head).replace("APPROVE", "REJECT").replace("review", "Review"))
+        rc, out = self.close()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("does not read as a review", out)
 
     def test_a_partial_met_ticks_only_those_boxes(self):
         rc, out = self.close("--tabs", "w9", "--push")

@@ -275,7 +275,7 @@ def review_results(pin_body: str) -> list[tuple[str, str]]:
         m = REVIEW_RE.match(line) or NO_REVIEW_RE.match(line)
         if m:
             results.append((m["head"], m["result"]))
-        elif re.search(r"\breview round \d|\bno pane review:", line):
+        elif re.search(r"review\s+round|no\s+pane\s+review", line, re.IGNORECASE):
             raise Refused(f"the attempt log line {line.strip()!r} does not read as a review"
                           " result; put it back as `epic_slice.py review` writes it")
     return results
@@ -285,10 +285,14 @@ def require_review(pin_body: str, issue: int, slug: str, head: str) -> None:
     """Refused unless the log's last review result for `head` lets it merge."""
     results = [result for h, result in review_results(pin_body) if h == head[:8]]
     if not results:
+        pane = [result for _, result in review_results(pin_body) if result != "no pane review"]
+        if pane[-1:] == ["REJECT"]:
+            way = "; the last pane round is a REJECT, so --none is not a way out"
+        else:
+            way = f", or, when no pane reviewed that head, `--none \"<reason>\" --head {head[:8]}`"
         raise Refused(f"the attempt log of slice {slug} on #{issue} has no review result for"
                       f" {head[:8]}; write it with `epic_slice.py review {issue} --slug {slug}"
-                      " --agent <reviewer> --file <review file>`, or, when no pane reviewed that"
-                      f" head, `--none \"<reason>\" --head {head[:8]}`")
+                      f" --agent <reviewer> --file <review file>`{way}")
     if results[-1] == "REJECT":
         raise Refused(f"the last review of {head[:8]} is a REJECT; it goes back to the worker")
 
@@ -321,6 +325,9 @@ def review(args: argparse.Namespace) -> int:
         if args.none is not None:
             if any(h == head for h, _ in rounds):
                 raise Refused(f"a pane reviewed {head}; its result is in the attempt log")
+            if rounds and rounds[-1][1] == "REJECT":
+                raise Refused(f"the last pane round is a REJECT ({rounds[-1][0]}); a rework"
+                              " of it goes back to a pane review, not through --none")
             line = f"- {slice_comments.today()} {head} no pane review: {args.none.strip()}"
             repeated = (head, result) in done
         else:

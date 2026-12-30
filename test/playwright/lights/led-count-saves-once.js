@@ -1,4 +1,5 @@
 // bench-auto: fixture lights.html
+// WARNING: writes configuration to the droid, restores it; STEP=1 pauses between saves.
 // A lit wire's LED count, typed on Lights, is saved exactly once, carrying the
 // number typed, and the droid then reports that number. Introduced by #410
 // and #415 (a "20 then 16" double post was seen once on #415).
