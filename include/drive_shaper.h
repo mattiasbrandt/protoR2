@@ -1,12 +1,12 @@
 // =============================================================================
 // include/drive_shaper.h
 //
-// The Drive Shaper (#626): Smooth Drive's ramps. One step per DriveTask tick,
-// after the drive arbiter and before the Foot Drive backend
-// (src/tasks/drive.cpp), on speed and steer before any Foot Mixer, so radio
-// and web driving are shaped alike on every Foot Drive. Pure logic,
-// header-only: no clock, no lock, no config read, no logging, no heap, so it
-// runs on the Core 1 real-time path every tick.
+// The Drive Shaper (#626, #627): Smooth Drive's steering limit, response curve
+// and ramps. One step per DriveTask tick, after the drive arbiter and before
+// the Foot Drive backend (src/tasks/drive.cpp), on speed and steer before any
+// Foot Mixer, so radio and web driving are shaped alike on every Foot Drive.
+// Pure logic, header-only: no clock, no lock, no config read, no logging, no
+// heap, so it runs on the Core 1 real-time path every tick.
 //
 // THE STEP, in this order (one call per DRIVE_FRAME_PERIOD_MS, a fixed step,
 // never a measured one):

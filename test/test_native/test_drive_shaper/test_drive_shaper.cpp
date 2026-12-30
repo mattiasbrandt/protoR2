@@ -4,8 +4,9 @@
 // The Drive Shaper (include/drive_shaper.h, #626): Smooth Drive's ramps on
 // speed and steer, one fixed 20 ms step per DriveTask tick. A safety stop is
 // never ramped and driving after it starts from zero; a reversal passes
-// through zero; the live speed limit wins at once; and with every Setting at 0
-// the output is the input. Before the ramps, the steering limit scales steer
+// through zero; the live speed limit wins at once; and with every Setting
+// neutral - the three times at 0, the steering limit at 100 and the curve at 0
+// - the output is the input. Before the ramps, the steering limit scales steer
 // into its own range and the response curve softens both around the centre
 // (#627).
 // =============================================================================
