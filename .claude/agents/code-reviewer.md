@@ -256,7 +256,7 @@ For broad audits where the user explicitly asks for architecture review, also in
 - Refactoring strategies that preserve behavior.
 - Verification checks needed after each refactor slice.
 
-End every review with a summary table:
+End every review with a summary table (a brief that names its own ending, such as `HEAD:`, `VERDICT:` and `REVIEW_DONE`, has those lines last, after the table):
 
 ```
 ## Review Summary

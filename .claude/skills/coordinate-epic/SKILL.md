@@ -424,7 +424,8 @@ reporting passes that never ran. In the worker's worktree, personally:
    nit findings (wording, a comment, a name) gets one fold-in, sent to the
    same worker; you read that fold-in's diff yourself, log its new head with
    `epic_slice.py review <n> --slug <s> --none "<reason>" --head <branch>`
-   (any head you merge without a pane review takes this), and the work then
+   (any head you merge without a pane review takes this; the rework of a
+   REJECT never does, it goes back to the reviewer), and the work then
    merges, or for a PR into `main` goes to the operator. No new reviewer and
    no new `@claude review` for it. **Why:** #596 went through 11 rounds and
    #595 through 9. Their real defects (a POST sent twice, the `pio_lock` core

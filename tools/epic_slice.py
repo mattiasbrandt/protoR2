@@ -267,10 +267,18 @@ def box_text(body: str, boxes: list[int]) -> list[str]:
 
 def review_results(pin_body: str) -> list[tuple[str, str]]:
     """(head, result) of each review line in the Pin's Attempt Log, in order;
-    the result is APPROVE, REJECT or "no pane review"."""
-    found = (REVIEW_RE.match(line) or NO_REVIEW_RE.match(line)
-             for line in slice_comments.attempt_lines(pin_body))
-    return [(m["head"], m["result"]) for m in found if m]
+    the result is APPROVE, REJECT or "no pane review". Refused when a line
+    names a review but does not read as one: skipping a hand-edited REJECT
+    would let the APPROVE before it decide."""
+    results = []
+    for line in slice_comments.attempt_lines(pin_body):
+        m = REVIEW_RE.match(line) or NO_REVIEW_RE.match(line)
+        if m:
+            results.append((m["head"], m["result"]))
+        elif re.search(r"\breview round \d|\bno pane review:", line):
+            raise Refused(f"the attempt log line {line.strip()!r} does not read as a review"
+                          " result; put it back as `epic_slice.py review` writes it")
+    return results
 
 
 def require_review(pin_body: str, issue: int, slug: str, head: str) -> None:

@@ -223,6 +223,8 @@ class Close(unittest.TestCase):
             "only the gate's verdict": [f"- 2026-12-10 w9 {self.slice_head[:8]} ACCEPT 5/5"],
             "a reject": [rejected],
             "an approve, then a reject": [self.approved(self.slice_head), rejected],
+            "an approve, then a hand-edited reject": [
+                self.approved(self.slice_head), rejected.replace("REJECT", "**REJECT**")],
         }
         for name, lines in logs.items():
             with self.subTest(name):
