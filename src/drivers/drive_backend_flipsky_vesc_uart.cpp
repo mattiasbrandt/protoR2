@@ -216,9 +216,7 @@ static void logAppconf(uint8_t i) {
             }
             break;
         case VescAppconfVerdict::Unreadable:
-            PA_LOG_WARN(TAG,
-                        "ESC %u app config is unreadable (signature %lu, not firmware 6.02's) -"
-                        " its timeout and brake current are unknown", n, (unsigned long)esc.appconfSignature);
+            PA_LOG_WARN(TAG, "ESC %u's settings could not be read - update its firmware in VESC Tool", n);
             break;
         case VescAppconfVerdict::NoAnswer:
             PA_LOG_WARN(TAG, "ESC %u did not send its app config - its timeout and brake current are unknown", n);

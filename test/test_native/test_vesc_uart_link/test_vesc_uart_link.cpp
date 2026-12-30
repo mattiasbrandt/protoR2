@@ -178,7 +178,7 @@ Written tickWithEscs(uint32_t t, int16_t left, int16_t right, bool esc1Answers, 
         return w;
     }
     if (command == kVescCommGetAppconf) {
-        appconfReplies(kVescAppconfSignature, toEsc2 ? esc2Id : 0, 1000, 5.0f);
+        appconfReplies(kVescAppconfSignature602, toEsc2 ? esc2Id : 0, 1000, 5.0f);
     } else if (command == kVescCommGetValuesSelective) {
         valuesReplies(300, 0, 0, 252, 0x00);
     }
@@ -389,7 +389,7 @@ void test_appconf_defaults_warn_and_a_brake_current_is_ok() {
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
     takeWritten();
 
-    appconfReplies(kVescAppconfSignature, 0, 1000, 0.0f);
+    appconfReplies(kVescAppconfSignature602, 0, 1000, 0.0f);
     vescUartLinkTick(&g_link, kPort, 20, 0, 0);
     TEST_ASSERT_EQUAL(VescAppconfVerdict::Coasts, g_link.esc[kVescEsc1].appconf);
     TEST_ASSERT_EQUAL_UINT32(1000, g_link.esc[kVescEsc1].timeout.timeoutMsec);
@@ -400,22 +400,43 @@ void test_appconf_defaults_warn_and_a_brake_current_is_ok() {
     TEST_ASSERT_EQUAL_UINT(3, w.frames);
     assertRead(w.payload[2], w.len[2], 7, kVescCommGetAppconf);
 
-    appconfReplies(kVescAppconfSignature, 7, 500, 5.0f);
+    appconfReplies(kVescAppconfSignature602, 7, 500, 5.0f);
     vescUartLinkTick(&g_link, kPort, 60, 0, 0);
     TEST_ASSERT_EQUAL(VescAppconfVerdict::Ok, g_link.esc[kVescEsc2].appconf);
     TEST_ASSERT_EQUAL_FLOAT(5.0f, g_link.esc[kVescEsc2].timeout.timeoutBrakeCurrent);
 }
 
-// A config whose signature is not firmware 6.02's is unreadable, not guessed.
+// An ESC on firmware 7.00 (APPCONF_SIGNATURE 2384027283 at release_7_00) is
+// judged as one on 6.02: the 0 A default coasts, a brake current brakes.
+void test_appconf_on_firmware_7_00_is_judged() {
+    vescUartLinkBegin(&g_link, 7);
+    vescUartLinkTick(&g_link, kPort, 0, 0, 0);
+    takeWritten();
+
+    appconfReplies(kVescAppconfSignature700, 0, 1000, 0.0f);
+    vescUartLinkTick(&g_link, kPort, 20, 0, 0);
+    TEST_ASSERT_EQUAL(VescAppconfVerdict::Coasts, g_link.esc[kVescEsc1].appconf);
+    TEST_ASSERT_EQUAL_UINT32(1000, g_link.esc[kVescEsc1].timeout.timeoutMsec);
+    takeWritten();
+
+    vescUartLinkTick(&g_link, kPort, 40, 0, 0);
+    takeWritten();
+    appconfReplies(kVescAppconfSignature700, 7, 500, 5.0f);
+    vescUartLinkTick(&g_link, kPort, 60, 0, 0);
+    TEST_ASSERT_EQUAL(VescAppconfVerdict::Ok, g_link.esc[kVescEsc2].appconf);
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, g_link.esc[kVescEsc2].timeout.timeoutBrakeCurrent);
+}
+
+// A config whose signature is neither 6.02's nor 7.00's is unreadable, not
+// guessed.
 void test_appconf_unknown_signature_is_unreadable() {
     vescUartLinkBegin(&g_link, 7);
     vescUartLinkTick(&g_link, kPort, 0, 0, 0);
     takeWritten();
 
-    appconfReplies(kVescAppconfSignature + 1, 0, 1000, 0.0f);
+    appconfReplies(kVescAppconfSignature602 + 1, 0, 1000, 0.0f);
     vescUartLinkTick(&g_link, kPort, 20, 0, 0);
     TEST_ASSERT_EQUAL(VescAppconfVerdict::Unreadable, g_link.esc[kVescEsc1].appconf);
-    TEST_ASSERT_EQUAL_UINT32(kVescAppconfSignature + 1, g_link.esc[kVescEsc1].appconfSignature);
 }
 
 // A read whose reply has not come holds the slot, and every tick still sends
@@ -609,6 +630,7 @@ int main() {
     RUN_TEST(test_two_ids_refuse_to_drive);
     RUN_TEST(test_the_override_is_used_without_a_ping);
     RUN_TEST(test_appconf_defaults_warn_and_a_brake_current_is_ok);
+    RUN_TEST(test_appconf_on_firmware_7_00_is_judged);
     RUN_TEST(test_appconf_unknown_signature_is_unreadable);
     RUN_TEST(test_duty_every_tick_while_a_read_is_pending);
     RUN_TEST(test_commanded_duty_every_tick_while_a_read_is_pending);

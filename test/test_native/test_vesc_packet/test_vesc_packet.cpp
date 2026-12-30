@@ -242,10 +242,8 @@ void test_appconf_reply_readable_through_long_frame() {
     TEST_ASSERT_EQUAL(300, (int)rx.len);
 
     VescAppconfTimeout t;
-    uint32_t sig = 0;
     TEST_ASSERT_EQUAL((int)VescAppconfResult::Readable,
-                      (int)vescDecodeAppconfTimeout(rx.payload, rx.len, &t, &sig));
-    TEST_ASSERT_EQUAL_UINT32(486554156u, sig);
+                      (int)vescDecodeAppconfTimeout(rx.payload, rx.len, &t));
     TEST_ASSERT_EQUAL_UINT8(3, t.controllerId);
     TEST_ASSERT_EQUAL_UINT32(1000, t.timeoutMsec);
     TEST_ASSERT_EQUAL_FLOAT(0.0f, t.timeoutBrakeCurrent);
@@ -260,29 +258,48 @@ void test_appconf_reply_readable_short_frame() {
     TEST_ASSERT_EQUAL(1, feedAll(&rx, frame, sizeof(frame)));
     VescAppconfTimeout t;
     TEST_ASSERT_EQUAL((int)VescAppconfResult::Readable,
-                      (int)vescDecodeAppconfTimeout(rx.payload, rx.len, &t, nullptr));
+                      (int)vescDecodeAppconfTimeout(rx.payload, rx.len, &t));
     TEST_ASSERT_EQUAL_UINT8(9, t.controllerId);
     TEST_ASSERT_EQUAL_UINT32(250, t.timeoutMsec);
     TEST_ASSERT_EQUAL_FLOAT(40.0f, t.timeoutBrakeCurrent);
 }
 
-// #536: any signature but APPCONF_SIGNATURE (confgenerator.h:12) is unreadable,
-// whatever its length; a known signature too short for its fields is malformed.
+// Firmware 7.00 (vedderb/bldc tag release_7_00): APPCONF_SIGNATURE is
+// 2384027283 (0x8E195E93, confgenerator.h:12), and
+// confgenerator_serialize_appconf() (confgenerator.c:219) writes the same
+// first fields as 6.02. Payload built by hand from those facts: controller_id
+// 4, timeout 1000 ms, brake current 0.0; cut short of its fields it is
+// malformed.
+void test_appconf_reply_readable_on_firmware_7_00() {
+    const uint8_t pl[] = {0x11, 0x8E, 0x19, 0x5E, 0x93, 0x04, 0x00, 0x00,
+                          0x03, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x5A, 0x5A};
+    VescAppconfTimeout t = {0x55, 0x55555555u, 5.0f};
+    TEST_ASSERT_EQUAL((int)VescAppconfResult::Readable,
+                      (int)vescDecodeAppconfTimeout(pl, sizeof(pl), &t));
+    TEST_ASSERT_EQUAL_UINT8(4, t.controllerId);
+    TEST_ASSERT_EQUAL_UINT32(1000, t.timeoutMsec);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, t.timeoutBrakeCurrent);
+
+    TEST_ASSERT_EQUAL((int)VescAppconfResult::Malformed,
+                      (int)vescDecodeAppconfTimeout(pl, 9, &t));
+}
+
+// #536: any signature but 6.02's or 7.00's APPCONF_SIGNATURE (confgenerator.h:12)
+// is unreadable, whatever its length; a known signature too short for its
+// fields is malformed.
 void test_appconf_unknown_signature_is_unreadable() {
     const uint8_t other[] = {0x11, 0x1D, 0x00, 0x3A, 0x2D};  // signature + 1, nothing else
     VescAppconfTimeout t = {0x55, 0x55555555u, 5.0f};
-    uint32_t sig = 0;
     TEST_ASSERT_EQUAL((int)VescAppconfResult::Unreadable,
-                      (int)vescDecodeAppconfTimeout(other, sizeof(other), &t, &sig));
-    TEST_ASSERT_EQUAL_UINT32(486554157u, sig);
+                      (int)vescDecodeAppconfTimeout(other, sizeof(other), &t));
     TEST_ASSERT_EQUAL_UINT8(0x55, t.controllerId);  // untouched
 
     const uint8_t knownShort[] = {0x11, 0x1D, 0x00, 0x3A, 0x2C, 0x09, 0x00};
     TEST_ASSERT_EQUAL((int)VescAppconfResult::Malformed,
-                      (int)vescDecodeAppconfTimeout(knownShort, sizeof(knownShort), &t, nullptr));
+                      (int)vescDecodeAppconfTimeout(knownShort, sizeof(knownShort), &t));
     const uint8_t notAppconf[] = {0x3E, 0x1D, 0x00, 0x3A, 0x2C};
     TEST_ASSERT_EQUAL((int)VescAppconfResult::Malformed,
-                      (int)vescDecodeAppconfTimeout(notAppconf, sizeof(notAppconf), &t, nullptr));
+                      (int)vescDecodeAppconfTimeout(notAppconf, sizeof(notAppconf), &t));
 }
 
 // util/buffer.c:123 buffer_append_float32_auto() output for 0.0, 1.0, -2.5,
@@ -397,6 +414,7 @@ int main(int, char**) {
     RUN_TEST(test_ping_reply_lists_ids);
     RUN_TEST(test_appconf_reply_readable_through_long_frame);
     RUN_TEST(test_appconf_reply_readable_short_frame);
+    RUN_TEST(test_appconf_reply_readable_on_firmware_7_00);
     RUN_TEST(test_appconf_unknown_signature_is_unreadable);
     RUN_TEST(test_float32_auto_decodes_vendor_encodings);
     RUN_TEST(test_rx_rejects_bad_crc_then_recovers);
