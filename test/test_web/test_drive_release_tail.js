@@ -4,9 +4,10 @@
 // The Drive page's pad, on letting go of a direction button with Smooth Drive
 // on (#626). The page sends one zero on release, and the droid's web control
 // timeout (100 ms at least) then stops the feet hard - which would cut a
-// longer Time to stop short. So after a direction button is let go the page
-// keeps sending the ordinary zero, every 50 ms as the hold loop does, until
-// the saved Time to stop has passed, and then stops sending.
+// longer Time to stop short, or a turn easing back over a longer Time to full
+// turn. So after a direction button is let go the page keeps sending the
+// ordinary zero, every 50 ms as the hold loop does, until the longer of the
+// two saved times has passed, and then stops sending.
 //
 // A wrong tail either cuts the slow-down short or keeps sending, and both are
 // only visible in what the page posts and the timers it leaves, which is what
@@ -64,7 +65,7 @@ const padButton = (speed, steer, stop = false) => {
   };
 };
 
-const openDrivePage = ({ timeToStopMs }) => {
+const openDrivePage = ({ timeToStopMs, timeToFullTurnMs = 500 }) => {
   const posts = [];
   const intervals = new Map();
   let nextTimer = 1;
@@ -80,7 +81,7 @@ const openDrivePage = ({ timeToStopMs }) => {
   const config = {
     drive: {
       speedLimitMax: 600, speedPresetSlow: 200, speedPresetNormal: 350, speedPresetTurbo: 600,
-      webDriveTimeoutMs: 500, timeToSpeedMs: 800, timeToStopMs, timeToFullTurnMs: 500,
+      webDriveTimeoutMs: 500, timeToSpeedMs: 800, timeToStopMs, timeToFullTurnMs,
     },
     components: { drive: { enabled: true } },
   };
@@ -148,16 +149,11 @@ const pressAndRelease = (page, button) => {
   button.fire("pointerup");
 };
 
-test("letting go of a direction button keeps sending zero until the time to stop has passed", async () => {
-  const page = openDrivePage({ timeToStopMs: 2000 });
-  await page.load();
-  page.enable();
-
-  pressAndRelease(page, page.pad.forward);
+// Lets go of `button` and runs the tail out; returns the zeros it sent.
+const tailOf = (page, button) => {
+  pressAndRelease(page, button);
   page.clearPosts();
 
-  // Longer than the 500 ms web control timeout: the droid must keep hearing a
-  // fresh zero all the way, one every hold-loop tick.
   let ticks = 0;
   while (page.running().length > 0 && ticks < 1000) {
     assert.ok(page.running().every((t) => t.ms === HOLD_LOOP_MS), "the tail repeats at the hold loop's rate");
@@ -169,17 +165,39 @@ test("letting go of a direction button keeps sending zero until the time to stop
   const zeros = page.drivePosts();
   assert.ok(zeros.every((f) => f.speed === "0" && f.steer === "0" && f.stop === undefined),
     "the tail sends only the ordinary zero, never a stop");
-  // The release's own zero went out at 0 ms and was cleared above. The tail's
-  // last zero goes out within one tick of the time to stop, so with the web
-  // control timeout at its 100 ms minimum the droid still hears a fresh zero
-  // until the slow-down is over, and nothing after it.
+  return zeros;
+};
+
+// The release's own zero went out at 0 ms and was cleared. The tail's last
+// zero goes out within one tick of `ms`, so with the web control timeout at
+// its 100 ms minimum the droid still hears a fresh zero until the slow-down is
+// over, and nothing after it.
+const assertZerosRunTo = (zeros, ms) => {
   const lastZeroAtMs = zeros.length * HOLD_LOOP_MS;
-  assert.ok(lastZeroAtMs >= 2000 - HOLD_LOOP_MS, `zeros run on to ${lastZeroAtMs} ms, short of 2000 ms`);
-  assert.ok(lastZeroAtMs < 2000 + HOLD_LOOP_MS, `zeros run on to ${lastZeroAtMs} ms, past 2000 ms`);
+  assert.ok(lastZeroAtMs >= ms - HOLD_LOOP_MS, `zeros run on to ${lastZeroAtMs} ms, short of ${ms} ms`);
+  assert.ok(lastZeroAtMs < ms + HOLD_LOOP_MS, `zeros run on to ${lastZeroAtMs} ms, past ${ms} ms`);
+};
+
+test("letting go of a direction button keeps sending zero until the time to stop has passed", async () => {
+  const page = openDrivePage({ timeToStopMs: 2000 });
+  await page.load();
+  page.enable();
+
+  // Longer than the 500 ms web control timeout: the droid must keep hearing a
+  // fresh zero all the way, one every hold-loop tick.
+  assertZerosRunTo(tailOf(page, page.pad.forward), 2000);
 });
 
-test("with a time to stop of 0 letting go sends exactly one zero", async () => {
-  const page = openDrivePage({ timeToStopMs: 0 });
+test("the zeros last for the time to full turn when it is the longer", async () => {
+  const page = openDrivePage({ timeToStopMs: 0, timeToFullTurnMs: 3000 });
+  await page.load();
+  page.enable();
+
+  assertZerosRunTo(tailOf(page, page.pad.left), 3000);
+});
+
+test("with both times at 0 letting go sends exactly one zero", async () => {
+  const page = openDrivePage({ timeToStopMs: 0, timeToFullTurnMs: 0 });
   await page.load();
   page.enable();
 

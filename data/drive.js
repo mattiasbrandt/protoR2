@@ -77,8 +77,14 @@
   const HOLD_LOOP_MS = 50;
   // Whether the pad's buttons are live (updateDriveControlsEnabled()).
   let padLive = false;
-  // The saved Time to stop, which the zeros after a release last for.
-  let savedTimeToStopMs = 0;
+  // The longer of the saved Time to stop and Time to full turn, which the
+  // zeros after a release last for: speed eases off on the one, steering on
+  // the other.
+  let savedReleaseTailMs = 0;
+  // Whether the saved Foot Drive ramps by itself as well: the Flipsky Mini V6
+  // MK5 on R/C PWM. Over VESC UART the droid sends the duty itself and the
+  // ESC does not ramp it.
+  let escRampsToo = false;
   // The one key the hold loop is sending for. A second press takes it over,
   // and only this key's release ends the loop or sends its zero. Gating keeps
   // it, so a release that still arrives after the pad is gated sends its zero.
@@ -325,7 +331,8 @@
   // Letting go of a direction button with Smooth Drive on. One zero alone
   // would let the droid's web control timeout (100 ms at least) resolve as a
   // stop now and cut the slow-down short, so the ordinary zero goes on at the
-  // hold loop's rate until the saved Time to stop has passed. It rides the
+  // hold loop's rate until the longer of the saved Time to stop and Time to
+  // full turn has passed. It rides the
   // hold loop's timer: a new press, or the pad being gated, ends it at once.
   // It sends only zeros, so a page that dies during it still stops the droid
   // at the timeout. Ticks are counted rather than timed: a browser fires an
@@ -333,7 +340,7 @@
   const startReleaseTail = () => {
     stopHoldLoop();
     postDriveCommand(0, 0);
-    const tailMs = savedTimeToStopMs;
+    const tailMs = savedReleaseTailMs;
     if (!padLive || !(tailMs > 0)) return;
     let ticks = 0;
     holdTimer = window.setInterval(() => {
@@ -513,15 +520,10 @@
     SMOOTH_DRIVE.forEach(({ field, input, neutral }) => {
       if (input) input.value = drive[field] ?? neutral;
     });
-    savedTimeToStopMs = Number(drive.timeToStopMs) || 0;
-    renderSmoothDrive();
-    // The Flipsky Mini V6 MK5 on R/C PWM ramps by itself as well, and the two
-    // add up. Over VESC UART the droid sends the duty itself and the ESC
-    // does not ramp it.
+    savedReleaseTailMs = Math.max(Number(drive.timeToStopMs) || 0, Number(drive.timeToFullTurnMs) || 0);
     const footDrive = components.footDrive || {};
-    if (smoothDriveEscHint) {
-      smoothDriveEscHint.hidden = !(footDrive.member === "flipsky_vesc" && footDrive.protocol === "rc_pwm");
-    }
+    escRampsToo = footDrive.member === "flipsky_vesc" && footDrive.protocol === "rc_pwm";
+    renderSmoothDrive();
     if (presetValueSlow) presetValueSlow.textContent = drive.speedPresetSlow != null ? String(drive.speedPresetSlow) : "";
     if (presetValueNormal) presetValueNormal.textContent = drive.speedPresetNormal != null ? String(drive.speedPresetNormal) : "";
     if (presetValueTurbo) presetValueTurbo.textContent = drive.speedPresetTurbo != null ? String(drive.speedPresetTurbo) : "";
@@ -545,6 +547,9 @@
       if (readout) readout.textContent = value !== neutral ? `${value}${unit}` : "off";
     });
     if (smoothDriveState) smoothDriveState.hidden = !on;
+    // Only while Smooth Drive is on: with it off, the ESC's own ramp is the
+    // only one the droid has, and the two add up only when both ramp.
+    if (smoothDriveEscHint) smoothDriveEscHint.hidden = !(on && escRampsToo);
   };
 
   const setSmoothDrive = (pick) => {
