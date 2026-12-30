@@ -54,6 +54,8 @@ const KeyPin kStoredKeys[] = {
     {"speedLimitMax", "spd_max", SettingStorage::I16},       {"speedPresetSlow", "spd_pre_s", SettingStorage::I16},
     {"speedPresetNormal", "spd_pre_n", SettingStorage::I16}, {"speedPresetTurbo", "spd_pre_t", SettingStorage::I16},
     {"webDriveTimeoutMs", "web_tmo", SettingStorage::U32},   {"sbusTimeoutMs", "sbus_tmo", SettingStorage::U32},
+    {"timeToSpeedMs", "time_to_speed", SettingStorage::U16}, {"timeToStopMs", "time_to_stop", SettingStorage::U16},
+    {"timeToFullTurnMs", "time_to_turn", SettingStorage::U16},
     {"footReverseLeft", "ft_rev_l", SettingStorage::Bool},    {"footReverseRight", "ft_rev_r", SettingStorage::Bool},
     {"footSwap", "ft_swap", SettingStorage::Bool},           {"footDriveBaud", "ftd_baud", SettingStorage::U8},
     {"stationary", "op_mode", SettingStorage::Bool},          {"rcInputMode", "rc_mode", SettingStorage::U8},

@@ -110,6 +110,18 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
+    // Smooth Drive (include/drive_shaper.h): how long the Drive Shaper takes
+    // from stop to the limit, from the limit to stop, and from straight ahead
+    // to full steering. 0 is off, so a droid updated to them drives as it did
+    // before. Every Foot Drive takes them: the shaper sits above the backend.
+    // Time to stop has the shortest range on purpose: it is how long the droid
+    // rolls on after the stick is let go.
+    PA_RANGE("timeToSpeedMs", "drive.timeToSpeedMs", "time_to_speed", Immediate, Drive, DriveConfig,
+             timeToSpeedMs, 0, 5000, 0),
+    PA_RANGE("timeToStopMs", "drive.timeToStopMs", "time_to_stop", Immediate, Drive, DriveConfig,
+             timeToStopMs, 0, 2000, 0),
+    PA_RANGE("timeToFullTurnMs", "drive.timeToFullTurnMs", "time_to_turn", Immediate, Drive, DriveConfig,
+             timeToFullTurnMs, 0, 3000, 0),
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and

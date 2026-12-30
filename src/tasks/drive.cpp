@@ -13,7 +13,8 @@
 //   Layer 4: TWDT feed (esp_task_wdt_reset every loop)
 //
 // SAFETY: SPEED_LIMIT_MAX cap applied unconditionally before every frame.
-// SAFETY: Zero frames sent when any failsafe is active (never silent).
+// SAFETY: Zero frames sent when any failsafe is active (never silent), at once:
+//         Smooth Drive's ramps never ease a safety stop (include/drive_shaper.h).
 // Both are settled above the backend seam and no backend can reach them.
 // =============================================================================
 
@@ -27,6 +28,7 @@
 #include "drive.h"
 #include "drive_backend.h"
 #include "drive_foot_member.h"
+#include "drive_shaper.h"
 #include "failsafe_gate.h"
 #include "foot_kill_line.h"
 #include "logging.h"
@@ -123,6 +125,9 @@ void driveTask(void* pvParameters) {
     TickType_t lastWakeTime = xTaskGetTickCount();  // Initialize for vTaskDelayUntil
     bool hwmLogged = false;
 
+    // The Drive Shaper's ramps, stopped at boot (include/drive_shaper.h).
+    DriveShaper shaper = {};
+
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
 #if PA_CAP_FOOT_KILL_LINE
@@ -168,6 +173,24 @@ void driveTask(void* pvParameters) {
             .webControlEnabled = webControlEnabled,
         };
         DriveOutput driveOut = driveArbiterResolve(cfg, nowMs);
+
+        // Smooth Drive (include/drive_shaper.h): the resolved speed and steer
+        // become the shaped ones here, before the mirror below, so the
+        // reported output, the kill line and the frame all see what is sent.
+        // A safety stop resets the shaper on this tick: zero at once, and
+        // driving afterwards starts from zero. failsafeActive and stopNow are
+        // left as resolved, so the web timeout sync and the zero-output
+        // evidence read what they read before.
+        const DriveShaperSettings shaping = {
+            .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
+            .timeToStopMs = runtimeCfg.drive.timeToStopMs,
+            .timeToFullTurnMs = runtimeCfg.drive.timeToFullTurnMs,
+        };
+        const DriveShaped shaped = driveShaperStep(shaper, driveOut.speed, driveOut.steer,
+                                                   driveOut.failsafeActive || driveOut.stopNow,
+                                                   maxOut, shaping);
+        driveOut.speed = shaped.speed;
+        driveOut.steer = shaped.steer;
 
         // Sync resolved web-timeout state into FailsafeGate once per 50 Hz tick.
         failsafeUpdateWebTimeout(driveOut.webTimedOut);
