@@ -385,6 +385,20 @@ remembers this command between restarts AND in all modes."* A value a host
 writes follows the board into every other mode and outlives a reflash of the
 host. Deadband semantics: `127-command < motors off < 128+command`, default `124 < off < 131`.
 
+Ramping values, from the 2x25 V2 user's guide (page 21, graphed in Figures 8.1
+and 8.2 on page 24). Ramp time is *"the delay between full forward and full
+reverse speed"*:
+
+- **1 is the factory value:** a quarter of a second (*"1: 1/4 second ramp
+  (default)"*).
+- 1-10 are Fast Ramp, `256 / (~1000 x value)` seconds; 10, the shortest the
+  guide gives, is about 26 ms.
+- 11-20 are Slow Ramp and 21-80 Intermediate Ramp, `256 / (15.25 x (value - 10))`
+  seconds.
+- The guide says the command *"adjusts or disables"* ramping but gives no value
+  that disables it. Whether 0 does is `UNKNOWN`; a write of 0 and a timed
+  full-forward-to-full-reverse step on a 2x25 V2 would settle it.
+
 **Min voltage (2)** does *not* persist: *"This value is cleared at startup, so must
 be set each run."* Units are per-model; on a 2x25, `value = (desired volts - 6) * 5`.
 

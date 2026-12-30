@@ -85,6 +85,12 @@ static const char* flipskyVescUartLinkWord() {
     return vescUartLinkWord(g_link);
 }
 
+// Whether the last tick held both feet at zero (vescUartLinkFeetHeld()).
+// Called by DriveTask only, after send(), on the link it owns.
+static bool flipskyVescUartFeetHeld() {
+    return vescUartLinkFeetHeld(g_link);
+}
+
 #ifdef ARDUINO_ARCH_ESP32
 static const char* TAG = "FootVesc";
 
@@ -217,7 +223,7 @@ static void logAppconf(uint8_t i) {
             }
             break;
         case VescAppconfVerdict::Unreadable:
-            PA_LOG_WARN(TAG, "ESC %u's settings could not be read - update its firmware in VESC Tool", n);
+            PA_LOG_WARN(TAG, "ESC %u's settings could not be read - its timeout and brake current are unknown", n);
             break;
         case VescAppconfVerdict::NoAnswer:
             PA_LOG_WARN(TAG, "ESC %u did not send its app config - its timeout and brake current are unknown", n);
@@ -338,6 +344,7 @@ const DriveBackend kFlipskyVescUartDriveBackend = {
     .profile = &kFlipskyVescUartDriveProfile,
     .currentReport = flipskyVescUartCurrentReport,
     .linkWord = flipskyVescUartLinkWord,
+    .feetHeld = flipskyVescUartFeetHeld,
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescUartBegin,
     .send = flipskyVescUartSend,

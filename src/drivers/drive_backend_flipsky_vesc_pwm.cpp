@@ -98,6 +98,7 @@ const DriveBackend kFlipskyVescPwmDriveBackend = {
     .profile = &kFlipskyVescPwmDriveProfile,
     .currentReport = flipskyVescPwmCurrentReport,
     .linkWord = nullptr,  // R/C pulse has no link to report on
+    .feetHeld = nullptr,  // the pulse carries what it is given
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescPwmBegin,
     .send = flipskyVescPwmSend,

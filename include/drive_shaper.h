@@ -14,7 +14,10 @@
 //                resolves (include/drive_arbiter.h: `failsafeActive ||
 //                stopNow`) - zeroes both outputs and both states on this tick.
 //                A safety stop is never ramped, and driving after it starts
-//                from zero. A limit of 0 is the same.
+//                from zero. A limit of 0 is the same, and so is a Foot Drive
+//                that held the feet at zero (DriveBackend::feetHeld(),
+//                include/drive_backend.h): the ramp starts from zero when
+//                the hold ends.
 //   2. clamp     both targets to the live limit.
 //   3. steering  the steering limit (#627): the steering range is
 //      limit     limit * percent / 100, rounded, never below 1, and the steer
@@ -205,7 +208,8 @@ inline DriveShaped ramp(DriveShaper& shaper, int32_t targetSpeed, int32_t target
 // -----------------------------------------------------------------------------
 // driveShaperStep()
 // The step above. `targetSpeed` and `targetSteer` are this tick's resolved
-// output; `reset` is `failsafeActive || stopNow`; `speedLimitMax` is the live
+// output; `reset` is `failsafeActive || stopNow`, or the Foot Drive holding the
+// feet (DriveTask adds it); `speedLimitMax` is the live
 // drive.speedLimitMax the arbiter clamped with, held to 0..SPEED_LIMIT_MAX
 // here too, so a caller that got it wrong still cannot lift the output past
 // the DriveTask speed cap. Both percentages are held to 100 for the same

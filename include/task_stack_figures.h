@@ -49,14 +49,14 @@ struct TaskStackFigure {
 // that turns the capability on elsewhere fails config.h's static_assert rather
 // than inheriting a figure measured on someone else's silicon.
 #if defined(PA_CHIP_TARGET_ESP32P4)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4976;
-constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4976 -> 6220 -> 6656
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4992;
+constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4992 -> 6240 -> 6656
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3984;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 5120;  // the rule: 3984 -> 4980 -> 5120
 constexpr uint32_t SERVO_TASK_MEASURED_CHAIN_BYTES = 3632;
 constexpr uint32_t SERVO_TASK_STACK_BYTES = 4608;  // the rule: 3632 -> 4540 -> 4608
-constexpr uint32_t DOME_ROTATION_TASK_MEASURED_CHAIN_BYTES = 3824;
-constexpr uint32_t DOME_ROTATION_TASK_STACK_BYTES = 5120;  // the rule: 3824 -> 4780 -> 5120
+constexpr uint32_t DOME_ROTATION_TASK_MEASURED_CHAIN_BYTES = 3840;
+constexpr uint32_t DOME_ROTATION_TASK_STACK_BYTES = 5120;  // the rule: 3840 -> 4800 -> 5120
 constexpr uint32_t AUDIO_TASK_MEASURED_CHAIN_BYTES = 6960;
 constexpr uint32_t AUDIO_TASK_STACK_BYTES = 8704;  // the rule: 6960 -> 8700 -> 8704
 constexpr uint32_t AUX_LED_TASK_MEASURED_CHAIN_BYTES = 5264;
@@ -98,7 +98,7 @@ constexpr TaskStackFigure TASK_STACK_FIGURES[] = {
     {"HostedRecovery", HOSTED_RECOVERY_TASK_MEASURED_CHAIN_BYTES, HOSTED_RECOVERY_TASK_STACK_BYTES},
 };
 #elif defined(PA_CHIP_TARGET_ESP32)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 3920;
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 3936;
 constexpr uint32_t DRIVE_TASK_STACK_BYTES = 5632;  // above the rule (5120), the recipe says why
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3472;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 4608;  // the rule: 3472 -> 4340 -> 4608
@@ -118,8 +118,8 @@ constexpr uint32_t SEQ_DISPATCHER_TASK_MEASURED_CHAIN_BYTES = 3712;
 constexpr uint32_t SEQ_DISPATCHER_TASK_STACK_BYTES = 5120;  // the rule: 3712 -> 4640 -> 5120
 constexpr uint32_t CONSOLE_TASK_MEASURED_CHAIN_BYTES = 8144;
 constexpr uint32_t CONSOLE_TASK_STACK_BYTES = 10240;  // the rule: 8144 -> 10180 -> 10240
-constexpr uint32_t REACTION_TASK_MEASURED_CHAIN_BYTES = 3344;
-constexpr uint32_t REACTION_TASK_STACK_BYTES = 4608;  // the rule: 3344 -> 4180 -> 4608
+constexpr uint32_t REACTION_TASK_MEASURED_CHAIN_BYTES = 3360;
+constexpr uint32_t REACTION_TASK_STACK_BYTES = 4608;  // the rule: 3360 -> 4200 -> 4608
 constexpr uint32_t PCA9685_TASK_MEASURED_CHAIN_BYTES = 2816;
 constexpr uint32_t PCA9685_TASK_STACK_BYTES = 3584;  // the rule: 2816 -> 3520 -> 3584
 constexpr uint32_t WEB_EVENTS_TASK_MEASURED_CHAIN_BYTES = 4848;

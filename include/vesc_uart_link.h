@@ -287,6 +287,15 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
 // thread-safe: yes, as the backend's linkWord() is (include/drive_backend.h).
 const char* vescUartLinkWord(const VescUartLink& link);
 
+// Whether the last tick held both feet at zero whatever it was given: outside
+// Driving (ESC 1 at zero, ESC 2 not addressed), or in Driving while
+// waitingForBoth. False only on a tick that sent the commanded duty. DriveTask
+// resets the Drive Shaper on it (the backend's feetHeld(),
+// include/drive_backend.h), so when the hold ends the feet ramp from zero
+// rather than jump to the speed the shaper reached meanwhile. Reads state and
+// waitingForBoth only. Pure.
+bool vescUartLinkFeetHeld(const VescUartLink& link);
+
 // Encodes one foot command, scaled by maxDutyPct as the tick scales it, as a
 // COMM_SET_DUTY frame to ESC 1, or as the same request forwarded to canId.
 // Returns the frame length, or 0 when out is too small (nothing written). Pure.

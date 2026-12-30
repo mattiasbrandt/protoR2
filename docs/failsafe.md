@@ -93,8 +93,8 @@ command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
 command no longer raises this layer. Releasing a pressed direction button sends an
 ordinary zero browser command; with Smooth Drive on, the Drive page goes on
-sending it for the Time to stop, so this timeout does not cut the slow-down
-short (see [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)). The pad's stop button, and turning browser
+sending it for the longer of the Time to stop and the Time to full turn, so
+this timeout does not cut the slow-down short (see [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)). The pad's stop button, and turning browser
 control off from the page, the manual command or the Console, send a commanded
 stop instead: a zero marked to take effect at once, never eased. Either kind
 starts the timeout like any other browser command. A lost standard PWM signal
@@ -181,11 +181,13 @@ asks for and what the feet are sent (the Drive Shaper,
 direction button released, a stick moved further.
 
 - Never ramped: the estop, every failsafe layer, having no valid drive source,
-  a browser that went quiet, and every commanded stop (the pad's stop button,
+  a browser that went quiet with web control on, and every commanded stop (the pad's stop button,
   web control turned off, the lost standard PWM signal). Each gives zero on the
   same drive frame.
 - After any of those, driving starts again from zero, never from the speed the
   droid had before the stop.
+- Over VESC UART, the feet held at zero while the droid looks for or waits for
+  an ESC restart the ramps from zero once the hold ends.
 - A lower speed limit, such as a slower preset picked while driving, applies on
   the next frame; it is never ramped down to.
 - A drive frame still goes out every 20 ms, ramping or not, and the speed and

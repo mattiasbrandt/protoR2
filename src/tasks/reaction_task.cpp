@@ -121,9 +121,10 @@ static void readInputs(ReactionInputs* in) {
     in->estop = robotState.estop;
     in->sleepMode = robotState.sleepMode;
     in->radioLost = radioLostLocked();
-    in->failsafeHold = in->radioLost || robotState.webDriveExpired;
+    in->failsafeHold = in->radioLost || robotState.webDriveExpired || robotState.driveContactLost;
     in->driveSpeed = robotState.driveOutputSpeed;
     in->driveSteer = robotState.driveOutputSteer;
+    in->driveCommandHeld = robotState.driveCommandHeld;
     in->feedbackValid = robotState.driveFeedbackValid;
     in->wheelSpeedL = robotState.driveFeedbackSpeedL;
     in->wheelSpeedR = robotState.driveFeedbackSpeedR;

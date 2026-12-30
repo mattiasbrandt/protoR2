@@ -382,6 +382,10 @@ const char* vescUartLinkWord(const VescUartLink& link) {
     return "finding";  // unreachable: every state is named above
 }
 
+bool vescUartLinkFeetHeld(const VescUartLink& link) {
+    return link.state != VescUartLinkState::Driving || link.waitingForBoth;
+}
+
 DriveFeedback vescUartDriveFeedback(const VescSelectiveValues& esc1, const VescSelectiveValues& esc2,
                                     uint8_t polePairs, const FootMixSettings& mix) {
     const int32_t pairs = polePairs == 0 ? 1 : polePairs;

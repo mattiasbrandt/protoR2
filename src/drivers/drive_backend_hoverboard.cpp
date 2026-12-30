@@ -112,6 +112,7 @@ const DriveBackend kHoverboardDriveBackend = {
     .profile = &kHoverboardDriveProfile,
     .currentReport = hoverboardCurrentReport,
     .linkWord = nullptr,  // keeps no link state: "footDrive" carries no "link"
+    .feetHeld = nullptr,  // every frame carries what it is given
 #ifdef ARDUINO_ARCH_ESP32
     .begin = hoverboardBegin,
     .send = hoverboardSend,

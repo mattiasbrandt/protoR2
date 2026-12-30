@@ -821,6 +821,67 @@ void test_last_moved_stick_comparison_survives_millis_wrap() {
     TEST_ASSERT_TRUE(quiet.stopNow);
 }
 
+
+// The browser's dead-man stop is told apart from every other zero (#630): the
+// feet are at zero because contact with the browser was lost, which Reactions
+// must not read as a stop the operator made. Only that branch sets it.
+void test_only_the_dead_man_stop_says_contact_was_lost() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+
+    // The browser goes quiet over a centred radio: the dead-man stop.
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 990);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1500);
+    DriveOutput quiet = driveTaskTick(cfg, 1501);
+    TEST_ASSERT_TRUE(quiet.stopNow);
+    TEST_ASSERT_TRUE(quiet.deadManStop);
+
+    // A browser commanded stop over a centred radio.
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 990);
+    driveArbiterSubmitStop(DriveSource::WEB_API, 1000);
+    DriveOutput webStop = driveTaskTick(cfg, 1010);
+    TEST_ASSERT_TRUE(webStop.stopNow);
+    TEST_ASSERT_FALSE(webStop.deadManStop);
+
+    // A radio commanded stop.
+    driveArbiterReset();
+    driveArbiterSubmitStop(DriveSource::RC, 1000);
+    DriveOutput rcStop = driveTaskTick(cfg, 1010);
+    TEST_ASSERT_TRUE(rcStop.stopNow);
+    TEST_ASSERT_FALSE(rcStop.deadManStop);
+
+    // A centred stick: an ordinary zero.
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+    DriveOutput centred = driveTaskTick(cfg, 1010);
+    TEST_ASSERT_FALSE(centred.stopNow);
+    TEST_ASSERT_FALSE(centred.deadManStop);
+
+    // No valid source.
+    driveArbiterReset();
+    DriveOutput none = driveTaskTick(cfg, 1010);
+    TEST_ASSERT_TRUE(none.stopNow);
+    TEST_ASSERT_FALSE(none.deadManStop);
+
+    // A failsafe: the browser's command expires with no radio, Layer 3.
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+    DriveOutput layer3 = driveTaskTick(cfg, 1501);
+    TEST_ASSERT_TRUE(layer3.failsafeActive);
+    TEST_ASSERT_FALSE(layer3.deadManStop);
+    failsafeUpdateWebTimeout(false);
+
+    // A failsafe layer under a driving radio.
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::RC, 300, 0, 1000);
+    failsafeTrigger(FailsafeLayer::SBUS_HW);
+    DriveOutput lost = driveTaskTick(cfg, 1010);
+    TEST_ASSERT_TRUE(lost.failsafeActive);
+    TEST_ASSERT_FALSE(lost.deadManStop);
+    failsafeClear(FailsafeLayer::SBUS_HW);
+}
+
 // =============================================================================
 // Test runner
 // =============================================================================
@@ -873,6 +934,7 @@ int main() {
     RUN_TEST(test_lost_radio_zeroes_whatever_the_web_sends);
     RUN_TEST(test_no_radio_or_stale_radio_fresh_web_drives);
     RUN_TEST(test_last_moved_stick_comparison_survives_millis_wrap);
+    RUN_TEST(test_only_the_dead_man_stop_says_contact_was_lost);
 
     return UNITY_END();
 }

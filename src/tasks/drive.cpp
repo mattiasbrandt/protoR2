@@ -181,6 +181,17 @@ void driveTask(void* pvParameters) {
         // driving afterwards starts from zero. failsafeActive and stopNow are
         // left as resolved, so the web timeout sync and the zero-output
         // evidence read what they read before.
+        // So does a backend that held the feet at zero on its last send()
+        // (VESC UART finding or waiting for an ESC, include/drive_backend.h):
+        // the shaper would otherwise ramp on through the hold, and the feet
+        // jump to that speed when it ends. Known one tick late, which is right
+        // both ways: the tick that ends the hold still sends zero, and the next
+        // one starts the ramp from zero. It raises no failsafe and is no stop
+        // now, so nothing else below reads it but the mirror.
+        const bool feetHeld = backend.feetHeld != nullptr && backend.feetHeld();
+        // The resolved command, before the shaper replaces it: what the hold
+        // keeps from the feet. A failsafe or a stop now has made it zero.
+        const bool commandHeld = feetHeld && (driveOut.speed != 0 || driveOut.steer != 0);
         const DriveShaperSettings shaping = {
             .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
             .timeToStopMs = runtimeCfg.drive.timeToStopMs,
@@ -189,7 +200,7 @@ void driveTask(void* pvParameters) {
             .responseCurvePct = runtimeCfg.drive.responseCurvePct,
         };
         const DriveShaped shaped = driveShaperStep(shaper, driveOut.speed, driveOut.steer,
-                                                   driveOut.failsafeActive || driveOut.stopNow,
+                                                   driveOut.failsafeActive || driveOut.stopNow || feetHeld,
                                                    maxOut, shaping);
         driveOut.speed = shaped.speed;
         driveOut.steer = shaped.steer;
@@ -212,6 +223,10 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
+        // In the same section as the zero it explains, so a reader never sees
+        // the one without the other.
+        robotState.driveContactLost = driveOut.deadManStop || feetHeld;
+        robotState.driveCommandHeld = commandHeld;
 #if PA_CAP_FOOT_KILL_LINE
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or
