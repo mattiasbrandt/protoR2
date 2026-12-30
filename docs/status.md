@@ -91,6 +91,8 @@ of it has been run again.
 ## Still to Try
 
 - **Foot Drive** on a finished droid, with a hoverboard turning wheels.
+- **Smooth Drive:** gentle starts, turns and stops on any Foot Drive. Built
+  from the specs, not yet driven on a droid.
 - **The FireBeetle 2** with parts wired to it.
 - **MP3 Trigger** on a droid.
 - **Newer moves on real parts:** the `v1.4.0` servo pace, light strips and wiring
