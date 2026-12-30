@@ -1644,6 +1644,12 @@ body[data-page="firmware"] .card > * + * {
   margin-top: 2px;
 }
 
+/* The display above beats the browser's [hidden] default, and a row's hint is
+   hidden where it does not apply (the Drive page's ESC ramp hint). */
+.setting-name .hint[hidden] {
+  display: none;
+}
+
 .setting-value {
   color: var(--text);
   font-family: var(--font-mono);
