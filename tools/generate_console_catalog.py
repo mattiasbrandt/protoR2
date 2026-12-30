@@ -584,11 +584,12 @@ def render_catalog_source(entries, offsets, exclusions):
         # that disagreed silently. docs/console-catalog-contributing.md always
         # documented the field as the thing that drives this flag.
         #
-        # The drive domain keeps its hard-coded fallback because no drive row
-        # carries board_capability yet: the ten of them are RC-bindable, so
-        # adding the field means editing their ACTION_REGISTRY[] rows too
-        # (tools/check_action_registry_drift.py compares the two), which is a
-        # registry change of its own rather than a generator fix.
+        # The drive domain keeps its hard-coded fallback for a drive row with
+        # no board_capability, which is every drive row but
+        # drive.config.maximum-duty: the ten RC-bindable ones would need their
+        # ACTION_REGISTRY[] rows edited too (tools/check_action_registry_drift.py
+        # compares the two), which is a registry change of its own rather than
+        # a generator fix.
         if board_capability:
             available_on_board_expr = board_capability
         elif domain == 'drive':

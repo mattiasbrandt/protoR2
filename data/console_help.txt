@@ -8,6 +8,12 @@ drive.action.speed-preset-cycle|Speed Preset Cycle|Step the speed preset: Slow, 
 drive.status.current|Drive Status|What the feet are doing: speed, steer and failsafe.|buildStatusJson|
 drive.event.failsafe-triggered|Failsafe Triggered|The feet stopped: signal lost, estop or watchdog.|failsafeTrigger|
 drive.config.speed-limit|Speed Limit Setting|The most the Body Controller ever sends the wheels. Saved on the droid.|configApply|
+drive.config.time-to-speed|Time to Speed|How long the feet take from a stop to top speed, in ms. 0 is off: they go straight there.|configApply|
+drive.config.time-to-stop|Time to Stop|How long the feet take from top speed to a stop once the stick or button is let go, in ms. An estop never waits for it.|configApply|
+drive.config.time-to-full-turn|Time to Full Turn|How long the droid takes from straight ahead to full steering, in ms. 0 is off: it turns at once.|configApply|
+drive.config.steering-limit|Steering Limit|How hard the droid steers at full stick, in percent. Lower turns less, at the same speed.|configApply|
+drive.config.response-curve|Response Curve|How gentle small stick moves are, in percent. 0 is straight; full stick still gives full speed.|configApply|
+drive.config.maximum-duty|Maximum Duty|The ESC's own maximum duty, in percent. Lower and the feet run slower. Only used over VESC UART.|configApply|
 dome.action.set-speed|Dome Speed|Turn the dome. Bind it to a stick.|domeRotationCmdQueue|
 dome.action.send-command|Send Dome Command|Send a raw Marcduino command to the dome.|sequenceStart|
 dome.action.marcduino-sequence|Marcduino Sequence|Play a numbered body sequence, usually SE30 to SE36.|parseMarcduinoCommand|

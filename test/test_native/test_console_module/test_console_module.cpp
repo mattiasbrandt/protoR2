@@ -2656,15 +2656,29 @@ void test_every_single_field_setting_op_refuses_as_the_http_door_does() {
         const char* operationName;
         const char* form;
     };
-    Op ops[5 + kComponentToggleFieldCount] = {
+    static const Op kSettingOps[] = {
         {"dome.config.stand-down", "standDownSequence"},
         {"drive.config.speed-limit", "speedLimitMax"},
+        {"drive.config.time-to-speed", "timeToSpeedMs"},
+        {"drive.config.time-to-stop", "timeToStopMs"},
+        {"drive.config.time-to-full-turn", "timeToFullTurnMs"},
+        {"drive.config.steering-limit", "steeringLimitPct"},
+        {"drive.config.response-curve", "responseCurvePct"},
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        {"drive.config.maximum-duty", "footDriveMaxDutyPct"},
+#endif
         {"rc.config.mode", "rcInputMode"},
         {"servo.config.cadence-floor", "cadenceFloorMs"},
         {"system.config.log-level", "logLevel"},
     };
+    constexpr size_t kSettingOpCount = sizeof(kSettingOps) / sizeof(kSettingOps[0]);
+    Op ops[kSettingOpCount + kComponentToggleFieldCount] = {};
+    for (size_t i = 0; i < kSettingOpCount; ++i) {
+        ops[i] = kSettingOps[i];
+    }
     for (size_t i = 0; i < kComponentToggleFieldCount; ++i) {
-        ops[5 + i] = {kComponentToggleFields[i].operationName, kComponentToggleFields[i].paramKey};
+        ops[kSettingOpCount + i] = {kComponentToggleFields[i].operationName,
+                                    kComponentToggleFields[i].paramKey};
     }
 
     static ConfigApplyResult result;
@@ -2696,6 +2710,15 @@ void test_every_single_field_setting_op_refuses_as_the_http_door_does() {
                                          op.operationName);
         TEST_ASSERT_EQUAL_STRING_MESSAGE("value", capturedValue("argument"), op.operationName);
     }
+
+#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // Maximum duty is declared only where a Flipsky Mini V6 MK5 is built; a
+    // board without one answers its op as it answers any it does not have,
+    // from the catalog, before any Setting is looked up.
+    runQuery("drive.config.maximum-duty value=40");
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_UNAVAILABLE, g_cap.outcome);
+    TEST_ASSERT_EQUAL(CONSOLE_REASON_NOT_ON_THIS_BOARD, g_cap.reason);
+#endif
 }
 
 // An Output's wired tick follows its Parts (#411): configApply() knows its

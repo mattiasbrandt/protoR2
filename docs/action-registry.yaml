@@ -297,6 +297,100 @@ entries:
   safety_critical: false
   requires_web_control: false
   executor: configApply
+- name: drive.config.time-to-speed
+  display_name: Time to Speed
+  description: 'How long the feet take from a stop to top speed, in ms. 0 is off: they go straight there.'
+  domain: drive
+  type: config
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
+- name: drive.config.time-to-stop
+  display_name: Time to Stop
+  description: How long the feet take from top speed to a stop once the stick or button is let go, in ms. An estop never waits for it.
+  domain: drive
+  type: config
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
+- name: drive.config.time-to-full-turn
+  display_name: Time to Full Turn
+  description: 'How long the droid takes from straight ahead to full steering, in ms. 0 is off: it turns at once.'
+  domain: drive
+  type: config
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
+- name: drive.config.steering-limit
+  display_name: Steering Limit
+  description: How hard the droid steers at full stick, in percent. Lower turns less, at the same speed.
+  domain: drive
+  type: config
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
+- name: drive.config.response-curve
+  display_name: Response Curve
+  description: How gentle small stick moves are, in percent. 0 is straight; full stick still gives full speed.
+  domain: drive
+  type: config
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
+- name: drive.config.maximum-duty
+  display_name: Maximum Duty
+  description: The ESC's own maximum duty, in percent. Lower and the feet run slower. Only used over VESC UART.
+  domain: drive
+  type: config
+  # The Setting footDriveMaxDutyPct (#629), declared only where a Flipsky
+  # Mini V6 MK5 is built (src/config_settings.cpp). On any other board the
+  # Console answers not-on-this-board from the catalog.
+  board_capability: PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+  marcduino_cmd: null
+  api_path: /api/config
+  sse_event: null
+  cpp_enum: null
+  cpp_file: null
+  sources:
+  - internal
+  safety_critical: false
+  requires_web_control: false
+  executor: configApply
 - name: dome.action.set-speed
   display_name: Dome Speed
   description: Turn the dome. Bind it to a stick.
