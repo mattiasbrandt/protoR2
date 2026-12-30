@@ -1,4 +1,4 @@
-// bench-auto: droid
+// bench-auto: fixture configuration.html
 // Configuration, on a droid whose guided Setup is not running, shows exactly
 // its four cards: Body Controller, Droid Build, Hardware components and Droid
 // identity. Introduced by #404 (Setup split into Configuration and
@@ -10,19 +10,14 @@
 // (#setup-summary) once the summary is dismissed or was never owed.
 //
 // PRECONDITION: guided Setup is not drawn and owes no summary, by
-// data/setup.js's own rule (../_lib/checks.js guidedSetup): the run has ended
-// and its summary was dismissed, or the droid was configured before the
-// record existed. NOT ASSESSED otherwise, because the run's cards or the
-// summary are then correctly on screen. Writes nothing.
+// data/setup.js's own rule (../_lib/checks.js guidedSetup). The fixture's
+// artoo droid was configured before the record existed, so it holds there; the
+// bench board still owes its summary, so a droid run never assessed the rule
+// (#634). Writes nothing.
 //
 // WHY A REAL BROWSER. Visibility is computed style and layout.
 //
-// RUN:
-//   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules \
-//     node test/playwright/configuration/shows-its-four-cards.js
-//   BASE_URL=http://<board>   (default http://10.0.0.22)   HEADLESS=true   no window
-// Offline proof: FIXTURE=1 BASE_URL=http://127.0.0.1:<port> HEADLESS=true
-// against tools/serve_editor_fixture.py (routes in ../_lib/fixture_routes.js).
+// RUN: make pw-fixture DIR=configuration
 // Self-test: SELFTEST=card adds a fifth card; the row must FAIL.
 const lib = require('../_lib/checks.js');
 

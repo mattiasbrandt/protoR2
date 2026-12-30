@@ -615,11 +615,6 @@ send system.action.estop-clear
 pause Run: BASE_URL=http://10.0.0.22 node test/playwright/parts/parts-surface.js, then press Enter
 send system.status.health
 
-# #415 - WRITES CONFIG and puts it back: a Light's LED count saves once.
-@row 415 an-led-count-saves-once
-pause Run: BASE_URL=http://10.0.0.22 node test/playwright/lights/led-count-saves-once.js, then press Enter
-send servo.api.get-outputs
-
 # SAFETY (ADR 0064, #417 F8) - the dial never re-takes a released Output.
 # Part 1 latches the estop; the Console clears it; Part 2 hides the tab.
 @row 417 the-dial-never-retakes

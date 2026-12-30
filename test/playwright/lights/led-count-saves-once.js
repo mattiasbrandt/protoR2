@@ -1,6 +1,4 @@
-// bench-auto: droid
-// !!! WRITES CONFIGURATION TO THE DROID - and puts it back !!!
-//
+// bench-auto: fixture lights.html
 // A lit wire's LED count, typed on Lights, is saved exactly once, carrying the
 // number typed, and the droid then reports that number. Introduced by #410
 // and #415 (a "20 then 16" double post was seen once on #415).
@@ -11,13 +9,15 @@
 // holds (one less at 255), checked, then set BACK to the count it started
 // with and checked again. The strip reads its count once at start
 // (src/tasks/aux_led.cpp), so nothing lights differently meanwhile and no
-// restart is asked for. The starting count is printed first; if the script
-// stops between the two saves, set it back on Lights by hand.
+// restart is asked for. Run by hand against a droid, it prints the starting
+// count first; if it stops between the two saves, set it back on Lights.
 //
 // PRECONDITION: GET /api/servo/outputs has a wire carrying the LED strip
 // Light Type (component "rgb") with an LED count, and Lights draws the count
-// box on a body light's plate on that wire (data/lights.js litPlate). NOT
-// ASSESSED otherwise. The estop does not matter: a count is a setting.
+// box on a body light's plate on that wire (data/lights.js litPlate). The
+// fixture's artoo droid carries one on AUX3; the bench board has no strip on a
+// wire, so a droid run never assessed the rule (#634). The estop does not
+// matter: a count is a setting.
 //
 // WRITES IT ALLOWS, and nothing else: POST /api/config whose JSON body is
 // exactly {"outputs":[{"address":..., "ledCount":...}]}.
@@ -33,14 +33,7 @@
 // WHY A REAL BROWSER. A double post would live in how Chromium fires `change`
 // on a number box across Enter, blur and the redraw a save answer causes.
 //
-// RUN:
-//   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules \
-//     node test/playwright/lights/led-count-saves-once.js
-//   BASE_URL=http://<board>   (default http://10.0.0.22)
-//   STEP=1                    wait for Enter between the two saves
-//   HEADLESS=true             no window
-// Offline proof: FIXTURE=1 BASE_URL=http://127.0.0.1:<port> HEADLESS=true
-// against tools/serve_editor_fixture.py (routes in ../_lib/fixture_routes.js).
+// RUN: make pw-fixture DIR=lights
 // Self-test: SELFTEST=double fires a second `change` with another number right
 // after Enter; both a rows must FAIL.
 const lib = require('../_lib/checks.js');
