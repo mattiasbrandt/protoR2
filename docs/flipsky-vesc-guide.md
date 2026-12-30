@@ -115,7 +115,7 @@ The advice is *untested* (spec sheet 8.1, 8.2).
 
 | VESC Tool label | Firmware name | Default | Advice |
 |---|---|---|---|
-| Positive / Negative Ramping Time | `ramp_time_pos`, `ramp_time_neg` | 0.4 s / 0.2 s | One ramp only. About 1.0 s / 0.5 s where nothing else ramps |
+| Positive / Negative Ramping Time | `ramp_time_pos`, `ramp_time_neg` | 0.4 s / 0.2 s | 0 s / 0 s with Smooth Drive on. About 1.0 s / 0.5 s where nothing else ramps |
 | Input Deadband | `hyst` | 15 % | About 3 %: the Slow preset sends at most 20 % |
 | Maximum Duty Cycle | `l_max_duty` | 95 % | For example 40 %: it keeps the full input range |
 | Multiple ESCs Over CAN | `multi_esc` | on | Off on both ESCs on R/C PWM, or leave the CAN cable out |
@@ -123,7 +123,8 @@ The advice is *untested* (spec sheet 8.1, 8.2).
 protoR2 reads none of these four back, over either connection. Check them in
 VESC Tool.
 
-- **Ramps add up.** Keep one: in the radio or in the ESC.
+- **Ramps add up.** Keep one: protoR2's Smooth Drive, the radio's or the
+  ESC's. With Smooth Drive on, set both ESC ramping times to 0.
 - **The ESC's ramp works on R/C PWM only.** Duty sent over VESC UART gets no
   ramp from the ESC.
 - **The ramp also slows a stop:** the ESC ramps down to the stop pulse over the
