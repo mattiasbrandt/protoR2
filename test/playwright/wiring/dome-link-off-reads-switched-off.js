@@ -9,8 +9,7 @@
 // PRECONDITION: the droid reports a protor2link Board Lane (GET /api/identity
 // board_lanes) and its dome link is switched OFF (GET /api/config
 // components.protoR2link.enabled false). The fixture's artoo droid reports
-// both; the bench board's dome link is on, so a droid run never assessed the
-// rule (#634). Writes nothing.
+// both. Writes nothing.
 //
 // WHAT IT PROVES. Once the sheet has painted (#wiring-wires-summary carries
 // its count), there is no .wd-link[data-wire="protor2link"] in it, and the

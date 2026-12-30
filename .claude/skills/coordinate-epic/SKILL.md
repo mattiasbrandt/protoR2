@@ -534,7 +534,8 @@ Before it changes anything, it refuses (exit 2) a `<base>` that is the
 repository's default branch, a `--met` the body does not have, a comment file without its `//` signature, a `<base>` checked out
 nowhere or with uncommitted tracked changes, a slice worktree with changes
 beyond the version stamps, a missing pin, an attempt log whose last review
-result for the branch tip is missing or a REJECT, and a tab label that is not
+result for the branch tip is missing or a REJECT, an attempt-log line that
+names a commit and a review but is not as the tool writes it, and a tab label that is not
 exactly one tab in your own workspace. Then it merges the branch tip it read then,
 `--no-ff` (aborting a failed merge), checks `is-ancestor`, pushes `<base>` only
 with `--push` (the epic's standing approval), ticks only the `--met`

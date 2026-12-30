@@ -284,6 +284,11 @@ class Close(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertIn("does not read as a review", out)
 
+    def test_a_note_that_mentions_a_review_round_does_not_block_the_close(self):
+        self.log(self.approved(self.slice_head), "- polling rejected: review round 2 found it slow")
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+
     def test_a_partial_met_ticks_only_those_boxes(self):
         rc, out = self.close("--tabs", "w9", "--push")
         self.assertEqual(rc, 0, out)

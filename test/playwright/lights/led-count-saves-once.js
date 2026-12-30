@@ -16,9 +16,8 @@
 // PRECONDITION: GET /api/servo/outputs has a wire carrying the LED strip
 // Light Type (component "rgb") with an LED count, and Lights draws the count
 // box on a body light's plate on that wire (data/lights.js litPlate). The
-// fixture's artoo droid carries one on AUX3; the bench board has no strip on a
-// wire, so a droid run never assessed the rule (#634). The estop does not
-// matter: a count is a setting.
+// fixture's artoo droid carries one on AUX3. The estop does not matter: a
+// count is a setting.
 //
 // WRITES IT ALLOWS, and nothing else: POST /api/config whose JSON body is
 // exactly {"outputs":[{"address":..., "ledCount":...}]}.
@@ -35,7 +34,9 @@
 // on a number box across Enter, blur and the redraw a save answer causes.
 //
 // RUN: make pw-fixture DIR=lights
-// By hand against a droid: BASE_URL=http://<board> node test/playwright/lights/led-count-saves-once.js
+// By hand against a droid:
+//   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules \
+//     BASE_URL=http://<board> node test/playwright/lights/led-count-saves-once.js
 // Self-test: SELFTEST=double fires a second `change` with another number right
 // after Enter; both a rows must FAIL.
 const lib = require('../_lib/checks.js');

@@ -40,8 +40,8 @@ Before anything changes, it refuses (exit 2, nothing changed) when:
     without a "### Attempt log" heading;
   - that attempt log has no review result for the branch tip, or its last one
     for that tip is a REJECT (REVIEW below writes them);
-  - a line of that attempt log names a review ("review round", "no pane
-    review") but does not read as one the REVIEW command writes;
+  - a line of that attempt log names a commit and a review ("review round",
+    "no pane review") but does not read as one the REVIEW command writes;
   - a --tabs label does not name exactly one tab in the caller's own Herdr
     workspace, or names the caller's own tab.
 
@@ -109,10 +109,11 @@ last pane round is compared).
 through for a head no pane reviewed, such as a fold-in of nits the coordinator
 read: "- <date> <head> no pane review: <reason>". It is refused for a head a
 pane did review, and while the last pane round is a REJECT on any head (a
-rework of a REJECT goes back to a pane review). It is also refused when a
-log line names a review but does not read as one. Why: #628 was rejected twice and its log said only "ACCEPT
-5/5" (#634). Exit 0 written or already there, 1 the write failed or is
-unconfirmed, 2 refused with nothing written.
+rework of a REJECT goes back to a pane review). Both forms are also refused
+when a log line names a commit and a review but does not read as a result.
+Why: #628 was rejected twice and its log said only "ACCEPT 5/5" (#634). Exit 0
+written or already there, 1 the write failed or is unconfirmed, 2 refused with
+nothing written.
 
 STATUS
 ------
@@ -273,16 +274,19 @@ def box_text(body: str, boxes: list[int]) -> list[str]:
 def review_results(pin_body: str) -> list[tuple[str, str]]:
     """(head, result) of each review line in the Pin's Attempt Log, in order;
     the result is APPROVE, REJECT or "no pane review". Refused when a line
-    names a review but does not read as one: skipping a hand-edited REJECT
-    would let the APPROVE before it decide."""
+    names a commit and a review but does not read as one: skipping a
+    hand-edited REJECT would let the APPROVE before it decide. A note without
+    a commit is prose, and is passed over."""
     results = []
     for line in slice_comments.attempt_lines(pin_body):
         m = REVIEW_RE.match(line) or NO_REVIEW_RE.match(line)
         if m:
             results.append((m["head"], m["result"]))
-        elif re.search(r"review\s+round|no\s+pane\s+review", line, re.IGNORECASE):
+        elif (re.search(r"review\s+round|no\s+pane\s+review", line, re.IGNORECASE)
+              and re.search(r"\b[0-9a-f]{7,40}\b", line, re.IGNORECASE)):
             raise Refused(f"the attempt log line {line.strip()!r} does not read as a review"
-                          " result; put it back as `epic_slice.py review` writes it")
+                          " result; write it as `epic_slice.py review` does, or reword a note"
+                          " that is not one")
     return results
 
 

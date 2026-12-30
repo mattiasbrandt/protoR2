@@ -11,9 +11,8 @@
 //
 // PRECONDITION: guided Setup is not drawn and owes no summary, by
 // data/setup.js's own rule (../_lib/checks.js guidedSetup). The fixture's
-// artoo droid was configured before the record existed, so it holds there; the
-// bench board still owes its summary, so a droid run never assessed the rule
-// (#634). Writes nothing.
+// artoo droid was configured before the record existed, so it holds there.
+// Writes nothing.
 //
 // WHY A REAL BROWSER. Visibility is computed style and layout.
 //
