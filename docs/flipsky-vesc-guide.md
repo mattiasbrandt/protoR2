@@ -7,8 +7,8 @@ or a motor does here is still to be confirmed. Values marked *untested* are
 where to begin, not settled numbers.
 
 The facts and their sources are in the
-[Flipsky Mini V6 MK5 spec sheet](spec-sheets/flipsky-vesc-foot-drive.md). If
-the two disagree, the spec sheet wins.
+[Flipsky Mini V6 MK5 spec sheet](spec-sheets/flipsky-vesc-foot-drive.md),
+which wins if the two disagree.
 
 **Test reports** go on the pinned issue
 [#554](https://github.com/mattiasbrandt/protoR2/issues/554). A report from a
@@ -18,8 +18,8 @@ running droid is what moves this product from Supported to Tested.
 
 - Pick the Flipsky Mini V6 MK5 as the Foot Drive, then how it is wired: R/C
   PWM, one servo signal per foot, or VESC UART, a serial wire to ESC 1. Over
-  VESC UART, ESC 2 is reached through CAN, a two-wire cable between the two
-  ESCs. R/C PWM is the default. The droid starts the way you pick.
+  VESC UART, ESC 2 hangs off ESC 1 on CAN, a two-wire cable between them. R/C
+  PWM is the default. Your choice applies from the next start.
 - ESC 1 is the left foot, ESC 2 the right. Swap and reverse the feet with the
   Foot Drive's Settings on Configuration, not by swapping motor wires.
 - Every ESC is set up in VESC Tool, one at a time, over its own USB. protoR2
@@ -48,8 +48,8 @@ Settings are named by their VESC Tool label, with the firmware name beside it.
    [below](#copying-esc-1-to-esc-2).
 7. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
    each foot turns the way the stick says, then press the estop and watch how
-   both feet stop. With the Foot Drive kill line fitted, run its reset check
-   too ([kill line](#the-foot-drive-kill-line-optional)).
+   both feet stop. With the Foot Drive kill line fitted, run its
+   [reset check](#the-foot-drive-kill-line-optional) too.
 
 ### Copying ESC 1 to ESC 2
 
@@ -139,8 +139,8 @@ VESC Tool.
 
 ## Timeout and brake current
 
-The timeout is how long an ESC waits, once it stops hearing from the droid,
-before it acts on its own.
+The timeout is how long an ESC waits, after it stops hearing from the droid,
+before acting on its own.
 
 - **Timeout** (`timeout_msec`): about 250 ms, *untested*. The default is
   1000 ms.
@@ -157,9 +157,9 @@ before it acts on its own.
 FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
 
 - **Recommended when the ESC keeps a ramp of its own, with a Timeout Brake
-  Current set.** A stop pulse ramps down; the kill line does not. How hard it
-  stops is the Timeout Brake Current: at the default 0 A a kill lets the motors
-  coast, which can take longer than the ramp (spec sheet 7.4).
+  Current set.** A stop pulse ramps down; the Foot Drive kill line does not.
+  How hard it stops is the Timeout Brake Current: at the default 0 A a kill
+  lets the motors coast, which can take longer than the ramp (spec sheet 7.4).
 - **On each ESC:** **Kill Switch Mode** (`kill_sw_mode`): ADC2 Low. It is
   Disabled by default. The threshold is 1.65 V.
 - **Wire:** one wire from the board's Foot Drive kill line to both ESCs' ADC2,
@@ -189,14 +189,13 @@ FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
 ["Drinks and Droids"](https://www.youtube.com/watch?v=4MVSbpHbn5E), on
 MrBaddeley's channel, November 2025, with Trevor Zaharichuk, Steve Sloan, Steve
 Baudains and Stephane Beaulieu. A time in brackets, such as (13:47), is the
-place in that video. Taken from auto-captions, so check the time in the video
-before relying on a number.
+place in that video. Taken from auto-captions, so check the video before
+relying on a number.
 
 **This is what those builders found, not a tested rule.** Nothing here has
 been run on a protoR2 droid. The builders use other Flipsky ESCs over R/C PWM,
 **not the Mini V6 MK5**, so check their numbers against yours. Their Padawan360
-and Arduino material is left out on purpose. Hub motors are motors built into
-the wheel.
+and Arduino material is left out on purpose. Hub motors sit inside the wheel.
 
 Lines marked **[protoR2]** are protoR2's own notes, not from the video.
 
@@ -268,7 +267,7 @@ Smooth, slow and steady acceleration and steering. Not speed.
 - **The ESC's ramp works on PPM input only** (spec sheet 8.1, 8.2).
 - **The ramp also delays a stop;** the Foot Drive kill line does not, with a
   Timeout Brake Current set (spec sheet 7.4,
-  [kill line](#the-foot-drive-kill-line-optional)).
+  [above](#the-foot-drive-kill-line-optional)).
 - **The deadband defaults to 15 %;** lower it
   ([Smooth driving](#smooth-driving)).
 
