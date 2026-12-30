@@ -156,11 +156,16 @@ void driveTask(void* pvParameters) {
         int16_t maxOut = runtimeCfg.drive.speedLimitMax;
         uint32_t webTimeoutMs = runtimeCfg.drive.webDriveTimeoutMs;
         uint32_t rcTimeoutMs = runtimeCfg.drive.sbusTimeoutMs;
+        bool webControlEnabled;
+        taskENTER_CRITICAL(&robotStateMux);
+        webControlEnabled = robotState.webControlEnabled;
+        taskEXIT_CRITICAL(&robotStateMux);
 
         DriveArbiterConfig cfg = {
             .speedLimitMax = maxOut,
             .webDriveTimeoutMs = webTimeoutMs,
             .rcDriveTimeoutMs = rcTimeoutMs,
+            .webControlEnabled = webControlEnabled,
         };
         DriveOutput driveOut = driveArbiterResolve(cfg, nowMs);
 

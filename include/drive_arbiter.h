@@ -11,8 +11,15 @@
 //     Returns the final drive output: speed, steer, failsafe active, and active source.
 //     Pure function of its inputs (no side effects beyond FailsafeGate query).
 //
-// Arbitration logic:
-//   - Most recent source (within timeout window) wins.
+// Arbitration logic (#631; first match wins, docs/failsafe.md, Layer 3):
+//   - A moved stick, or a radio commanded stop: the radio, whatever the web
+//     sent and whichever is newer.
+//   - With the sticks centred (RC speed and steer zero, not a stop): a web
+//     commanded stop resolves as stopNow, web control on or off; with web
+//     control on, a fresh web command drives, and an expired one newer than
+//     the last moved stick resolves as stopNow (the dead-man stop), the radio
+//     still the active source and no failsafe layer raised.
+//   - Otherwise the most recent source (within timeout window) wins.
 //   - Web source times out after cfg_webDriveTimeoutMs. The timeout holds the
 //     output at zero only while the web command is also the most recent one;
 //     any newer command, an RC one included, ends the hold.
@@ -40,8 +47,9 @@ struct DriveOutput {
     bool webTimedOut;           // true when the web command is stale AND no newer RC command exists
     bool rcTimedOut;            // true when the latest RC command is stale (diagnostics)
     // True when the output must reach zero now rather than ease there (#625):
-    // the winning source's command is a commanded stop, or no source is valid
-    // (boot, or every command stale). False for an ordinary zero. It does not
+    // the winning source's command is a commanded stop, no source is valid
+    // (boot, or every command stale), or the browser went quiet over centred
+    // sticks with web control on (#631). False for an ordinary zero. It does not
     // repeat failsafeActive -- a web timeout hold can zero the output while an
     // ordinary RC zero wins -- so a stop that must not be eased is
     // `failsafeActive || stopNow`.
@@ -55,6 +63,9 @@ struct DriveArbiterConfig {
     int16_t speedLimitMax;      // Clamp limit (typically SPEED_LIMIT_MAX)
     uint32_t webDriveTimeoutMs; // Web timeout threshold
     uint32_t rcDriveTimeoutMs;  // RC timeout threshold (from sbusTimeoutMs)
+    // robotState.webControlEnabled. Last, so an initialiser that names only the
+    // fields above leaves it false: web control off, newest command wins.
+    bool webControlEnabled;
 };
 
 // Thread-safe initialization: must be called once from main.cpp before task creation.
