@@ -124,9 +124,9 @@ const ConfigSetting kConfigSettings[] = {
              timeToFullTurnMs, 0, 3000, 0),
     // And how far it lets the droid steer, as a percentage of the live speed
     // limit, and how soft it makes the stick around its centre. 100 and 0 are
-    // off, so a droid updated to them, or restored from a backup without
-    // them, steers as it did before. The steering limit stops at 10 so a
-    // droid cannot be set to not steer at all.
+    // off, so a droid updated to them steers as it did before; a restore from
+    // a backup without them keeps the droid's values. The steering limit
+    // stops at 10 so a droid cannot be set to not steer at all.
     PA_RANGE("steeringLimitPct", "drive.steeringLimitPct", "steer_limit", Immediate, Drive, DriveConfig,
              steeringLimitPct, 10, 100, 100),
     PA_RANGE("responseCurvePct", "drive.responseCurvePct", "resp_curve", Immediate, Drive, DriveConfig,
