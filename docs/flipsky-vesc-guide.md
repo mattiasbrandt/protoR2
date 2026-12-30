@@ -128,9 +128,8 @@ VESC Tool.
 - **The ESC's ramp works on R/C PWM only.** Duty sent over VESC UART gets no
   ramp from the ESC.
 - **The ramp also slows a stop.** The droid stops a foot on R/C PWM with the
-  stop pulse, and the ESC ramps down to it over the negative ramping time. Fit
-  the Foot Drive kill line when the ESC keeps a ramp of its own, with a Timeout
-  Brake Current set (spec sheet 7.4, below).
+  stop pulse, and the ESC ramps down to it over the negative ramping time
+  (The Foot Drive kill line, below).
 - **Deadband.** VESC Tool shows it as a percentage. Input inside it is zero,
   and the rest is stretched to start from zero: the Slow preset's 20 % comes
   out as about 6 % at the 15 % default, and about 17.5 % at 3 %.
