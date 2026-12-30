@@ -15,6 +15,7 @@
 
 #include <string.h>
 
+#include "drive_shaper.h"
 #include "foot_pulse.h"
 #include "vesc_packet.h"
 #include "vesc_uart_link.h"
@@ -735,6 +736,100 @@ void test_the_link_word_names_each_state() {
     TEST_ASSERT_EQUAL_STRING("refused_many_ids", vescUartLinkWord(g_link));
 }
 
+// Whether the last tick held the feet at zero, in every state: outside
+// Driving always, and in Driving while waiting for both ESCs. Through a
+// mid-drive hold it is true from the tick the hold starts until the tick it
+// ends, and false again after.
+void test_the_link_says_when_it_held_the_feet() {
+    vescUartLinkBegin(&g_link, kVescEsc2CanIdFind);
+    TEST_ASSERT_TRUE(vescUartLinkFeetHeld(g_link));
+    tickWithEscs(0, 500, 500, true, true, 7);
+    TEST_ASSERT_TRUE_MESSAGE(vescUartLinkFeetHeld(g_link), "finding ESC 2 holds the feet");
+    g_link.state = VescUartLinkState::RefusedNoId;
+    TEST_ASSERT_TRUE(vescUartLinkFeetHeld(g_link));
+    g_link.state = VescUartLinkState::RefusedManyIds;
+    TEST_ASSERT_TRUE(vescUartLinkFeetHeld(g_link));
+
+    vescUartLinkBegin(&g_link, 7);
+    TEST_ASSERT_TRUE_MESSAGE(vescUartLinkFeetHeld(g_link), "no ESC has answered yet");
+    uint32_t t = untilBothAnswer(0, 7);
+    TEST_ASSERT_FALSE(vescUartLinkFeetHeld(g_link));
+
+    // ESC 2 goes quiet mid-drive: held from the tick the duty goes to zero.
+    const uint32_t esc2LastAnswer = g_link.esc[kVescEsc2].valuesAtMs;
+    bool held = false;
+    for (; t <= esc2LastAnswer + kVescBothAnsweredWindowMs + 500; t += 20) {
+        const Written w = tickWithEscs(t, 500, 500, true, false, 7);
+        const bool zero = be32(w.payload[0] + 1) == 0;
+        TEST_ASSERT_EQUAL(zero, vescUartLinkFeetHeld(g_link));
+        held = held || zero;
+    }
+    TEST_ASSERT_TRUE(held);
+
+    // It answers again: not held from the tick the commanded duty is back.
+    for (int i = 0; i < 50 && vescUartLinkFeetHeld(g_link); ++i, t += 20) {
+        const Written w = tickWithEscs(t, 500, 500, true, true, 7);
+        TEST_ASSERT_EQUAL(be32(w.payload[0] + 1) == 0, vescUartLinkFeetHeld(g_link));
+    }
+    TEST_ASSERT_FALSE(vescUartLinkFeetHeld(g_link));
+}
+
+// The link under the Drive Shaper, in DriveTask's order (src/tasks/drive.cpp):
+// whether the last tick held the feet is read first and resets the shaper,
+// then the shaped speed goes to the link. A stick held at full through a
+// mid-drive hold: zero on the tick the hold ends, then a ramp from zero that
+// takes the time to speed, not a jump to the speed the shaper had reached.
+void test_a_hold_restarts_the_ramp_from_zero() {
+    constexpr int16_t kLimit = 600;
+    constexpr int16_t kStick = 600;
+    DriveShaperSettings settings = {};
+    settings.timeToSpeedMs = 800;
+    DriveShaper shaper = {};
+    // One DriveTask tick; returns the duty ESC 1 was sent, x 100000.
+    auto driveTick = [&](uint32_t t, bool esc2Answers) {
+        const bool held = vescUartLinkFeetHeld(g_link);
+        const DriveShaped shaped = driveShaperStep(shaper, kStick, 0, held, kLimit, settings);
+        const Written w = tickWithEscs(t, shaped.speed, shaped.speed, true, esc2Answers, 7);
+        return be32(w.payload[0] + 1);
+    };
+
+    vescUartLinkBegin(&g_link, 7);
+    uint32_t t = 0;
+    for (; t < 3000 && driveTick(t, true) != kStick * 100; t += 20) {
+    }
+    TEST_ASSERT_TRUE_MESSAGE(t < 3000, "the droid never reached full speed");
+    t += 20;
+
+    // ESC 2 goes quiet, the stick still held, until both feet are held.
+    for (int i = 0; i < 100 && !g_link.waitingForBoth; ++i, t += 20) {
+        driveTick(t, false);
+    }
+    TEST_ASSERT_TRUE(g_link.waitingForBoth);
+    for (int i = 0; i < 50; ++i, t += 20) {
+        TEST_ASSERT_EQUAL_INT32(0, driveTick(t, false));
+    }
+
+    // It answers again. The tick the hold ends still sends zero.
+    bool ended = false;
+    for (int i = 0; i < 50 && !ended; ++i, t += 20) {
+        const bool wasHeld = g_link.waitingForBoth;
+        const int32_t duty = driveTick(t, true);
+        ended = wasHeld && !g_link.waitingForBoth;
+        TEST_ASSERT_EQUAL_INT32(0, duty);
+    }
+    TEST_ASSERT_TRUE_MESSAGE(ended, "the hold never ended");
+
+    // Then the ramp, one step a tick from zero, full speed in 800 ms.
+    const int32_t step = kLimit * (int32_t)DRIVE_FRAME_PERIOD_MS / settings.timeToSpeedMs;
+    TEST_ASSERT_EQUAL_INT32(step * 100, driveTick(t, true));
+    int ticks = 1;
+    for (t += 20; driveTick(t, true) != kStick * 100; t += 20) {
+        ++ticks;
+        TEST_ASSERT_TRUE(ticks < 100);
+    }
+    TEST_ASSERT_EQUAL_INT(settings.timeToSpeedMs / DRIVE_FRAME_PERIOD_MS, ticks + 1);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_duty_goes_to_esc1_and_forwarded_to_esc2);
@@ -758,5 +853,7 @@ int main() {
     RUN_TEST(test_maximum_duty_matches_what_the_rc_pulse_asks_of_the_esc);
     RUN_TEST(test_telemetry_maps_onto_drive_feedback);
     RUN_TEST(test_the_link_word_names_each_state);
+    RUN_TEST(test_the_link_says_when_it_held_the_feet);
+    RUN_TEST(test_a_hold_restarts_the_ramp_from_zero);
     return UNITY_END();
 }

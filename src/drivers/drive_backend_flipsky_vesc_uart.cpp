@@ -85,6 +85,12 @@ static const char* flipskyVescUartLinkWord() {
     return vescUartLinkWord(g_link);
 }
 
+// Whether the last tick held both feet at zero (vescUartLinkFeetHeld()).
+// Called by DriveTask only, after send(), on the link it owns.
+static bool flipskyVescUartFeetHeld() {
+    return vescUartLinkFeetHeld(g_link);
+}
+
 #ifdef ARDUINO_ARCH_ESP32
 static const char* TAG = "FootVesc";
 
@@ -338,6 +344,7 @@ const DriveBackend kFlipskyVescUartDriveBackend = {
     .profile = &kFlipskyVescUartDriveProfile,
     .currentReport = flipskyVescUartCurrentReport,
     .linkWord = flipskyVescUartLinkWord,
+    .feetHeld = flipskyVescUartFeetHeld,
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescUartBegin,
     .send = flipskyVescUartSend,

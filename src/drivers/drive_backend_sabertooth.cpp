@@ -286,6 +286,7 @@ const DriveBackend kSabertoothDriveBackend = {
     .profile = &kSabertoothDriveProfile,
     .currentReport = sabertoothCurrentReport,
     .linkWord = nullptr,  // a one-way wire has no link state to report
+    .feetHeld = nullptr,  // every packet carries what it is given
 #if PA_SABERTOOTH_WIRE
     .begin = sabertoothBegin,
     .send = sabertoothSend,

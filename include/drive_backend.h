@@ -145,6 +145,18 @@ struct DriveBackend {
     // word late, for one read.
     const char* (*linkWord)();
 
+    // feetHeld()
+    // Whether the backend's last send() held the feet at zero whatever it was
+    // given, or nullptr for a backend that always sends what it is given,
+    // whose row leaves this out. Only VESC UART holds them: while it finds
+    // ESC 2, refuses to drive, or waits for both ESCs to answer
+    // (vescUartLinkFeetHeld(), include/vesc_uart_link.h). DriveTask resets
+    // the Drive Shaper on it, one tick after the send it reports on, so the
+    // feet ramp from zero when the hold ends (#630). It raises no failsafe
+    // layer and is not a stop now.
+    // thread-safe: only from the task that owns the drive lane, after begin().
+    bool (*feetHeld)();
+
 #ifdef ARDUINO_ARCH_ESP32
     // begin()
     // Opens whatever the backend drives on the drive lane and resets whatever
