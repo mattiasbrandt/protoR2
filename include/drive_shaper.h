@@ -33,7 +33,7 @@
 // and 5000 ms that is 0.004 units a tick, so the state is kept in fixed point,
 // and the step is rounded up: never 0, and a sweep lands in exactly
 // ceil(time / DRIVE_FRAME_PERIOD_MS) ticks. The state lands on the target
-// exactly, never past it.
+// exactly, never past it, and the whole-unit output never steps away from it.
 // =============================================================================
 #pragma once
 
@@ -49,10 +49,13 @@ struct DriveShaperSettings {
     uint16_t timeToFullTurnMs;  // straight ahead to full steering
 };
 
-// Where the ramps are, in units of 1/65536. Value-initialised it is stopped.
+// Where the ramps are, in units of 1/65536, and the whole units last sent.
+// Value-initialised it is stopped.
 struct DriveShaper {
     int32_t speed;
     int32_t steer;
+    int16_t lastSpeed;
+    int16_t lastSteer;
 };
 
 struct DriveShaped {
@@ -101,8 +104,12 @@ inline int32_t clampTo(int32_t value, int32_t bound) {
 // step moved the state towards. The state is never past its aim, so neither is
 // the output, and it lands on the aim on the tick the state does: a ramp down
 // at limit 1 reads 1 until it has taken its whole time, not 0 from the first
-// tick.
-inline int16_t toUnits(int32_t fixed, int32_t aim) {
+// tick. Then held between `last`, the whole units sent on the tick before
+// (already within the live limit), and the aim: when the aim changes side of
+// a state caught between two units, rounding away from the new aim would step
+// the output one unit away from it - at limit 1, a stick let go after sending
+// 0 would send -1 for most of the time to stop.
+inline int16_t toUnits(int32_t fixed, int32_t aim, int32_t last) {
     int32_t whole = fixed / kOne;  // toward zero
     const int32_t rest = fixed % kOne;
     if (rest < 0 && fixed < aim) {
@@ -110,7 +117,10 @@ inline int16_t toUnits(int32_t fixed, int32_t aim) {
     } else if (rest > 0 && fixed > aim) {
         whole += 1;
     }
-    return (int16_t)whole;
+    const int32_t aimUnits = aim / kOne;  // whole: every aim is a whole target or 0
+    const int32_t low = last < aimUnits ? last : aimUnits;
+    const int32_t high = last < aimUnits ? aimUnits : last;
+    return (int16_t)(whole < low ? low : whole > high ? high : whole);
 }
 
 }  // namespace drive_shaper_detail
@@ -140,6 +150,8 @@ inline DriveShaped driveShaperStep(DriveShaper& shaper, int16_t targetSpeed, int
     const int32_t bound = limit * kOne;
     shaper.speed = clampTo(shaper.speed, bound);
     shaper.steer = clampTo(shaper.steer, bound);
+    const int32_t lastSpeed = clampTo(shaper.lastSpeed, limit);
+    const int32_t lastSteer = clampTo(shaper.lastSteer, limit);
     const int32_t speedTo = clampTo((int32_t)targetSpeed * kOne, bound);
     const int32_t steerTo = clampTo((int32_t)targetSteer * kOne, bound);
 
@@ -160,5 +172,7 @@ inline DriveShaped driveShaperStep(DriveShaper& shaper, int16_t targetSpeed, int
     shaper.speed = approach(shaper.speed, speedAim, speedStep);
     shaper.steer = approach(shaper.steer, steerTo, stepFor(bound, settings.timeToFullTurnMs));
 
-    return {toUnits(shaper.speed, speedAim), toUnits(shaper.steer, steerTo)};
+    shaper.lastSpeed = toUnits(shaper.speed, speedAim, lastSpeed);
+    shaper.lastSteer = toUnits(shaper.steer, steerTo, lastSteer);
+    return {shaper.lastSpeed, shaper.lastSteer};
 }

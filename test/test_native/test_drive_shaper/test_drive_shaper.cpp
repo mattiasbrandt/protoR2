@@ -293,6 +293,95 @@ void test_the_top_limit_with_the_longest_time_lands_on_time() {
                           ticksToReachSpeed(shaper, SPEED_LIMIT_MAX, SPEED_LIMIT_MAX, longest, 1000));
 }
 
+// --- A target that changes direction mid-fraction ---------------------------
+//
+// At a low limit the state sits between two whole units for many ticks. The
+// output must still never step away from where the target now is.
+
+namespace {
+
+constexpr DriveShaperSettings kLongest = {5000, 2000, 3000};
+
+}  // namespace
+
+void test_letting_go_mid_fraction_never_steps_the_speed_away_from_zero() {
+    DriveShaper shaper = {};
+    // Reverse at limit 1: 100 ticks of 5000 ms leaves the state at -0.4.
+    for (int tick = 0; tick < 100; ++tick) {
+        TEST_ASSERT_EQUAL_INT16(0, step(shaper, -1, 0, 1, kLongest).speed);
+    }
+    for (int tick = 0; tick < 200; ++tick) {
+        TEST_ASSERT_EQUAL_INT16(0, step(shaper, 0, 0, 1, kLongest).speed);
+    }
+}
+
+void test_a_reversal_mid_fraction_never_steps_the_speed_the_old_way() {
+    DriveShaper shaper = {};
+    for (int tick = 0; tick < 100; ++tick) {
+        step(shaper, 1, 0, 1, kLongest);
+    }
+    // Forward state +0.4, output 0: a reverse command must not send +1.
+    for (int tick = 0; tick < 400; ++tick) {
+        TEST_ASSERT_TRUE(step(shaper, -1, 0, 1, kLongest).speed <= 0);
+    }
+    TEST_ASSERT_EQUAL_INT16(-1, step(shaper, -1, 0, 1, kLongest).speed);
+}
+
+void test_letting_go_mid_fraction_never_steps_the_steer_away_from_straight() {
+    DriveShaper shaper = {};
+    for (int tick = 0; tick < 50; ++tick) {
+        TEST_ASSERT_EQUAL_INT16(0, step(shaper, 0, 1, 1, kLongest).steer);
+    }
+    for (int tick = 0; tick < 200; ++tick) {
+        TEST_ASSERT_EQUAL_INT16(0, step(shaper, 0, 0, 1, kLongest).steer);
+    }
+}
+
+void test_a_turn_reversed_mid_fraction_never_steps_the_steer_the_old_way() {
+    DriveShaper shaper = {};
+    for (int tick = 0; tick < 50; ++tick) {
+        step(shaper, 0, -1, 1, kLongest);
+    }
+    for (int tick = 0; tick < 400; ++tick) {
+        TEST_ASSERT_TRUE(step(shaper, 0, 1, 1, kLongest).steer >= 0);
+    }
+    TEST_ASSERT_EQUAL_INT16(1, step(shaper, 0, 1, 1, kLongest).steer);
+}
+
+void test_a_random_walk_never_steps_away_from_the_target() {
+    DriveShaper shaper = {};
+    srand(6261);
+    int16_t limit = 1;
+    int16_t speedTo = 0;
+    int16_t steerTo = 0;
+    DriveShaped last = {};
+    DriveShaperSettings settings = kLongest;
+    for (int tick = 0; tick < 200000; ++tick) {
+        bool limitChanged = false;
+        if (rand() % 97 == 0) {
+            limit = (int16_t)(1 + rand() % 8);
+            settings = {(uint16_t)(rand() % 5001), (uint16_t)(rand() % 2001), (uint16_t)(rand() % 3001)};
+            limitChanged = true;
+        }
+        if (limitChanged || rand() % 23 == 0) {
+            speedTo = (int16_t)(rand() % (2 * limit + 1) - limit);
+            steerTo = (int16_t)(rand() % (2 * limit + 1) - limit);
+        }
+        const DriveShaped out = step(shaper, speedTo, steerTo, limit, settings);
+        TEST_ASSERT_TRUE(abs(out.speed) <= limit);
+        TEST_ASSERT_TRUE(abs(out.steer) <= limit);
+        if (!limitChanged) {
+            // Never further from this tick's target than the tick before, and
+            // never past it, on the tick the target changes as on any other.
+            TEST_ASSERT_TRUE(abs(out.speed - speedTo) <= abs(last.speed - speedTo));
+            TEST_ASSERT_TRUE(abs(out.steer - steerTo) <= abs(last.steer - steerTo));
+            TEST_ASSERT_TRUE((last.speed - speedTo) * (out.speed - speedTo) >= 0);
+            TEST_ASSERT_TRUE((last.steer - steerTo) * (out.steer - steerTo) >= 0);
+        }
+        last = out;
+    }
+}
+
 // --- Reset -----------------------------------------------------------------
 
 void test_a_reset_gives_zero_on_the_same_tick_and_driving_afterwards_starts_from_zero() {
@@ -466,6 +555,11 @@ int main(int, char**) {
     RUN_TEST(test_a_limit_of_zero_gives_zero);
     RUN_TEST(test_the_lowest_limit_with_the_longest_time_still_reaches_the_limit);
     RUN_TEST(test_the_top_limit_with_the_longest_time_lands_on_time);
+    RUN_TEST(test_letting_go_mid_fraction_never_steps_the_speed_away_from_zero);
+    RUN_TEST(test_a_reversal_mid_fraction_never_steps_the_speed_the_old_way);
+    RUN_TEST(test_letting_go_mid_fraction_never_steps_the_steer_away_from_straight);
+    RUN_TEST(test_a_turn_reversed_mid_fraction_never_steps_the_steer_the_old_way);
+    RUN_TEST(test_a_random_walk_never_steps_away_from_the_target);
     RUN_TEST(test_a_reset_gives_zero_on_the_same_tick_and_driving_afterwards_starts_from_zero);
     RUN_TEST(test_a_lost_radio_stops_at_once_and_driving_afterwards_starts_from_zero);
     RUN_TEST(test_a_radio_commanded_stop_stops_at_once_and_driving_afterwards_starts_from_zero);
