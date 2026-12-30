@@ -45,6 +45,9 @@ the patch releases, whose notes live on their own GitHub Release.
 - **A setup guide for the Flipsky Mini V6 MK5**, from the wires to VESC
   Tool, and the Sabertooth and SyRen guide in plainer words. Both say
   which of the controller's own settings add to Smooth Drive.
+- **The Console sets them too.** Smooth Drive's five Settings and Maximum
+  duty each have a command, and `drive.action.move` takes `stop=true` for
+  a stop that is never eased.
 - Built from the spec. Not yet driven on a droid: if you drive with it,
   post on #554.
 
