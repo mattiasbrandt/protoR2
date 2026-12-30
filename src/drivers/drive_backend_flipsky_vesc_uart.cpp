@@ -25,7 +25,8 @@
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 
 #include "component_registry.h"
-#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId(), configCacheVescPolePairs()
+#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId(), configCacheVescPolePairs(),
+                           // configCacheVescMaxDutyPct()
 #include "foot_mixer.h"
 #include "logging.h"
 #include "vesc_uart_link.h"
@@ -302,15 +303,16 @@ static uint32_t flipskyVescUartBegin(HardwareSerial& uart) {
 // One duty frame to each ESC, every tick, a zero frame included: (0, 0)
 // mixes to (0, 0) in every setting combination. The three Foot Mixer Settings
 // and the live speedLimitMax are read here each tick, as the R/C PWM backend
-// reads them, which is what makes them Immediate (#541). ESC 1 is the left
-// foot and ESC 2 the right; footSwap swaps them.
+// reads them, which is what makes them Immediate (#541); so is Maximum duty
+// (#629), which the link scales both feet's duty by. ESC 1 is the left foot
+// and ESC 2 the right; footSwap swaps them.
 static void flipskyVescUartSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     FootMixSettings settings = {};
     int16_t speedLimitMax = 0;
     configCacheReadFootMix(&settings, &speedLimitMax);
     const FootMix feet = footMix(speed, steer, speedLimitMax, settings);
     const VescUartPort port = {&uart, uartPortWrite, uartPortRead};
-    vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right);
+    vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right, configCacheVescMaxDutyPct());
     logLinkChange();
     logBothAnswering();
     for (uint8_t i = 0; i < kVescEscCount; ++i) {

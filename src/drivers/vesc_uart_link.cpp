@@ -25,10 +25,16 @@ static_assert(kVescShortFrameOverhead + kVescSetDutyPayloadLen <= kVescForwarded
 namespace {
 
 // One foot command, -1000..1000 (the Foot Mixer's range, already capped
-// above the seam), as COMM_SET_DUTY's duty: value / 1000 (#532). The codec
-// clamps to -1..1 again, so a value outside the range cannot overdrive.
-float footCommandToDuty(int16_t footCommand) {
-    return (float)footCommand / 1000.0f;
+// above the seam), as COMM_SET_DUTY's duty: value / 1000 (#532), scaled by the
+// Maximum duty Setting (#629), held to 100 % so it only lowers. Scaled here,
+// on the duty, not on the int16 foot command: the frame carries the duty in
+// 1/100000, and a foot command scaled at a low percentage would lose whole
+// steps. One division of exact integers: at 100 % it rounds to the same float
+// as value / 1000, so the frame is byte for byte the one sent before. The
+// codec clamps to -1..1 again, so a value outside the range cannot overdrive.
+float footCommandToDuty(int16_t footCommand, uint8_t maxDutyPct) {
+    const int32_t pct = maxDutyPct > kVescMaxDutyPctMax ? kVescMaxDutyPctMax : maxDutyPct;
+    return (float)((int32_t)footCommand * pct) / (1000.0f * (float)kVescMaxDutyPctMax);
 }
 
 void writeFrame(const VescUartPort& port, const uint8_t* frame, size_t len) {
@@ -269,16 +275,18 @@ int16_t footSigned(int32_t v, bool reversed) {
 
 }  // namespace
 
-size_t vescUartLinkEncodeDuty(uint8_t* out, size_t outSize, int16_t footCommand) {
+size_t vescUartLinkEncodeDuty(uint8_t* out, size_t outSize, int16_t footCommand, uint8_t maxDutyPct) {
     uint8_t payload[kVescSetDutyPayloadLen];
-    const size_t payloadLen = vescPayloadSetDuty(payload, sizeof(payload), footCommandToDuty(footCommand));
+    const size_t payloadLen =
+        vescPayloadSetDuty(payload, sizeof(payload), footCommandToDuty(footCommand, maxDutyPct));
     return vescFramePayload(out, outSize, payload, payloadLen);
 }
 
 size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t canId,
-                                       int16_t footCommand) {
+                                       int16_t footCommand, uint8_t maxDutyPct) {
     uint8_t payload[kVescSetDutyPayloadLen];
-    const size_t payloadLen = vescPayloadSetDuty(payload, sizeof(payload), footCommandToDuty(footCommand));
+    const size_t payloadLen =
+        vescPayloadSetDuty(payload, sizeof(payload), footCommandToDuty(footCommand, maxDutyPct));
     return vescFrameForwardCan(out, outSize, canId, payload, payloadLen);
 }
 
@@ -296,7 +304,7 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting) {
 }
 
 void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
-                      int16_t leftFoot, int16_t rightFoot) {
+                      int16_t leftFoot, int16_t rightFoot, uint8_t maxDutyPct) {
     // 1. What ESC 1 sent. Bounded per tick; whatever is left waits in the
     // UART's own buffer for the next one.
     for (size_t n = 0; n < kVescUartLinkRxBytesPerTick; ++n) {
@@ -337,11 +345,12 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
     link->waitingForBoth = driving && !bothAnswering;
     const bool commanded = driving && bothAnswering;
     uint8_t frame[kVescForwardedDutyFrameLen];
-    writeFrame(port, frame, vescUartLinkEncodeDuty(frame, sizeof(frame), commanded ? leftFoot : 0));
+    writeFrame(port, frame,
+               vescUartLinkEncodeDuty(frame, sizeof(frame), commanded ? leftFoot : 0, maxDutyPct));
     if (driving) {
         writeFrame(port, frame,
                    vescUartLinkEncodeForwardedDuty(frame, sizeof(frame), link->esc2CanId,
-                                                   commanded ? rightFoot : 0));
+                                                   commanded ? rightFoot : 0, maxDutyPct));
     }
 
     // 4. The one request, once nothing is in flight and after this tick's

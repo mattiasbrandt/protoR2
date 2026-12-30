@@ -339,6 +339,14 @@ struct SystemConfig {
     // member, once at start. It sits in the byte of padding #578 left after
     // sabertooth_baud, so neither struct grows.
     uint8_t dome_rotation_protocol;
+    // The Flipsky Mini V6 MK5's Maximum duty over VESC UART (#629), in
+    // percent: each foot's duty is scaled by it, so a preset gives close to
+    // the same speed as on R/C PWM, where the ESC stretches full input to its
+    // own maximum duty (include/vesc_uart_link.h, kVescMaxDutyPct*). The
+    // builder sets it to the ESC's value in VESC Tool. Read every tick. Here,
+    // not beside vesc_pole_pairs, because the byte after that is taken; it
+    // leaves one byte of padding before cadence_floor_ms.
+    uint8_t vesc_max_duty_pct;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -506,6 +514,11 @@ struct ConfigSnapshot {
 // #627 added DriveConfig's steeringLimitPct and responseCurvePct, two uint8_t,
 // in the two bytes of padding #626 left after timeToFullTurnMs: DriveConfig
 // stayed 28 B and ConfigSnapshot 952. Measured off a host build of this header.
+//
+// #629 added SystemConfig.vesc_max_duty_pct: SystemConfig had no hole left
+// (dome_rotation_protocol took the last), so it grew 562 -> 564 B, and
+// ConfigSnapshot's own two bytes of tail padding took them, so it stayed at
+// 952. Measured off a host build of this header.
 static_assert(sizeof(ConfigSnapshot) == 952,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
