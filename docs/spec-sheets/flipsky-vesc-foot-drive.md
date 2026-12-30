@@ -490,7 +490,7 @@ shows the hobby uses the second.
 ### 8.1 VESC UART
 
 Full binary protocol, 115200 baud by default (`app_uartcomm.c:32`,
-`appconf_default.h:229-230`), 8N1. Bidirectional: commands in, telemetry out.
+`appconf_default.h:223-224`), 8N1. Bidirectional: commands in, telemetry out.
 One wire pair per ESC, or one pair to the first ESC and `COMM_FORWARD_CAN`
 (id 34) to reach the second over CAN. protoR2 uses the second (#535). A
 forwarded setpoint resets the second ESC's timeout too (`comm_can.c`, 5.02 and
@@ -551,7 +551,7 @@ timeout or a fault. A droid whose transmitter is already at throttle when the
 ESC powers up does not lurch.
 
 The PPM path applies the **same** `timeout_get_brake_current()` on pulse loss
-(`app_ppm.c:171-186`), so Section 7.1's finding applies identically: losing the
+(`app_ppm.c:169-183`), so Section 7.1's finding applies identically: losing the
 signal releases the motor unless a brake current was configured.
 
 What `app_ppm.c` (`release_6_02`) does with a pulse, in this order:
