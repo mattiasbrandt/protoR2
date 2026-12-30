@@ -6,9 +6,9 @@
 // for the longer of Time to stop and Time to full turn, and Stop sends the
 // commanded stop and no zeros. Added by #630, the epic's Closing Ticket.
 //
-// THE DROID. The fixture's flipsky droid (_lib/fixture_routes.js): a
-// firebeetle2 whose Foot Drive is the Flipsky Mini V6 MK5 on R/C PWM, its
-// Smooth Drive off, web control off as after a boot. It takes the Drive page's
+// THE DROID. The fixture's flipsky droid (_lib/fixture_routes.js): the artoo
+// droid with the Flipsky Mini V6 MK5's Board Capability Gate on and that
+// product as its Foot Drive on R/C PWM, its Smooth Drive off, web control off as after a boot. It takes the Drive page's
 // Settings and web control, and keeps every drive command with the time it
 // arrived. FIXTURE=1 only: on a droid this script would save Settings and
 // drive the feet.

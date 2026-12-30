@@ -39,16 +39,16 @@
 //       first frame, as the droid does from start-up. It answers
 //       POST /api/dome and the Dome Rotation Settings on POST /api/config
 //       (below). Nothing else differs from artoo.
-//   'flipsky' - the artoo droid answering as a firebeetle2 whose Foot Drive is
-//       the Flipsky Mini V6 MK5 on R/C PWM, for the Drive page and
-//       Configuration's Foot Drive rows (#630). The lineup includes the
-//       Flipsky's row (its Board Capability Gate is on), the config carries
-//       components.footDrive's member, protocol, ESC 2's id, pole pairs and
-//       Maximum duty and drive's three speed presets, at the firmware's
-//       defaults (src/config_settings.cpp), with Normal the one it is on, so
-//       the limit is Normal's 350; and
-//       the status frame's footDrive is the Flipsky on R/C PWM, which reports
-//       no readings. It answers web control, POST /api/drive and those
+//   'flipsky' - the artoo droid with the one Board Capability Gate firebeetle2
+//       builds the Flipsky Mini V6 MK5 behind turned on, and that product as
+//       its Foot Drive on R/C PWM, for the Drive page and Configuration's Foot
+//       Drive rows (#630). identity.board stays artoo_esp32. The lineup
+//       includes the Flipsky's row, the config carries components.footDrive's
+//       member, protocol, ESC 2's id, pole pairs and Maximum duty, as
+//       firebeetle2 reports them, and drive's three speed presets, at the
+//       firmware's defaults (src/config_settings.cpp), with Normal the one it
+//       is on, so the limit is Normal's 350; and the status frame's footDrive
+//       is the Flipsky on R/C PWM, which reports no readings. It answers web control, POST /api/drive and those
 //       Settings on POST /api/config (below). Nothing else differs from artoo.
 //
 // Other options: `estop: true` starts the droid latched (and its enabled
@@ -441,10 +441,10 @@ const initialConfig = (droid) => {
     config.domeRotation.positiveTurn = 'cw';
     return config;
   }
-  // The artoo droid as a firebeetle2 with the Flipsky Mini V6 MK5 as its Foot
-  // Drive on R/C PWM, its Settings and the three speed presets at the
-  // firmware's defaults (src/config_settings.cpp), Normal the one it is on,
-  // so the limit is Normal's.
+  // The artoo droid with the Flipsky Mini V6 MK5 as its Foot Drive on R/C PWM,
+  // the fields firebeetle2 reports for it, its Settings and the three speed
+  // presets at the firmware's defaults (src/config_settings.cpp), Normal the
+  // one it is on, so the limit is Normal's.
   if (droid === 'flipsky') {
     const config = initialConfig('artoo');
     config.drive = { ...config.drive, speedLimitMax: 350, speedPresetSlow: 200, speedPresetNormal: 350, speedPresetTurbo: 600 };

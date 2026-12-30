@@ -5,9 +5,10 @@
 // foot-drive-settings-follow-the-member.js checks the one connection a droid
 // has; this one changes the connection in one run, so both show.
 //
-// THE DROID. The fixture's flipsky droid (_lib/fixture_routes.js): a
-// firebeetle2 whose Foot Drive is the Flipsky Mini V6 MK5, saved on R/C PWM,
-// Maximum duty at its default 100. It takes the Foot Drive Settings on
+// THE DROID. The fixture's flipsky droid (_lib/fixture_routes.js): the artoo
+// droid with the Flipsky Mini V6 MK5's Board Capability Gate on and that
+// product as its Foot Drive, saved on R/C PWM, Maximum duty at its default
+// 100. It takes the Foot Drive Settings on
 // POST /api/config and answers the whole config. FIXTURE=1 only: on a droid
 // this script would save a connection that waits for the next start.
 //
