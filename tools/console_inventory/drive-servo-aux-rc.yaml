@@ -70,7 +70,7 @@ rows:
   evidence:
   - "include/rc_action_types.h - `DRIVE_ACTION_SPEED`, // Analog: forward/back movement"
   - src/rc_channel_mapper.cpp - `readChannelRaw` processes `driveSpeed` binding
-  - src/tasks/rc_input.cpp - `rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer, false)`
+  - src/tasks/rc_input.cpp - `rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer)`
   notes: 'Analog RC. SBUS: rc_sbus_drive_speed; PWM: rc_pwm_drive_speed. Speed cap enforced. No additional guard (arbiter applies caps).'
 - name: drive.action.speed-preset-cycle
   anchor_kind: rc_internal
@@ -110,7 +110,7 @@ rows:
   evidence:
   - "include/rc_action_types.h - `DRIVE_ACTION_STEER`, // Analog: left/right steering"
   - src/rc_channel_mapper.cpp - `readChannelRaw` processes `driveSteer` binding
-  - src/tasks/rc_input.cpp - `rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer, false)`
+  - src/tasks/rc_input.cpp - `rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer)`
   notes: 'Analog RC. SBUS: rc_sbus_drive_steer; PWM: rc_pwm_drive_steer. No guard (steering follows speed arbiter).'
 - name: drive.config.speed-limit
   anchor_kind: config

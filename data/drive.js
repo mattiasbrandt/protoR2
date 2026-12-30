@@ -53,6 +53,10 @@
   const driveButtons = document.querySelectorAll("[data-drive-speed]");
   const presetButtons = document.querySelectorAll("[data-speed-preset]");
   let holdTimer = null;
+  // The one key the hold loop is sending for. A second press takes it over,
+  // and only this key's release ends the loop or sends its zero. Gating keeps
+  // it, so a release that still arrives after the pad is gated sends its zero.
+  let heldButton = null;
   let driveHardwareEnabled = true;
   let webControlEnabled = false;
   // The Live Reading's answers about the estop (data/live_reading.js): the
@@ -216,7 +220,10 @@
     }
   };
 
-  const postDriveCommand = async (speed, steer) => {
+  // `stop` marks a commanded stop, which the droid applies at once rather
+  // than easing to it (POST /api/drive, docs/api.md). speed and steer go too,
+  // so older firmware without the field still stops.
+  const postDriveCommand = async (speed, steer, stop = false) => {
     if (!window.PAApi) return;
     if (!webControlEnabled) {
       window.PAUtils.showFeedback(controlFeedback, "Web control is off. Turn it on above.", "warning");
@@ -227,7 +234,9 @@
       return;
     }
     try {
-      await window.PAApi.postForm("/api/drive", { speed: String(speed), steer: String(steer) }, { timeoutMs: 2500 });
+      const fields = { speed: String(speed), steer: String(steer) };
+      if (stop) fields.stop = "true";
+      await window.PAApi.postForm("/api/drive", fields, { timeoutMs: 2500 });
     } catch (error) {
       window.PAUtils.showFeedback(controlFeedback, `Drive command failed: ${window.PAApi.messageFor(error)}`, "error");
     }
@@ -278,30 +287,55 @@
   // so it is NOT owned by the shell's surface polling (#360). Unmounting a
   // surface must never drop a drive frame, and the release handlers below --
   // pointerup, pointerleave, pointercancel -- are what end it.
-  const startHoldLoop = (speed, steer) => {
+  const startHoldLoop = (speed, steer, stop) => {
     stopHoldLoop();
-    postDriveCommand(speed, steer);
+    postDriveCommand(speed, steer, stop);
     holdTimer = window.setInterval(() => {
-      postDriveCommand(speed, steer);
+      postDriveCommand(speed, steer, stop);
     }, 50);
   };
 
   driveButtons.forEach((button) => {
     const speed = button.dataset.driveSpeed;
     const steer = button.dataset.driveSteer;
+    const stop = button.dataset.driveStop !== undefined;
 
-    const release = () => {
+    const forget = () => {
+      heldButton = null;
       button.classList.remove("active");
       stopHoldLoop();
-      postDriveCommand(0, 0);
+    };
+
+    // The dead-man release: the held key always sends one zero, whichever
+    // pointer event ends the press. Any other key sends nothing, so a pointer
+    // crossing Stop does not stop the droid hard, and letting go of a key a
+    // second press took over does not end that press. Stop's own release
+    // carries the stop too: only the newest command is kept between two drive
+    // ticks, and a plain zero would replace it.
+    const release = () => {
+      if (heldButton !== button) return;
+      forget();
+      postDriveCommand(0, 0, stop);
     };
 
     button.addEventListener("pointerdown", () => {
+      heldButton?.classList.remove("active");
+      heldButton = button;
       button.classList.add("active");
-      startHoldLoop(speed, steer);
+      startHoldLoop(speed, steer, stop);
     });
     button.addEventListener("pointerup", release);
-    button.addEventListener("pointerleave", release);
+    // No button down on a leave means the press ended where the page could not
+    // see it, such as on a key gated mid-press: forget it without sending, or
+    // a later hover would send its zero. A drag off a pressed key still has a
+    // button down and sends its zero.
+    button.addEventListener("pointerleave", (event) => {
+      if (heldButton === button && event.buttons === 0) {
+        forget();
+        return;
+      }
+      release();
+    });
     button.addEventListener("pointercancel", release);
   });
 

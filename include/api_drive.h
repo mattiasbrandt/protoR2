@@ -46,6 +46,11 @@ void handleDomeHomePost(WebRequest& req);
 enum class DriveMoveOutcome : uint8_t { Submitted, Blocked };
 DriveMoveOutcome driveMoveRequest(int16_t speed, int16_t steer);
 
+// A commanded stop (#625): refused by the same guards as a move, and otherwise
+// submitted to the arbiter as a stop, which resolves as stopNow. Speed and
+// steer are zero, whatever the request carried.
+DriveMoveOutcome driveStopRequest();
+
 // A dome move asked for by `source`: refused in Sleep Mode, and when the Dome ESC
 // is off for this boot, which is the boot's answer and not the saved switch (ADR
 // 0027). Otherwise sent without waiting. QueueFull has already been logged.

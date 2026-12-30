@@ -40,7 +40,7 @@ static const char* TAG = "RCDispatch";
 // Drive Dispatch
 // =============================================================================
 
-void rcDispatchDrive(int16_t driveSpeed, int16_t driveSteer, bool shouldStop) {
+void rcDispatchDrive(int16_t driveSpeed, int16_t driveSteer) {
     driveArbiterSubmit(DriveSource::RC, driveSpeed, driveSteer, millis());
 }
 

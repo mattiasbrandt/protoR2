@@ -465,6 +465,88 @@ void test_rc_web_timeout_independent() {
     TEST_ASSERT_TRUE(out.webTimedOut);
 }
 
+// -----------------------------------------------------------------------------
+// Commanded stop (#625): a stop that says "now" is told apart from a zero
+// -----------------------------------------------------------------------------
+
+void test_lost_pwm_stop_resolves_as_stop_now() {
+    // What dispatchStandardPwmInputs() (src/tasks/rc_input.cpp) submits when
+    // the standard PWM signal is lost, after the radio had been driving.
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+    driveArbiterSubmit(DriveSource::RC, 100, 50, 1000);
+    driveArbiterSubmitStop(DriveSource::RC, 1020);
+
+    DriveOutput out = driveArbiterResolve(cfg, 1030);
+    assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_TRUE(out.stopNow);
+    // The radio's own command won, not the no-valid-source branch.
+    TEST_ASSERT_EQUAL_UINT32(1020, out.activeTimestampMs);
+}
+
+void test_web_stop_resolves_as_stop_now() {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+    driveArbiterSubmitStop(DriveSource::WEB_API, 1050);
+
+    DriveOutput out = driveArbiterResolve(cfg, 1060);
+    assertDriveOutput(out, 0, 0, false, DriveSource::WEB_API);
+    TEST_ASSERT_TRUE(out.stopNow);
+}
+
+void test_no_valid_source_resolves_as_stop_now() {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 1000};
+
+    // At boot, before any command.
+    DriveOutput boot = driveArbiterResolve(cfg, 1000);
+    TEST_ASSERT_FALSE(boot.failsafeActive);
+    TEST_ASSERT_TRUE(boot.stopNow);
+
+    // A radio command that has gone stale, with no browser command.
+    driveArbiterSubmit(DriveSource::RC, 100, 50, 2000);
+    DriveOutput stale = driveArbiterResolve(cfg, 3001);
+    assertDriveOutput(stale, 0, 0, false, DriveSource::RC, false, true);
+    TEST_ASSERT_TRUE(stale.stopNow);
+}
+
+void test_centred_stick_and_released_button_are_ordinary_zeros() {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+    DriveOutput centred = driveArbiterResolve(cfg, 1010);
+    assertDriveOutput(centred, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(centred.stopNow);
+
+    driveArbiterSubmit(DriveSource::WEB_API, 0, 0, 1020);
+    DriveOutput released = driveArbiterResolve(cfg, 1030);
+    assertDriveOutput(released, 0, 0, false, DriveSource::WEB_API);
+    TEST_ASSERT_FALSE(released.stopNow);
+}
+
+void test_drive_command_after_a_stop_drives_normally() {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+
+    driveArbiterSubmitStop(DriveSource::WEB_API, 1000);
+    // resolve() is a pure read: reading the stop does not use it up.
+    TEST_ASSERT_TRUE(driveArbiterResolve(cfg, 1010).stopNow);
+    TEST_ASSERT_TRUE(driveArbiterResolve(cfg, 1010).stopNow);
+
+    driveArbiterSubmit(DriveSource::WEB_API, 150, -40, 1020);
+    DriveOutput out = driveArbiterResolve(cfg, 1030);
+    assertDriveOutput(out, 150, -40, false, DriveSource::WEB_API);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_only_the_winning_sources_stop_counts() {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+
+    // The browser stops, then the radio drives: the radio's command wins.
+    driveArbiterSubmitStop(DriveSource::WEB_API, 1000);
+    driveArbiterSubmit(DriveSource::RC, 100, 0, 1010);
+    DriveOutput out = driveArbiterResolve(cfg, 1020);
+    assertDriveOutput(out, 100, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
 // =============================================================================
 // Test runner
 // =============================================================================
@@ -498,6 +580,12 @@ int main() {
     RUN_TEST(test_rc_timeout_zero_timestamp_invalid);
     RUN_TEST(test_rc_timeout_wrap_around);
     RUN_TEST(test_rc_web_timeout_independent);
+    RUN_TEST(test_lost_pwm_stop_resolves_as_stop_now);
+    RUN_TEST(test_web_stop_resolves_as_stop_now);
+    RUN_TEST(test_no_valid_source_resolves_as_stop_now);
+    RUN_TEST(test_centred_stick_and_released_button_are_ordinary_zeros);
+    RUN_TEST(test_drive_command_after_a_stop_drives_normally);
+    RUN_TEST(test_only_the_winning_sources_stop_counts);
 
     return UNITY_END();
 }

@@ -43,7 +43,7 @@
 #include "console_args.h"                 // ConsoleArgs, consoleArgsFind()
 #include "console_catalog.h"              // ConsoleCatalogEntry, consoleCatalogFindByName()
 #include "commanded_modes.h"              // commandedSetStationary/Sleep/WebControl()
-#include "drive_arbiter.h"                // driveArbiterSubmit(), DriveSource
+#include "drive_arbiter.h"                // driveArbiterSubmitStop(), DriveSource
 #include "web_server.h"                   // requestStatusBroadcastNow()
 #include "failsafe_gate.h"                // failsafeClearEstop() - the single
                                           // explicit-intent ESTOP release path
@@ -167,8 +167,8 @@ static void consoleExecuteDirectWake(uint32_t requestId, const char* operationNa
 
 // system.action.enable-web-control / disable-web-control: no arguments,
 // matching POST /api/web-control/enable|disable (src/web/api_drive.cpp).
-// Disable also zeroes any web-sourced drive frame, the same
-// driveArbiterSubmit() call the REST handler makes - DriveSource::WEB_API
+// Disable also stops any web-sourced drive frame at once, the same
+// driveArbiterSubmitStop() call the REST handler makes (#625) - DriveSource::WEB_API
 // is reused rather than a new console-specific source, since the effect
 // (release web-sourced drive control) is identical regardless of which
 // non-RC surface asked for it, and inventing a new DriveSource variant for
@@ -182,7 +182,7 @@ static void consoleExecuteDirectWebControl(uint32_t requestId, const char* opera
     }
     commandedSetWebControl(enable, consoleCommandSourceFor(source));
     if (!enable) {
-        driveArbiterSubmit(DriveSource::WEB_API, 0, 0, millis());
+        driveArbiterSubmitStop(DriveSource::WEB_API, millis());
     }
     if (sink->onRecordResult) {
         sink->onRecordResult(requestId, CONSOLE_STATUS_OK, CONSOLE_OUTCOME_APPLIED,

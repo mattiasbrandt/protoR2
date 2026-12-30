@@ -99,9 +99,9 @@
             }
           ],
           "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links two, the hoverboard and the Sabertooth 2x32 in packet serial (#574).",
-          "chain_bytes": 3888,
+          "chain_bytes": 3904,
           "stack_bytes": 5632,
-          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1072 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1088 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. driveTask grew 16 B when DriveOutput took its stopNow mark (#625).",
           "created": "always",
           "reason": "#250 raised the 50 Hz drive loop's stack on purpose (on the ESP32-P4 the rule is paid everywhere, so only this arm keeps it), because the Xtensa figure is the floor of an unknown: this stack stands whatever a re-walk says, and a chain that falls below it does not lower it (kept through #491's re-walk, operator decision 2026-11-04)."
         },
