@@ -165,6 +165,21 @@ class Close(unittest.TestCase):
         here = os.getcwd()
         os.chdir(self.main)
         self.addCleanup(os.chdir, here)
+        self.log(self.approved(self.slice_head))
+
+    def approved(self, head):
+        return f"- 2026-12-10 r9 {head[:8]} review round 1: APPROVE"
+
+    def log(self, *lines):
+        """Make these the attempt log's lines after the dispatch one."""
+        first = "dispatched on abc.\n"
+        self.gh.store.set_body(self.gh.pin, PIN.replace(first, first + "".join(f"{t}\n" for t in lines)))
+
+    def review(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = epic_slice.main(["review", "9", "--slug", "x", *args])
+        return rc, out.getvalue() + err.getvalue()
 
     def git(self, cwd, *args):
         return subprocess.run(["git", *args], cwd=cwd, check=True,
@@ -199,6 +214,62 @@ class Close(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("src/a.txt", out)
         self.assert_nothing_happened(out)
+
+    def test_a_head_the_log_does_not_show_approved_is_refused(self):
+        rejected = self.approved(self.slice_head).replace("APPROVE", "REJECT")
+        logs = {
+            "no line": [],
+            "another head": [self.approved(self.base_before)],
+            "only the gate's verdict": [f"- 2026-12-10 w9 {self.slice_head[:8]} ACCEPT 5/5"],
+            "a reject": [rejected],
+            "an approve, then a reject": [self.approved(self.slice_head), rejected],
+        }
+        for name, lines in logs.items():
+            with self.subTest(name):
+                self.log(*lines)
+                rc, out = self.close()
+                self.assertEqual(rc, 2, out)
+                self.assertIn("review", out)
+                self.assert_nothing_happened(out)
+
+    def test_a_review_is_logged_by_round_and_opens_the_close(self):
+        self.log()
+        file = self.comment.with_name("review.md")
+        old, new = self.base_before, self.slice_head
+        for head, verdict in ((old, "REJECT"), (new, "APPROVE"), (new, "APPROVE")):
+            file.write_text(f"1. a finding\n\nHEAD: {head}\nVERDICT: {verdict}\nREVIEW_DONE\n")
+            rc, out = self.review("--agent", "r9", "--file", str(file))
+            self.assertEqual(rc, 0, out)
+        lines = slice_comments.attempt_lines(self.gh.store.body(self.gh.pin))[1:]
+        self.assertEqual(lines, [f"- 2026-12-10 r9 {old[:8]} review round 1: REJECT",
+                                 f"- 2026-12-10 r9 {new[:8]} review round 2: APPROVE"])
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+
+    def test_an_unfinished_review_file_is_refused(self):
+        file = self.comment.with_name("review.md")
+        for text in ("VERDICT: APPROVE\nREVIEW_DONE\n",
+                     f"HEAD: {self.slice_head}\nVERDICT: APPROVE\n",
+                     f"HEAD: {'0' * 40}\nVERDICT: APPROVE\nREVIEW_DONE\n"):
+            with self.subTest(text):
+                file.write_text(text)
+                rc, out = self.review("--agent", "r9", "--file", str(file))
+                self.assertEqual(rc, 2, out)
+                self.assertEqual(self.gh.writes(), [], out)
+
+    def test_a_merge_without_a_pane_review_says_so_in_the_log(self):
+        self.log(self.approved(self.base_before))
+        none = ("--none", "fold-in of two nits, read by hand", "--head", "feat/9-x")
+        rc, out = self.review(*none)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"- 2026-12-10 {self.slice_head[:8]} no pane review: fold-in of two nits,"
+                      " read by hand\n", self.gh.store.body(self.gh.pin))
+        rc, out = self.close()
+        self.assertEqual(rc, 0, out)
+        # Not a way past a pane's REJECT.
+        self.log(self.approved(self.slice_head).replace("APPROVE", "REJECT"))
+        rc, out = self.review(*none)
+        self.assertEqual(rc, 2, out)
 
     def test_a_partial_met_ticks_only_those_boxes(self):
         rc, out = self.close("--tabs", "w9", "--push")
@@ -293,6 +364,7 @@ class Close(unittest.TestCase):
         # A slice with no commits of its own: nothing to merge, no merge commit.
         self.git(self.wt, "reset", "-q", "--hard", self.base_before)
         self.slice_head = self.base_before
+        self.log(self.approved(self.slice_head))
         rc, out = self.close("--push")
         self.assertEqual(rc, 0, out)
         self.assertIn("already in epic/x with no merge commit", out)

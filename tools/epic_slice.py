@@ -4,6 +4,8 @@
     python3 tools/epic_slice.py close <n> --base <base> --branch <branch> --slug <s>
                                 --met <i,j,...|all> --comment-file <file>
                                 [--tabs <label,...>] [--message <merge subject>] [--push]
+    python3 tools/epic_slice.py review <n> --slug <s> --agent <reviewer> --file <review file>
+    python3 tools/epic_slice.py review <n> --slug <s> --none "<reason>" --head <branch or sha>
     python3 tools/epic_slice.py status <n> --body-file <file> [--rotate]
 
 WHY THIS EXISTS
@@ -36,6 +38,8 @@ Before anything changes, it refuses (exit 2, nothing changed) when:
     version stamps (what merges must be what was accepted);
   - the issue has no pin `<!-- coordinator-pin-<s> -->`, several, or one
     without a "### Attempt log" heading;
+  - that attempt log has no review result for the branch tip, or its last one
+    for that tip is a REJECT (REVIEW below writes them);
   - a --tabs label does not name exactly one tab in the caller's own Herdr
     workspace, or names the caller's own tab.
 
@@ -88,6 +92,23 @@ closure PR body when a slice reverses an earlier decision.
 Exit codes: 0 every step OK; 1 a step failed (the output lists what is left
 to do); 2 refused before anything changed.
 
+REVIEW
+------
+`review <n> --slug <s> --agent <reviewer> --file <file>` writes one round of
+the slice's pane review to the pin's attempt log: "- <date> <reviewer> <head>
+review round <r>: APPROVE" (or REJECT). The head and the verdict come from the
+review file, whose last three lines are `HEAD: <full sha>`, `VERDICT: APPROVE`
+or `VERDICT: REJECT`, and `REVIEW_DONE` (reviewer-brief.md); a file that does
+not end so is refused. The round is one more than the reviews already in the
+log. Run again on the same review it writes nothing.
+
+`review <n> --slug <s> --none "<reason>" --head <branch or sha>` is the way
+through for a head no pane reviewed, such as a fold-in of nits the coordinator
+read: "- <date> <head> no pane review: <reason>". It is refused for a head a
+pane did review. Why: #628 was rejected twice and its log said only "ACCEPT
+5/5" (#634). Exit 0 written or already there, 1 the write failed or is
+unconfirmed, 2 refused with nothing written.
+
 STATUS
 ------
 `status <n> --body-file <file>` writes the coordinator's one evolving status
@@ -131,6 +152,9 @@ EPIC_HISTORY_MARKER = "<!-- agent-status-history -->"
 STATUS_SIZE_BYTES = 20_000
 BOX_RE = re.compile(r"^(\s*[-*+] \[)([ xX])(\])")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
+# The attempt log's review results, as review() writes them.
+REVIEW_RE = re.compile(r"^- \S+ \S+ (?P<head>[0-9a-f]{8}) review round \d+: (?P<result>APPROVE|REJECT)\b")
+NO_REVIEW_RE = re.compile(r"^- \S+ (?P<head>[0-9a-f]{8}) (?P<result>no pane review): \S")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
@@ -237,6 +261,78 @@ def tick(body: str, boxes: list[int], met: list[int]) -> str:
 def box_text(body: str, boxes: list[int]) -> list[str]:
     lines = body.splitlines()
     return [f"{n}. {lines[i].strip()[:90]}" for n, i in enumerate(boxes, 1)]
+
+
+# --- the review result -----------------------------------------------------------
+
+def review_results(pin_body: str) -> list[tuple[str, str]]:
+    """(head, result) of each review line in the Pin's Attempt Log, in order;
+    the result is APPROVE, REJECT or "no pane review"."""
+    found = (REVIEW_RE.match(line) or NO_REVIEW_RE.match(line)
+             for line in slice_comments.attempt_lines(pin_body))
+    return [(m["head"], m["result"]) for m in found if m]
+
+
+def require_review(pin_body: str, issue: int, slug: str, head: str) -> None:
+    """Refused unless the log's last review result for `head` lets it merge."""
+    results = [result for h, result in review_results(pin_body) if h == head[:8]]
+    if not results:
+        raise Refused(f"the attempt log of slice {slug} on #{issue} has no review result for"
+                      f" {head[:8]}; write it with `epic_slice.py review {issue} --slug {slug}"
+                      " --agent <reviewer> --file <review file>`, or, when no pane reviewed that"
+                      f" head, `--none \"<reason>\" --head {head[:8]}`")
+    if results[-1] == "REJECT":
+        raise Refused(f"the last review of {head[:8]} is a REJECT; it goes back to the worker")
+
+
+def read_review(path: Path) -> tuple[str, str]:
+    """(head, verdict) from the last three lines of a finished review file."""
+    if not path.is_file():
+        raise Refused(f"--file {path}: no such file")
+    tail = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()][-3:]
+    m = re.fullmatch(r"HEAD: ([0-9a-f]{40})\nVERDICT: (APPROVE|REJECT)\nREVIEW_DONE", "\n".join(tail))
+    if not m:
+        raise Refused(f"--file {path} does not end in `HEAD: <full sha>`, `VERDICT: APPROVE` or"
+                      " `VERDICT: REJECT`, and `REVIEW_DONE`; the reviewer writes them")
+    return m[1], m[2]
+
+
+def review(args: argparse.Namespace) -> int:
+    """Write one review result to the slice's Attempt Log (REVIEW above)."""
+    try:
+        if args.none is None:
+            name, result = read_review(args.file)
+        else:
+            name, result = args.head, "no pane review"
+        try:
+            head = run(["git", "rev-parse", "--verify", "-q", f"{name}^{{commit}}"])[:8]
+        except StepFailed:
+            raise Refused(f"no commit {name} in this repository") from None
+        done = review_results(slice_comments.find_pin(args.issue, args.slug, attempt_log=True).body)
+        rounds = [entry for entry in done if entry[1] != "no pane review"]
+        if args.none is not None:
+            if any(h == head for h, _ in rounds):
+                raise Refused(f"a pane reviewed {head}; its result is in the attempt log")
+            line = f"- {slice_comments.today()} {head} no pane review: {args.none.strip()}"
+            repeated = (head, result) in done
+        else:
+            line = (f"- {slice_comments.today()} {args.agent} {head} review round"
+                    f" {len(rounds) + 1}: {result}")
+            repeated = rounds[-1:] == [(head, result)]
+        if repeated:
+            print(f"[epic-slice] OK   review: the attempt log already says {result} for {head};"
+                  " left as is")
+            return 0
+    except (Refused, PinError, GitHubError) as err:
+        print(f"[epic-slice] REFUSED: {err}; nothing was written", file=sys.stderr)
+        return 2
+    try:
+        said = slice_comments.append_attempt(args.issue, args.slug, line)
+    except (PinError, GitHubError, slice_comments.UnconfirmedEdit) as err:
+        print(f"[epic-slice] FAIL review: {err}", file=sys.stderr)
+        return 1
+    print(f"[epic-slice] OK   review: {said}: {line}")
+    return 0
 
 
 # --- the close ------------------------------------------------------------------
@@ -357,9 +453,10 @@ def preflight(args: argparse.Namespace) -> Plan:
     boxes = criteria(view["body"])
     met = parse_met(args.met, len(boxes))
     try:
-        slice_comments.find_pin(args.issue, args.slug, attempt_log=True)
+        pin = slice_comments.find_pin(args.issue, args.slug, attempt_log=True)
     except PinError as err:
         raise Refused(str(err)) from None
+    require_review(pin.body, args.issue, args.slug, branch_sha)
     tabs = resolve_tabs([t for t in args.tabs.split(",") if t.strip()]) if args.tabs else []
     print(f"[epic-slice] criteria of #{args.issue}:")
     for line in box_text(view["body"], boxes):
@@ -684,6 +781,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--message", help="merge commit subject (default: Merge #<n>: <branch> into <base>)")
     p.add_argument("--push", action="store_true",
                    help="push <base> after the merge: only under the epic's standing push approval")
+    r = sub.add_parser("review", help="write a review result to the slice's attempt log")
+    r.add_argument("issue", type=int, help="the slice's issue")
+    r.add_argument("--slug", required=True, help="the slice's slug, as in <!-- coordinator-pin-<s> -->")
+    how = r.add_mutually_exclusive_group(required=True)
+    how.add_argument("--file", type=Path, help="the finished review, /tmp/review-<n>-<s>.md")
+    how.add_argument("--none", metavar="REASON", help="no pane reviewed --head, and why")
+    r.add_argument("--agent", help="with --file: the reviewer's agent name")
+    r.add_argument("--head", help="with --none: the branch or commit about to merge")
     s = sub.add_parser("status", help="post or edit the epic's one <!-- agent-status --> comment")
     s.add_argument("issue", type=int, help="the epic's issue")
     s.add_argument("--body-file", required=True, type=Path,
@@ -694,7 +799,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "review":
+        if args.file and (not re.fullmatch(r"\S+", args.agent or "") or args.head):
+            parser.error("review --file needs --agent, one word, and takes the head from the file")
+        if args.none is not None and (not re.fullmatch(r"\S.*", args.none.strip()) or not args.head
+                                      or args.agent):
+            parser.error("review --none needs a one-line reason and --head, and takes no --agent")
+        return review(args)
     if args.command == "status":
         return status(args.issue, args.body_file, args.rotate)
     try:

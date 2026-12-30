@@ -44,7 +44,8 @@ READ FIRST
 - AGENTS.md, for the safety invariants: Architecture Guardrails, and the
   Safety-Critical Rules in `.claude/CLAUDE.md`.
 - `.claude/agents/code-reviewer.md`: the review standard.
-- `docs/ui-copy-voice.md` when the diff touches `data/`: the copy rules.
+- `docs/ui-copy-voice.md` when the diff touches `data/`: the copy rules. Its
+  "Guides" section when the diff touches a `docs/*-guide.md`.
 
 THE DIFF
 `git -C {WORKTREE} diff {BASE}...HEAD`, and `git -C {WORKTREE} log {BASE}..HEAD`.
@@ -92,7 +93,10 @@ the marker. The final file:
 1. Findings, ranked by severity. Each: `file:line`, what is wrong, the bar it
    misses, and your confidence.
 2. What you checked and found correct, each with its evidence.
-3. The verdict, APPROVE or REJECT.
-Its last line is exactly `REVIEW_DONE`. Write that in the draft, then
+3. The head you reviewed and the verdict, one line each with nothing else on
+   it: `HEAD: ` and the full sha (`git -C {WORKTREE} rev-parse HEAD`), then
+   `VERDICT: APPROVE` or `VERDICT: REJECT`. `tools/epic_slice.py review` reads
+   both into the slice's attempt log.
+Its last line, right after the verdict, is exactly `REVIEW_DONE`. Write that in the draft, then
 `mv {REVIEW_FILE}.draft {REVIEW_FILE}` and touch neither file again. The
 renamed file is final; the coordinator's wait ends on it.
