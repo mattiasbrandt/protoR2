@@ -16,7 +16,8 @@
 //      Sabertooth (#580), whose rows sabertooth-and-syren-controls-follow-
 //      the-pick.js proves.
 //   b  While it is visible, the [data-foot-drive-uart] rows (ESC 2's CAN id,
-//      pole pairs) are visible exactly when footDrive.protocol is vesc_uart.
+//      pole pairs, maximum duty) are visible exactly when footDrive.protocol
+//      is vesc_uart.
 //   c  While those show, ESC 2's id box reads empty with "find" when the
 //      saved id is 255, the find value, and the number otherwise.
 //   d  The heads-up "Built from the spec. Not yet run on a droid." is on
@@ -72,8 +73,10 @@ lib.runCheck({
     if (settings) {
       const esc2 = await shown(page, '#foot-esc2-can-id');
       const poles = await shown(page, '#foot-pole-pairs');
+      const duty = await shown(page, '#foot-max-duty');
       report.add('b', 'the VESC UART rows show exactly on vesc_uart',
-        lib.verdict(esc2 === uart && poles === uart), `protocol=${footDrive.protocol} esc2=${esc2} poles=${poles}`);
+        lib.verdict(esc2 === uart && poles === uart && duty === uart),
+        `protocol=${footDrive.protocol} esc2=${esc2} poles=${poles} duty=${duty}`);
       if (uart) {
         const box = await page.evaluate(() => {
           const el = document.getElementById('foot-esc2-can-id');
