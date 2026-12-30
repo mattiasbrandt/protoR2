@@ -1896,15 +1896,16 @@ products:
       source: "1.1, 4.1, 4.2, 4.3, 7.1, 7.4, 8.1, 8.2"
     notes: |
       The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a
-      droid: the support is written from the VESC 6.02 firmware source, and the
-      operator owns no Flipsky Mini V6 MK5 to run it on (#538). It ships
-      Supported, not Tested, once its drivers land; a builder's report is what
+      droid: the support is written from the VESC 6.02 firmware source, re-read
+      at 7.00, and the operator owns no Flipsky Mini V6 MK5 to run it on (#538).
+      It ships Supported, not Tested, once its drivers land; a builder's report is what
       sets confirmed_on_droid (#531).
 
       Product (operator, 2026-12-05, #531): the Flipsky Mini V6 MK5 only
-      (USD 67, firmware 6.02, hardware name 60_MK5, the Trampa VESC 6 hwconf),
-      on firebeetle2 only. The Mini FSESC6.7 PRO, the part builders have long
-      called a "mini V6", is out of scope: it ships firmware 5.2, Flipsky tells
+      (USD 67, listed with firmware 6.02, hardware name 60_MK5, the Trampa VESC 6
+      hwconf), on firebeetle2 only. protoR2 recommends VESC 7.00, the latest
+      stable release (operator, 2026-12-30, #624). The Mini FSESC6.7 PRO, the
+      part builders have long called a "mini V6", is out of scope: it ships firmware 5.2, Flipsky tells
       owners not to update it, and the kill switch and telemetry status bit 21
       need firmware >= 5.03. The Dual FSESC6.7 Plus is out of scope too.
 
@@ -2002,7 +2003,7 @@ products:
         pole count, current limits, app_to_use (APP_UART, or APP_PPM_UART /
         APP_ADC_UART, documented beside the baud), the timeout and its brake
         current, the kill switch, all in VESC Tool before the droid moves;
-      - VESC Tool must match the firmware (6.02 for the Flipsky Mini V6 MK5);
+      - VESC Tool must match the firmware (7.00 for the Flipsky Mini V6 MK5);
       - a 4S (14 V) minimum pack, which may not be the droid's battery;
       - over UART, a CAN cable between the two ESCs and a CAN id each;
       - a driver that must not block on a request/response protocol;

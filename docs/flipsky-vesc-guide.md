@@ -2,10 +2,11 @@
 
 How to set up and wire two **Flipsky Mini V6 MK5** ESCs as protoR2's Foot
 Drive, one per foot, from the first wire to a wheels-up test. It is Supported,
-not Tested: built from the VESC 6.02 firmware source, not yet run on a droid,
-and on FireBeetle 2 only. Every line here about what an ESC or a motor itself
-does is *expected, unverified*, and values marked *untested* are where to
-begin, not settled numbers.
+not Tested: built from the VESC firmware source, not yet run on a droid, and
+on FireBeetle 2 only. protoR2 recommends VESC **7.00**, the latest stable
+release; the ESC is listed with 6.02. Every line here about what an ESC or a
+motor itself does is *expected, unverified*, and values marked *untested* are
+where to begin, not settled numbers.
 
 The facts and their sources are in the
 [Flipsky Mini V6 MK5 spec sheet](spec-sheets/flipsky-vesc-foot-drive.md).
@@ -31,15 +32,21 @@ running droid is what moves this product from Supported to Tested.
 ## VESC Tool, step by step
 
 Settings are named by their VESC Tool label, with the firmware name beside it.
-The labels come from VESC Tool's own 6.02 parameter files.
+The labels come from VESC Tool's own 7.00 parameter files.
 
-1. **Motor detection and FOC tuning** first, per motor, wheels off the ground. Without it the
-   ESC cannot run the motor at all (spec sheet 1).
-2. **The app.** For R/C PWM or VESC UART, below.
-3. **The smoothness values**, below.
-4. **Write each configuration, then read it back** from the ESC and check every
+1. **Update both ESCs to VESC 7.00** first, with the firmware made for that
+   exact board: pick the one VESC Tool shows for the connected ESC. Which
+   hardware name a shipped unit reports has not been read (spec sheet 6.4).
+   An update may put the settings back to their defaults; whether a 6.02
+   ESC's settings survive it is `UNKNOWN` (spec sheet 7.7). Do the setup after
+   the update.
+2. **Motor detection and FOC tuning**, per motor, wheels off the ground.
+   Without it the ESC cannot run the motor at all (spec sheet 1).
+3. **The app.** For R/C PWM or VESC UART, below.
+4. **The smoothness values**, below.
+5. **Write each configuration, then read it back** from the ESC and check every
    value before driving.
-5. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
+6. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
    each foot turns the way the stick says, then press the estop and watch how
    both feet stop.
 
@@ -104,7 +111,7 @@ The labels come from VESC Tool's own 6.02 parameter files.
 
 ## Smooth driving
 
-Read at VESC `release_6_02` (spec sheet 8.1, 8.2). The advice is *untested*.
+Read at VESC `release_7_00` (spec sheet 8.1, 8.2). The advice is *untested*.
 
 | VESC Tool label | Firmware name | Default | Advice |
 |---|---|---|---|
@@ -184,8 +191,8 @@ timestamp before relying on a number. They use Flipsky 4.20 and 6.7 ESCs over
 R/C PWM, **not the Mini V6 MK5**. Their Padawan360 and Arduino material is left
 out on purpose.
 
-Lines marked **[protoR2]** come from the spec sheet or the VESC 6.02 source, not
-from the talk.
+Lines marked **[protoR2]** come from the spec sheet or the VESC source, not from
+the talk.
 
 ### Aim
 
@@ -214,19 +221,18 @@ Smooth, slow and steady acceleration and steering. Not speed.
 ### VESC Tool
 
 1. **Battery power on first.** USB does not connect without it. (1:00:02)
-2. **Do not update the firmware.** (1:01:07) **[protoR2]** We support 6.02.
-3. **Set the battery cells correctly:** 5 for an 18 V pack, 6 for 24 V. A wrong
+2. **Set the battery cells correctly:** 5 for an 18 V pack, 6 for 24 V. A wrong
    count made detection fail. (1:14:13)
-4. **Set motor poles.** Their 4-inch motor has 20. (5:59) **[protoR2]** Our
+3. **Set motor poles.** Their 4-inch motor has 20. (5:59) **[protoR2]** Our
    Setting is pole *pairs*, so 10.
-5. **Turn the motor temperature sensor off.** (1:12:16)
-6. **Wheels off the ground, then run detection.** It must report **Hall
+4. **Turn the motor temperature sensor off.** (1:12:16)
+5. **Wheels off the ground, then run detection.** It must report **Hall
    sensors**. "Sensorless" means a wiring fault and bad cogging at low speed.
    (1:13:30)
-7. **Input: PPM, control type: duty cycle.** It gave the best low-speed control.
+6. **Input: PPM, control type: duty cycle.** It gave the best low-speed control.
    PID speed control was jerky. (1:21:03) **[protoR2]** Use this for R/C PWM.
    For VESC UART the app must be UART.
-8. **Save the motor and app configs** and load them into the second ESC. Then
+7. **Save the motor and app configs** and load them into the second ESC. Then
    invert one motor. (1:40:34) **[protoR2]** Only if both motors are wired in
    the same order, and reverse the foot in protoR2's Foot Drive Settings
    instead (Copying ESC 1 to ESC 2, above).
@@ -245,6 +251,9 @@ Smooth, slow and steady acceleration and steering. Not speed.
 
 ### Where protoR2 differs from the talk
 
+- **We update the firmware.** The talk advises against it (1:01:07), for the
+  4.20 and 6.7 ESCs they run. For the MK5 protoR2 recommends VESC 7.00 (VESC
+  Tool, step by step, above).
 - **Pulses stay at 1.0 / 1.5 / 2.0 ms.** Do not copy the false maximum pulse
   used to limit speed. (1:19:28)
 - **The "500 ms failsafe" in the talk is not the signal timeout.** That is

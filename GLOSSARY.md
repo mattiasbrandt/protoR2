@@ -311,7 +311,7 @@ What turns the droid's one speed-and-steer command into one command per foot, fo
 _Avoid_: steering mixer, differential, tank mix, invert flag for a foot
 
 **Flipsky Mini V6 MK5**:
-The Flipsky **Foot Drive** product protoR2 supports, a VESC 6 ESC on VESC 6.02 firmware, one per foot, on firebeetle2 only. It is connected by R/C servo pulse, or by VESC UART with the second ESC reached over CAN. A builder picks it in the **Component Picker**; the hoverboard stays the default (#531). Other Flipsky V6 models, the Mini FSESC6.7 PRO and the Dual FSESC6.7 Plus among them, are not it. Prose names it in full; code identifiers name its backend `flipsky_vesc` (`PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC`) (operator, 2026-12-05).
+The Flipsky **Foot Drive** product protoR2 supports, a VESC 6 ESC listed with VESC 6.02 firmware, with 7.00 the recommended release, one per foot, on firebeetle2 only. It is connected by R/C servo pulse, or by VESC UART with the second ESC reached over CAN. A builder picks it in the **Component Picker**; the hoverboard stays the default (#531). Other Flipsky V6 models, the Mini FSESC6.7 PRO and the Dual FSESC6.7 Plus among them, are not it. Prose names it in full; code identifiers name its backend `flipsky_vesc` (`PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC`) (operator, 2026-12-05).
 _Avoid_: bare "MK5" (too generic to name anything), Mini V6 (names two products), "Flipsky VESC" or VESC alone for the product
 
 **Component Picker**:
