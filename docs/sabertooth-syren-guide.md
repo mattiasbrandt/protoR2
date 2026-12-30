@@ -2,7 +2,8 @@
 
 How to set up and wire a **Sabertooth 2x32** (or a 2x25 V2) on the feet and a
 **SyRen 10** on the dome for protoR2. Both are Supported, not Tested: nobody has
-run them on a droid yet. The facts and their sources are in the
+run them on a droid yet, so what the controllers themselves do is still to be
+confirmed. The facts and their sources are in the
 [Sabertooth and SyRen spec sheet](spec-sheets/sabertooth-syren-packet-serial.md),
 which wins if the two disagree.
 
@@ -64,15 +65,16 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 ## Power and start-up
 
 - Power the SyRen together with the Body Controller. A SyRen 10 or a 2x25 V1
-  sets its serial speed once, from the first signal it hears after power-up, so
-  a SyRen powered up on its own ignores the droid until the droid restarts.
-- The board's serial output can flicker while it starts; the controller can take
-  that as its speed signal and ignore the droid until you power it off and on.
+  sets its serial speed once, from a special byte the droid sends as it starts,
+  so a SyRen powered up on its own ignores the droid until the droid restarts.
+- The board's serial output can flicker while it starts, and the controller can
+  mistake that for the special byte. It then ignores the droid until you power
+  it off and on.
 - Fit a 10k resistor from S1, the serial input, to 0V, the controller's ground.
   Printed Droid, ShadowMD and Padawan360 all give it, for a dome that moves by
   itself after power-up: treat it as required.
-- The SyRen hears the feet's commands and the dome's stops before the byte it
-  sets its speed from. Unproven that it still picks the right speed: after a
+- The SyRen hears the feet's commands and the dome's stops before that special
+  byte. Unproven that it still picks the right speed: after a
   cold power-up, check that the dome turns.
 - Never power the board from the SyRen's 5V terminal. It gives 100 mA, and only
   10 mA above 12.6 V.
@@ -81,8 +83,8 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 
 - For a hard dome stop on either board, wire the SyRen in R/C mode to the dome
   pin (DOME on the Artoo PCB, GPIO 48 on FireBeetle 2;
-  [No Sabertooth?](#no-sabertooth)). On FireBeetle 2, also fit the
-  [stop wire](#the-optional-stop-wire).
+  [No Sabertooth?](#no-sabertooth)). The [stop wire](#the-optional-stop-wire)
+  is for controllers on the serial wire.
 - Whether a timeout brakes the motors or lets them run free is unknown (spec
   sheet [Open Item 3](spec-sheets/sabertooth-syren-packet-serial.md#12-open-items)).
   It matters on a slope.
@@ -119,7 +121,8 @@ controller's stop input, separate from the serial wire.
 - If the drive software freezes, the stop wire stays as it was until the
   watchdog restarts the board. An estop or a lost radio still takes it low.
 - Fit a pull-down, a resistor from the stop wire to 0V, at the controllers' end,
-  so they stop while the board's reset button is held ([pin map](pin_map.md)).
+  so they stay stopped whenever the board is not running yet: while it starts,
+  restarts or is held in reset ([pin map](pin_map.md)).
   A 2x25 or SyRen holds S2 high inside, and the pull-down must outweigh that.
   Unproven: hold the board's reset button and check that the controller stops.
 - The manuals say neither how strongly S2 is held high nor to what voltage. At
@@ -128,8 +131,8 @@ controller's stop input, separate from the serial wire.
   [Open Item 9](spec-sheets/sabertooth-syren-packet-serial.md#12-open-items)).
 - A 2x32's manual ties A1 and A2 to 5 V for its motors to run. The stop wire
   takes the place of that 5 V: never both.
-- Whether a 2x32 runs on the board's 3.3 V is unproven: check that the feet run
-  with the stop wire high.
+- Whether a 2x32 runs on the board's 3.3 V is unproven: with the wheels off the
+  ground, check that the feet run with the stop wire high.
 - A 2x32's S2 is its own serial output. Never tie it to the stop wire or to a
   SyRen's S2.
 

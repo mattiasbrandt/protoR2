@@ -67,8 +67,8 @@ Settings are named by their VESC Tool label, with the firmware name beside it.
   The firmware default is UART, which ignores the servo signal. What a shipped
   unit is set to is `UNKNOWN` (spec sheet 13, item 1).
 - **Control Type** (`ctrl_type`): Duty Cycle, not Duty Cycle No Reverse. Duty
-  is the share of battery power sent to the motor, and protoR2 commands it,
-  forward and reverse. The default is Off (spec sheet 8.2).
+  is how much of the battery's voltage reaches the motor, as a percentage, and
+  protoR2 commands it, forward and reverse. The default is Off (spec sheet 8.2).
 - **Pulselength Start / Center / End** (`pulse_start`, `pulse_center`,
   `pulse_end`): 1.0 / 1.5 / 2.0 ms, the defaults. protoR2 sends exactly these:
   1.5 ms is the stop pulse, and 1.0 and 2.0 ms are full reverse and full
