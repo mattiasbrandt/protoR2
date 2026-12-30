@@ -878,7 +878,9 @@ http GET /api/config > short-body-after-config.json
 # speed preset is left on Normal, and the droid out of Stationary, which
 # set-mode saves. The receiver stays none and the Foot Drive the hoverboard,
 # switched on, as the first row left them. Sleep Mode needs no row: nothing
-# on the drive path reads it (driveMoveBlocked(), src/tasks/drive.cpp).
+# on the drive path reads it (driveMoveBlocked() in src/web/api_drive.cpp,
+# and src/tasks/drive.cpp). If a ramp or stop row stopped part way, run
+# the last row, smooth-drive-back-to-defaults: what those rows set is saved.
 # =============================================================================
 
 # #626 #627 - Smooth Drive is off on a controller updated from the
@@ -886,10 +888,13 @@ http GET /api/config > short-body-after-config.json
 # defaults (src/config_settings.cpp): drive.timeToSpeedMs 0, timeToStopMs 0,
 # timeToFullTurnMs 0, steeringLimitPct 100, responseCurvePct 0.
 # No Maximum duty here: artoo_esp32 carries no Flipsky Mini V6 MK5.
-# Run it straight after the flash, before any row below writes them. A board
-# that already ran this epic's firmware has its own values and answers
-# nothing about an update.
+# The config kept before the flash shows the droid's own Settings came
+# through: every field it has must read the same after, beside the new ones
+# at their defaults. Run it before any row below writes them. A board that
+# already ran this epic's firmware has its own values and answers nothing
+# about an update.
 @row 630 smooth-drive-is-off-after-the-update-on-the-artoo
+http GET /api/config > smooth-before-update-artoo-config.json
 pause Flash this image, firmware AND filesystem, over the previous release (not over an epic/smooth-drive build), let it boot, re-attach, then press Enter
 send system.status.health
 http GET /api/status > smooth-after-update-artoo-status.json
@@ -934,17 +939,22 @@ http GET /api/config > smooth-back-off-artoo-config.json
 # clamps (350 from the factory; every read carries speedLimitMax). Time to
 # speed 5000 ms takes speed from 0 to L in 5 s, L/250 a 20 ms tick (70 a
 # second at 350), and Time to full turn 2000 ms takes steer to L in 2 s.
-# The move is sent three times, six reads apart: a command stays valid for
-# the web control timeout, set to 5000 ms here, and six reads take well under
-# that (3.6 s at 0.6 s a read), while the same command again changes no
-# target, so the ramp goes on. Eighteen reads take at least 2.7 s, so speed
-# is at 0.54 L or more when the row acts, and steer at L.
+# The moves and the stops are http steps too, POST /api/drive, /api/estop
+# and /api/web-control/disable, the same firmware calls the Console makes:
+# paced and bounded, they need no Console record, and a record lost on the
+# P4 would hold a send for its 8 s timeout and leave the row deciding
+# nothing. The move is sent three times, six reads apart: a command stays
+# valid for the web control timeout, set to 5000 ms here, and six reads and
+# a POST take well under that (4.2 s at 0.6 s a step), while the same
+# command again changes no target, so the ramp goes on. The twenty steps
+# after the first move take at least 3.0 s, so speed is at 0.6 L or more
+# when the row acts, and steer at L.
 
 # #626 - a ramp up and down in the real 50 Hz loop. Speed climbs over the
 # reads after each move, about 70 a second at L 350 (the reads' uptimeMs
 # says how far apart they are), and steer 2.5 times as fast, to L. Then an
 # ordinary zero, a stick let go: with Time to stop 2000 ms speed falls L in
-# 2 s (v/L x 2000 ms from v, so 1.1 s or more from 0.54 L) and steer falls
+# 2 s (v/L x 2000 ms from v, so 1.2 s or more from 0.6 L) and steer falls
 # over Time to full turn, 2000 ms from L; at 0.15 s or more a read, the
 # sixteen reads after it take 2.4 s or more, and the last ones read 0, 0.
 # Reads that climb, then fall, then 0: the ramp ran on the droid.
@@ -955,28 +965,28 @@ send system.action.set-mode mode=driving
 send drive.action.speed-preset-normal preset=normal
 http POST /api/config timeToSpeedMs=5000 timeToStopMs=2000 timeToFullTurnMs=2000 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=5000
 http GET /api/status
-send drive.action.move speed=600 steer=600
+http POST /api/drive speed=600 steer=600
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
-send drive.action.move speed=600 steer=600
+http POST /api/drive speed=600 steer=600
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
-send drive.action.move speed=600 steer=600
+http POST /api/drive speed=600 steer=600
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
 http GET /api/status
-send drive.action.move speed=0 steer=0
+http POST /api/drive speed=0 steer=0
 http GET /api/status
 http GET /api/status
 http GET /api/status
@@ -996,3 +1006,11 @@ http GET /api/status
 http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
 http GET /api/status
 
+
+# #630 - back to the defaults: Smooth Drive off, the web control timeout at
+# its default 500 ms, and a read to show it. Each ramp and
+# stop row ends this way; run this one when such a row stopped part way,
+# since what it set is saved.
+@row 630 smooth-drive-back-to-defaults-on-the-artoo
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
+http GET /api/config
