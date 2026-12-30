@@ -373,6 +373,12 @@ struct RobotState {
     // such a zero is not a stop. Raises no failsafe layer and is in no status
     // frame: webDriveExpired, below, is the browser's failsafe (#394).
     bool driveContactLost;
+    // The Foot Drive holds the feet at zero and the resolved command it holds
+    // back is not zero (#630): driveOutputSpeed and driveOutputSteer read 0,
+    // and this keeps "driving" (include/drive_motion.h) true for its readers.
+    // A failsafe or a stop now zeroes that command, so neither sets it.
+    // Written by DriveTask with the output.
+    bool driveCommandHeld;
     bool estop;
     bool sbusSignalLost;
     bool sbusHwFailsafe;

@@ -189,6 +189,9 @@ void driveTask(void* pvParameters) {
         // one starts the ramp from zero. It raises no failsafe and is no stop
         // now, so nothing else below reads it but the mirror.
         const bool feetHeld = backend.feetHeld != nullptr && backend.feetHeld();
+        // The resolved command, before the shaper replaces it: what the hold
+        // keeps from the feet. A failsafe or a stop now has made it zero.
+        const bool commandHeld = feetHeld && (driveOut.speed != 0 || driveOut.steer != 0);
         const DriveShaperSettings shaping = {
             .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
             .timeToStopMs = runtimeCfg.drive.timeToStopMs,
@@ -223,6 +226,7 @@ void driveTask(void* pvParameters) {
         // In the same section as the zero it explains, so a reader never sees
         // the one without the other.
         robotState.driveContactLost = driveOut.deadManStop || feetHeld;
+        robotState.driveCommandHeld = commandHeld;
 #if PA_CAP_FOOT_KILL_LINE
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or

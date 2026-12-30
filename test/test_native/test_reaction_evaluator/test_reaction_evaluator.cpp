@@ -6,7 +6,7 @@
 // press released when its binding is no longer read, and a Reaction's state
 // kept by its place's change stamp (ADR 0070, amended 2026-10-10, #490); and
 // a stop the droid did not make - contact lost - is not a hard stop or a
-// rest (#630).
+// rest; and a command the Foot Drive holds back is still driving (#630).
 //
 // The condition is RC_BINDING_DROID_SPEED - the resolved drive speed at or
 // over the threshold - because it needs nothing but ReactionInputs.driveSpeed
@@ -30,6 +30,12 @@ struct Rig {
     uint16_t stamps[REACTION_SLOT_MAX];
     ReactionOutput out;
     uint32_t nowMs;
+    // What the next ticks read besides the speed: the sound module's state,
+    // and whether the Foot Drive is holding a command back.
+    uint8_t audioPlayState;
+    bool commandHeld;
+    // Whether arm 1's toggle counts as opening a body Part.
+    bool arm1OpensPart;
 
     void begin() {
         reactionEvaluatorInit(&ev);
@@ -39,6 +45,9 @@ struct Rig {
         }
         out = {};
         nowMs = 1000;
+        audioPlayState = 0;
+        commandHeld = false;
+        arm1OpensPart = false;
     }
 
     // One tick at this drive speed, REACTION_TICK_MS after the last. Every
@@ -48,10 +57,15 @@ struct Rig {
         in.nowMs = nowMs;
         in.driveSpeed = speed;
         in.failsafeHold = failsafeHold;
-        in.audioPlayState = 0;
+        in.audioPlayState = audioPlayState;
+        in.driveCommandHeld = commandHeld;
+        const bool armOpens = arm1OpensPart;
         reactionEvaluatorTick(
             &ev, bindings, stamps, REACTION_SLOT_MAX, in,
-            [](RobotActionId, const char*) { return false; }, &out);
+            [armOpens](RobotActionId target, const char*) {
+                return armOpens && target == SERVO_ACTION_ARM1_TOGGLE;
+            },
+            &out);
         for (uint8_t i = 0; i < out.count; ++i) {
             reactionEvaluatorFired(&ev, out.firings[i]);
         }
@@ -214,6 +228,49 @@ void test_a_stop_with_contact_lost_is_neither_a_hard_stop_nor_rest(void) {
     }
 }
 
+// A command the Foot Drive holds back (the feet held at zero while VESC UART
+// waits for an ESC) counts as driving for as long as it is held, the output
+// reading zero all the while, and for DRIVE_SETTLE_MS after it.
+void test_a_command_held_back_counts_as_driving(void) {
+    DriveMotion motion = {};
+    DriveMotionReading held = {};
+    held.commandHeld = true;
+    const DriveMotionReading idle = {};
+    uint32_t t = 1000;
+    for (; t < 1000 + 3 * DRIVE_SETTLE_MS; t += REACTION_TICK_MS) {
+        TEST_ASSERT_TRUE_MESSAGE(driveMotionIsDriving(&motion, held, t), "a held command is not driving");
+    }
+    const uint32_t lastHeld = t - REACTION_TICK_MS;
+    for (; t < lastHeld + DRIVE_SETTLE_MS; t += REACTION_TICK_MS) {
+        TEST_ASSERT_TRUE_MESSAGE(driveMotionIsDriving(&motion, idle, t), "the settle after it ended early");
+    }
+    TEST_ASSERT_FALSE(driveMotionIsDriving(&motion, idle, t));
+}
+
+// A Reaction that opens a body Part does not fire while a command is held
+// back, however long past DRIVE_SETTLE_MS: when the hold ends the droid drives
+// off. With the feet held and no command it fires.
+void test_a_body_part_stays_shut_while_a_command_is_held_back(void) {
+    for (int commanded = 1; commanded >= 0; --commanded) {
+        Rig rig;
+        rig.begin();
+        rig.arm1OpensPart = true;
+        rig.bindings[0] = makeRcReactionBinding(RC_BINDING_DROID_TRACK, 1, SERVO_ACTION_ARM1_TOGGLE,
+                                                nullptr, 0, 1);
+        rig.tick(0);
+        rig.commandHeld = commanded != 0;
+        rig.hold(0, DRIVE_SETTLE_MS + 1000);
+        rig.audioPlayState = 1;
+        rig.tick(0);
+        if (commanded) {
+            TEST_ASSERT_FALSE_MESSAGE(rig.pressed(0), "a body Part opened under a held command");
+            TEST_ASSERT_EQUAL_UINT16(1, rig.ev.slots[0].refusals);
+        } else {
+            TEST_ASSERT_TRUE_MESSAGE(rig.pressed(0), "with no command the Reaction did not fire");
+        }
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_a_reaction_waits_out_its_quiet_period);
@@ -222,5 +279,7 @@ int main(void) {
     RUN_TEST(test_an_edited_reaction_starts_afresh);
     RUN_TEST(test_an_unchanged_reaction_keeps_its_quiet_period_across_a_save);
     RUN_TEST(test_a_stop_with_contact_lost_is_neither_a_hard_stop_nor_rest);
+    RUN_TEST(test_a_command_held_back_counts_as_driving);
+    RUN_TEST(test_a_body_part_stays_shut_while_a_command_is_held_back);
     return UNITY_END();
 }

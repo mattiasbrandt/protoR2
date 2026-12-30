@@ -97,6 +97,10 @@ struct ReactionInputs {
     bool failsafeHold;
     int16_t driveSpeed;  // the resolved drive output, as DriveTask sent it
     int16_t driveSteer;
+    // A command the Foot Drive holds back: driving, though the output reads
+    // 0 (include/drive_motion.h). Not a speed and not a stop, so the motion
+    // and the speed Reaction read the output only.
+    bool driveCommandHeld;
     bool feedbackSupported;  // the drive backend reports readings back at all
     bool feedbackValid;      // and one arrived recently enough to be true
     int16_t wheelSpeedL;     // RPM
@@ -437,7 +441,7 @@ inline void reactionEvaluatorTick(ReactionEvaluator* ev, const RcTriggerBinding*
     reactionTrackMotion(&ev->motion, in);
 
     const DriveMotionReading reading = {in.driveSpeed, in.driveSteer, in.feedbackValid,
-                                        in.wheelSpeedL, in.wheelSpeedR};
+                                        in.wheelSpeedL, in.wheelSpeedR, in.driveCommandHeld};
     const bool driving = driveMotionIsDriving(&ev->drive, reading, in.nowMs);
     const bool drivingBegan = driving && !ev->wasDriving;
     ev->wasDriving = driving;
