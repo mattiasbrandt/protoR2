@@ -291,6 +291,20 @@ review that reads the words and not the layout has read half the page.
     carries nothing the word beside it did not. `make check-surface-anatomy`
     fails on a pictograph in `data/` and on a `<use>` that names no symbol.
 
+## Guides (`docs/*-guide.md`)
+
+A guide walks a builder through fitting and setting up a product. The register
+above holds; a guide may run longer than a note, and these rules are its own:
+
+- **The reader builds a droid and has never read firmware source.** Name what
+  they see, hold or type, not the code behind it.
+- **No ticket numbers, and no number that goes stale or reads as a version.** A
+  product named "4.20" looks like a release: name it so nobody can take it for
+  one.
+- **Say what a source is before citing it**: "a YouTube video", not "the talk".
+- **Other makers' products: only what matters for protoR2.** How their tools
+  and updates work is theirs to document. The served pages say the least.
+
 ## Not our vocabulary
 
 The honesty wording of a simulator — "not simulated", "stands in", "simulator

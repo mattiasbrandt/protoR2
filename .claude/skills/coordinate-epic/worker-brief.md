@@ -198,6 +198,8 @@ no exact button labels or copy strings, no click-by-click paths, no line
 numbers into source, no counts that move with every slice. Keep what a
 feature does, safety, hardware facts, commands, and API contracts. Cut a
 stale UI detail rather than patch it.
+A slice that touches a `docs/*-guide.md` follows `docs/ui-copy-voice.md`
+"Guides": read it before you write.
 
 BOUNDARIES
 - Operate ONLY inside {WORKTREE}. Never edit, checkout, stash, restore, or

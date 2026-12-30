@@ -728,6 +728,8 @@ wrong with a minor UI change.
 ## Change Hygiene
 
 - Write proper, quality code — not quick fixes. If the right solution is larger, do it right.
+- Recommend the latest stable version of any firmware, tool or library. An older one needs a
+  clear, crucial, written reason.
 - Clean up after yourself: remove orphaned imports, variables, and functions your changes leave unused.
   Do not remove pre-existing dead code unless asked.
 - Preserve useful code comments. Remove or update them only when factually incorrect,
