@@ -519,7 +519,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         false,  // requires_web_control
         true,  // safety_critical
         967,  // help_offset
-        116,  // help_length
+        155,  // help_length
         NULL,  // fields
         true,  // is_query
         false,  // read_only
@@ -536,7 +536,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1084,  // help_offset
+        1123,  // help_offset
         129,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -554,7 +554,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1214,  // help_offset
+        1253,  // help_offset
         143,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -572,7 +572,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1358,  // help_offset
+        1397,  // help_offset
         171,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -590,7 +590,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1530,  // help_offset
+        1569,  // help_offset
         159,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -608,7 +608,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1690,  // help_offset
+        1729,  // help_offset
         145,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -626,7 +626,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1836,  // help_offset
+        1875,  // help_offset
         151,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -644,7 +644,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        1988,  // help_offset
+        2027,  // help_offset
         148,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -662,7 +662,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2137,  // help_offset
+        2176,  // help_offset
         89,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -680,7 +680,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2227,  // help_offset
+        2266,  // help_offset
         99,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -698,7 +698,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2327,  // help_offset
+        2366,  // help_offset
         125,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -716,7 +716,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2453,  // help_offset
+        2492,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -734,7 +734,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2564,  // help_offset
+        2603,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -752,7 +752,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2697,  // help_offset
+        2736,  // help_offset
         102,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -770,7 +770,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2800,  // help_offset
+        2839,  // help_offset
         93,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -788,7 +788,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2894,  // help_offset
+        2933,  // help_offset
         103,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -806,7 +806,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        2998,  // help_offset
+        3037,  // help_offset
         104,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -824,7 +824,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3103,  // help_offset
+        3142,  // help_offset
         128,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -842,7 +842,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3232,  // help_offset
+        3271,  // help_offset
         107,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -860,7 +860,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3340,  // help_offset
+        3379,  // help_offset
         123,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -878,7 +878,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3464,  // help_offset
+        3503,  // help_offset
         106,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -896,7 +896,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3571,  // help_offset
+        3610,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -914,7 +914,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3684,  // help_offset
+        3723,  // help_offset
         114,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -932,7 +932,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3799,  // help_offset
+        3838,  // help_offset
         103,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -950,7 +950,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        3903,  // help_offset
+        3942,  // help_offset
         137,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -968,7 +968,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4041,  // help_offset
+        4080,  // help_offset
         128,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -986,7 +986,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4170,  // help_offset
+        4209,  // help_offset
         167,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1004,7 +1004,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4338,  // help_offset
+        4377,  // help_offset
         115,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1022,7 +1022,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4454,  // help_offset
+        4493,  // help_offset
         116,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1040,7 +1040,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4571,  // help_offset
+        4610,  // help_offset
         119,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1058,7 +1058,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4691,  // help_offset
+        4730,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1076,7 +1076,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4804,  // help_offset
+        4843,  // help_offset
         99,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1094,7 +1094,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        4904,  // help_offset
+        4943,  // help_offset
         122,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1112,7 +1112,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5027,  // help_offset
+        5066,  // help_offset
         95,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1130,7 +1130,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5123,  // help_offset
+        5162,  // help_offset
         96,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1148,7 +1148,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5220,  // help_offset
+        5259,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1166,7 +1166,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5313,  // help_offset
+        5352,  // help_offset
         88,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1184,7 +1184,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5402,  // help_offset
+        5441,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1202,7 +1202,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5515,  // help_offset
+        5554,  // help_offset
         155,  // help_length
         g_fields_dome_status_current,  // fields
         true,  // is_query
@@ -1220,7 +1220,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5671,  // help_offset
+        5710,  // help_offset
         252,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1238,7 +1238,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        5924,  // help_offset
+        5963,  // help_offset
         307,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1256,7 +1256,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6232,  // help_offset
+        6271,  // help_offset
         242,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1274,7 +1274,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6475,  // help_offset
+        6514,  // help_offset
         151,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1292,7 +1292,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6627,  // help_offset
+        6666,  // help_offset
         126,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1310,7 +1310,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6754,  // help_offset
+        6793,  // help_offset
         119,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1328,7 +1328,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6874,  // help_offset
+        6913,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1346,7 +1346,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        6987,  // help_offset
+        7026,  // help_offset
         144,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1364,7 +1364,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        7132,  // help_offset
+        7171,  // help_offset
         171,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1382,7 +1382,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        7304,  // help_offset
+        7343,  // help_offset
         319,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1400,7 +1400,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        7624,  // help_offset
+        7663,  // help_offset
         146,  // help_length
         g_fields_dome_api_get_sequence_last_run,  // fields
         true,  // is_query
@@ -1418,7 +1418,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        7771,  // help_offset
+        7810,  // help_offset
         160,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1436,7 +1436,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        7932,  // help_offset
+        7971,  // help_offset
         180,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1454,7 +1454,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        8113,  // help_offset
+        8152,  // help_offset
         185,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -1472,7 +1472,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        8299,  // help_offset
+        8338,  // help_offset
         258,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1490,7 +1490,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        8558,  // help_offset
+        8597,  // help_offset
         157,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1508,7 +1508,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        8716,  // help_offset
+        8755,  // help_offset
         164,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1526,7 +1526,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        8881,  // help_offset
+        8920,  // help_offset
         151,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1544,7 +1544,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9033,  // help_offset
+        9072,  // help_offset
         103,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1562,7 +1562,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9137,  // help_offset
+        9176,  // help_offset
         86,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1580,7 +1580,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9224,  // help_offset
+        9263,  // help_offset
         99,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1598,7 +1598,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9324,  // help_offset
+        9363,  // help_offset
         96,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1616,7 +1616,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9421,  // help_offset
+        9460,  // help_offset
         107,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1634,7 +1634,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9529,  // help_offset
+        9568,  // help_offset
         104,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1652,7 +1652,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9634,  // help_offset
+        9673,  // help_offset
         106,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1670,7 +1670,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9741,  // help_offset
+        9780,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1688,7 +1688,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9852,  // help_offset
+        9891,  // help_offset
         101,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1706,7 +1706,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        9954,  // help_offset
+        9993,  // help_offset
         114,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1724,7 +1724,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10069,  // help_offset
+        10108,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1742,7 +1742,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10162,  // help_offset
+        10201,  // help_offset
         94,  // help_length
         g_fields_sound_api_get_catalog,  // fields
         true,  // is_query
@@ -1760,7 +1760,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10257,  // help_offset
+        10296,  // help_offset
         123,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1778,7 +1778,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10381,  // help_offset
+        10420,  // help_offset
         150,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1796,7 +1796,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10532,  // help_offset
+        10571,  // help_offset
         109,  // help_length
         g_fields_sound_api_get_mood_map,  // fields
         true,  // is_query
@@ -1814,7 +1814,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10642,  // help_offset
+        10681,  // help_offset
         202,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1832,7 +1832,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        10845,  // help_offset
+        10884,  // help_offset
         172,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1850,7 +1850,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11018,  // help_offset
+        11057,  // help_offset
         133,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1868,7 +1868,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11152,  // help_offset
+        11191,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1886,7 +1886,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11245,  // help_offset
+        11284,  // help_offset
         106,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1904,7 +1904,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11352,  // help_offset
+        11391,  // help_offset
         94,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1922,7 +1922,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11447,  // help_offset
+        11486,  // help_offset
         77,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1940,7 +1940,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11525,  // help_offset
+        11564,  // help_offset
         82,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1958,7 +1958,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11608,  // help_offset
+        11647,  // help_offset
         93,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1976,7 +1976,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11702,  // help_offset
+        11741,  // help_offset
         89,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -1994,7 +1994,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11792,  // help_offset
+        11831,  // help_offset
         90,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2012,7 +2012,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11883,  // help_offset
+        11922,  // help_offset
         105,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2030,7 +2030,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        11989,  // help_offset
+        12028,  // help_offset
         93,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2048,7 +2048,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12083,  // help_offset
+        12122,  // help_offset
         99,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2066,7 +2066,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12183,  // help_offset
+        12222,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2084,7 +2084,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12276,  // help_offset
+        12315,  // help_offset
         89,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2102,7 +2102,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12366,  // help_offset
+        12405,  // help_offset
         86,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2120,7 +2120,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12453,  // help_offset
+        12492,  // help_offset
         101,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2138,7 +2138,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12555,  // help_offset
+        12594,  // help_offset
         80,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2156,7 +2156,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12636,  // help_offset
+        12675,  // help_offset
         104,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2174,7 +2174,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12741,  // help_offset
+        12780,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2192,7 +2192,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12834,  // help_offset
+        12873,  // help_offset
         89,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2210,7 +2210,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        12924,  // help_offset
+        12963,  // help_offset
         98,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2228,7 +2228,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13023,  // help_offset
+        13062,  // help_offset
         86,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2246,7 +2246,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13110,  // help_offset
+        13149,  // help_offset
         89,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2264,7 +2264,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13200,  // help_offset
+        13239,  // help_offset
         92,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2282,7 +2282,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13293,  // help_offset
+        13332,  // help_offset
         96,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2300,7 +2300,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13390,  // help_offset
+        13429,  // help_offset
         105,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2318,7 +2318,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13496,  // help_offset
+        13535,  // help_offset
         121,  // help_length
         g_fields_sound_status_current,  // fields
         true,  // is_query
@@ -2336,7 +2336,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13618,  // help_offset
+        13657,  // help_offset
         98,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2354,7 +2354,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13717,  // help_offset
+        13756,  // help_offset
         111,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2372,7 +2372,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13829,  // help_offset
+        13868,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2390,7 +2390,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        13942,  // help_offset
+        13981,  // help_offset
         146,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2408,7 +2408,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14089,  // help_offset
+        14128,  // help_offset
         147,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2426,7 +2426,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14237,  // help_offset
+        14276,  // help_offset
         150,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2444,7 +2444,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14388,  // help_offset
+        14427,  // help_offset
         148,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2462,7 +2462,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14537,  // help_offset
+        14576,  // help_offset
         150,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2480,7 +2480,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14688,  // help_offset
+        14727,  // help_offset
         160,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2498,7 +2498,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        14849,  // help_offset
+        14888,  // help_offset
         162,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2516,7 +2516,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15012,  // help_offset
+        15051,  // help_offset
         142,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2534,7 +2534,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15155,  // help_offset
+        15194,  // help_offset
         168,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2552,7 +2552,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15324,  // help_offset
+        15363,  // help_offset
         172,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2570,7 +2570,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15497,  // help_offset
+        15536,  // help_offset
         215,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2588,7 +2588,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15713,  // help_offset
+        15752,  // help_offset
         90,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2606,7 +2606,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15804,  // help_offset
+        15843,  // help_offset
         94,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2624,7 +2624,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        15899,  // help_offset
+        15938,  // help_offset
         138,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2642,7 +2642,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16038,  // help_offset
+        16077,  // help_offset
         185,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2660,7 +2660,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16224,  // help_offset
+        16263,  // help_offset
         170,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2678,7 +2678,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16395,  // help_offset
+        16434,  // help_offset
         205,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2696,7 +2696,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16601,  // help_offset
+        16640,  // help_offset
         142,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2714,7 +2714,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16744,  // help_offset
+        16783,  // help_offset
         195,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2732,7 +2732,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        16940,  // help_offset
+        16979,  // help_offset
         237,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2750,7 +2750,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17178,  // help_offset
+        17217,  // help_offset
         109,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2768,7 +2768,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17288,  // help_offset
+        17327,  // help_offset
         91,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2786,7 +2786,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17380,  // help_offset
+        17419,  // help_offset
         91,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2804,7 +2804,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17472,  // help_offset
+        17511,  // help_offset
         91,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2822,7 +2822,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17564,  // help_offset
+        17603,  // help_offset
         91,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2840,7 +2840,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17656,  // help_offset
+        17695,  // help_offset
         91,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2858,7 +2858,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17748,  // help_offset
+        17787,  // help_offset
         130,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2876,7 +2876,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17879,  // help_offset
+        17918,  // help_offset
         88,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -2894,7 +2894,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        17968,  // help_offset
+        18007,  // help_offset
         161,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2912,7 +2912,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18130,  // help_offset
+        18169,  // help_offset
         107,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2930,7 +2930,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18238,  // help_offset
+        18277,  // help_offset
         96,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2948,7 +2948,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18335,  // help_offset
+        18374,  // help_offset
         117,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -2966,7 +2966,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18453,  // help_offset
+        18492,  // help_offset
         153,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -2984,7 +2984,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18607,  // help_offset
+        18646,  // help_offset
         121,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3002,7 +3002,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         true,  // safety_critical
-        18729,  // help_offset
+        18768,  // help_offset
         90,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3020,7 +3020,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         true,  // safety_critical
-        18820,  // help_offset
+        18859,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3038,8 +3038,8 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        18931,  // help_offset
-        107,  // help_length
+        18970,  // help_offset
+        194,  // help_length
         NULL,  // fields
         true,  // is_query
         false,  // read_only
@@ -3056,8 +3056,8 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19039,  // help_offset
-        125,  // help_length
+        19165,  // help_offset
+        168,  // help_length
         NULL,  // fields
         true,  // is_query
         false,  // read_only
@@ -3074,7 +3074,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19165,  // help_offset
+        19334,  // help_offset
         78,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3092,7 +3092,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19244,  // help_offset
+        19413,  // help_offset
         233,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3110,7 +3110,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19478,  // help_offset
+        19647,  // help_offset
         127,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3128,7 +3128,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         true,  // requires_web_control
         false,  // safety_critical
-        19606,  // help_offset
+        19775,  // help_offset
         134,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3146,7 +3146,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         true,  // requires_web_control
         false,  // safety_critical
-        19741,  // help_offset
+        19910,  // help_offset
         104,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3164,7 +3164,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19846,  // help_offset
+        20015,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3182,7 +3182,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        19957,  // help_offset
+        20126,  // help_offset
         79,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3200,7 +3200,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20037,  // help_offset
+        20206,  // help_offset
         68,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3218,7 +3218,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20106,  // help_offset
+        20275,  // help_offset
         107,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3236,7 +3236,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20214,  // help_offset
+        20383,  // help_offset
         106,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -3254,7 +3254,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20321,  // help_offset
+        20490,  // help_offset
         104,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -3272,7 +3272,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20426,  // help_offset
+        20595,  // help_offset
         71,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3290,7 +3290,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20498,  // help_offset
+        20667,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3308,7 +3308,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20631,  // help_offset
+        20800,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3326,7 +3326,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20764,  // help_offset
+        20933,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3344,7 +3344,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        20897,  // help_offset
+        21066,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3362,7 +3362,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21030,  // help_offset
+        21199,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3380,7 +3380,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21163,  // help_offset
+        21332,  // help_offset
         160,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3398,7 +3398,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21324,  // help_offset
+        21493,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3416,7 +3416,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21422,  // help_offset
+        21591,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3434,7 +3434,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21520,  // help_offset
+        21689,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3452,7 +3452,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21618,  // help_offset
+        21787,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3470,7 +3470,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21716,  // help_offset
+        21885,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3488,7 +3488,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21814,  // help_offset
+        21983,  // help_offset
         97,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3506,7 +3506,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        21912,  // help_offset
+        22081,  // help_offset
         93,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3524,7 +3524,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22006,  // help_offset
+        22175,  // help_offset
         67,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3542,7 +3542,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22074,  // help_offset
+        22243,  // help_offset
         83,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3560,7 +3560,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22158,  // help_offset
+        22327,  // help_offset
         106,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3578,7 +3578,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22265,  // help_offset
+        22434,  // help_offset
         130,  // help_length
         g_fields_system_status_health,  // fields
         true,  // is_query
@@ -3596,7 +3596,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22396,  // help_offset
+        22565,  // help_offset
         130,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -3614,7 +3614,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22527,  // help_offset
+        22696,  // help_offset
         56,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3632,7 +3632,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22584,  // help_offset
+        22753,  // help_offset
         88,  // help_length
         g_fields_system_status_wifi,  // fields
         true,  // is_query
@@ -3650,7 +3650,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22673,  // help_offset
+        22842,  // help_offset
         162,  // help_length
         g_fields_system_status_hosted_link,  // fields
         true,  // is_query
@@ -3668,7 +3668,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        22836,  // help_offset
+        23005,  // help_offset
         281,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3686,7 +3686,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23118,  // help_offset
+        23287,  // help_offset
         129,  // help_length
         g_fields_dome_status_serial_link,  // fields
         true,  // is_query
@@ -3704,7 +3704,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23248,  // help_offset
+        23417,  // help_offset
         127,  // help_length
         g_fields_system_api_get_identity,  // fields
         true,  // is_query
@@ -3722,7 +3722,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23376,  // help_offset
+        23545,  // help_offset
         158,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3740,7 +3740,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23535,  // help_offset
+        23704,  // help_offset
         216,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3758,7 +3758,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         PA_HEAP_PROFILE,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23752,  // help_offset
+        23921,  // help_offset
         118,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3776,7 +3776,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         PA_HEAP_TRACING,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        23871,  // help_offset
+        24040,  // help_offset
         158,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3794,7 +3794,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         PA_HEAP_TRACING,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24030,  // help_offset
+        24199,  // help_offset
         120,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3812,7 +3812,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24151,  // help_offset
+        24320,  // help_offset
         102,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3830,7 +3830,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24254,  // help_offset
+        24423,  // help_offset
         79,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3848,7 +3848,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24334,  // help_offset
+        24503,  // help_offset
         99,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3866,7 +3866,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         PA_ADMISSION_TRACE,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24434,  // help_offset
+        24603,  // help_offset
         156,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3884,7 +3884,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24591,  // help_offset
+        24760,  // help_offset
         110,  // help_length
         g_fields_system_api_get_validation,  // fields
         true,  // is_query
@@ -3902,7 +3902,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24702,  // help_offset
+        24871,  // help_offset
         101,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3920,7 +3920,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24804,  // help_offset
+        24973,  // help_offset
         118,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3938,7 +3938,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        24923,  // help_offset
+        25092,  // help_offset
         79,  // help_length
         NULL,  // fields
         false,  // is_query
@@ -3956,7 +3956,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25003,  // help_offset
+        25172,  // help_offset
         109,  // help_length
         g_fields_rc_status_snapshot,  // fields
         true,  // is_query
@@ -3974,7 +3974,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25113,  // help_offset
+        25282,  // help_offset
         90,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -3992,7 +3992,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25204,  // help_offset
+        25373,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4010,7 +4010,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25315,  // help_offset
+        25484,  // help_offset
         69,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4028,7 +4028,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25385,  // help_offset
+        25554,  // help_offset
         102,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4046,7 +4046,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         true,  // requires_web_control
         false,  // safety_critical
-        25488,  // help_offset
+        25657,  // help_offset
         141,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4064,7 +4064,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25630,  // help_offset
+        25799,  // help_offset
         171,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4082,7 +4082,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25802,  // help_offset
+        25971,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4100,7 +4100,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        25915,  // help_offset
+        26084,  // help_offset
         110,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4118,7 +4118,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26026,  // help_offset
+        26195,  // help_offset
         117,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4136,7 +4136,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26144,  // help_offset
+        26313,  // help_offset
         122,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4154,7 +4154,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26267,  // help_offset
+        26436,  // help_offset
         118,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4172,7 +4172,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26386,  // help_offset
+        26555,  // help_offset
         128,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4190,7 +4190,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26515,  // help_offset
+        26684,  // help_offset
         112,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4208,7 +4208,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26628,  // help_offset
+        26797,  // help_offset
         117,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4226,7 +4226,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26746,  // help_offset
+        26915,  // help_offset
         134,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4244,7 +4244,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        26881,  // help_offset
+        27050,  // help_offset
         127,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4262,7 +4262,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27009,  // help_offset
+        27178,  // help_offset
         132,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4280,7 +4280,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27142,  // help_offset
+        27311,  // help_offset
         149,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4298,7 +4298,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27292,  // help_offset
+        27461,  // help_offset
         140,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4316,7 +4316,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27433,  // help_offset
+        27602,  // help_offset
         134,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4334,7 +4334,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27568,  // help_offset
+        27737,  // help_offset
         114,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4352,7 +4352,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27683,  // help_offset
+        27852,  // help_offset
         123,  // help_length
         NULL,  // fields
         true,  // is_query
@@ -4370,7 +4370,7 @@ static const ConsoleCatalogEntry g_catalogEntries[] = {
         1,  // available_in_build
         false,  // requires_web_control
         false,  // safety_critical
-        27807,  // help_offset
+        27976,  // help_offset
         133,  // help_length
         NULL,  // fields
         true,  // is_query

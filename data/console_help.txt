@@ -6,7 +6,7 @@ drive.action.speed-preset-normal|Speed Preset Normal|Cap the feet at the Normal 
 drive.action.speed-preset-turbo|Speed Preset Turbo|Cap the feet at the Turbo preset.|applySpeedPresetRuntime|preset:string:1
 drive.action.speed-preset-cycle|Speed Preset Cycle|Step the speed preset: Slow, Normal, Turbo, and round again.|applySpeedPresetRuntime|
 drive.status.current|Drive Status|What the feet are doing: speed, steer and failsafe.|buildStatusJson|
-drive.event.failsafe-triggered|Failsafe Triggered|The feet stopped: signal lost, estop or watchdog.|failsafeTrigger|
+drive.event.failsafe-triggered|Failsafe Triggered|The feet stopped: radio lost, estop, watchdog, or a browser gone quiet with no radio on.|failsafeTrigger|
 drive.config.speed-limit|Speed Limit Setting|The most the Body Controller ever sends the wheels. Saved on the droid.|configApply|
 drive.config.time-to-speed|Time to Speed|How long the feet take from a stop to top speed, in ms. 0 is off: they go straight there.|configApply|
 drive.config.time-to-stop|Time to Stop|How long the feet take from top speed to a stop once the stick or button is let go, in ms. An estop never waits for it.|configApply|
@@ -146,8 +146,8 @@ aux.config.led-count|LED Count|How many LEDs are on one output's strip. Name the
 system.action.set-mode|Set Mode|Switch between Stationary and Driving. Stationary locks the feet.|commandedSetStationary|
 system.action.estop|Emergency Stop|Stop the feet now and latch the estop.|failsafeTrigger|
 system.action.estop-clear|Clear E-Stop|Release the latched estop. The feet can move again.|failsafeClearEstop|
-system.action.enable-web-control|Enable Web Control|Let the browser drive the feet.|commandedSetWebControl|
-system.action.disable-web-control|Disable Web Control|Take the feet back from the browser. They stop.|commandedSetWebControl|
+system.action.enable-web-control|Enable Web Control|Let the browser drive the feet. With a radio on, it drives while the sticks are centred, and a moved stick takes over.|commandedSetWebControl|
+system.action.disable-web-control|Disable Web Control|Take the feet back from the browser. They stop at once; a moved radio stick keeps driving.|commandedSetWebControl|
 system.action.reboot|Reboot|Restart the Body Controller.|requestSystemRestart|
 system.action.reboot-wifi-module|Reboot WiFi Module|Restart the WiFi module; the link can take up to about half a minute to come back, and nothing else pauses. Run it over serial, since WiFi drops with it.|hostedLinkResetCoprocessor|
 system.action.set-mood|Set Mood|Set the mood: how much the body chatters and how the dome lights behave.|applyMood|mood:uint8:1

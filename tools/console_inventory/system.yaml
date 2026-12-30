@@ -36,7 +36,8 @@ rows:
   - include/api_drive.h - `handleWebControlDisablePost` declaration
   - src/web/api_drive.cpp - `handleWebControlDisablePost` definition
   - src/web/api_drive.cpp - `commandedSetWebControl(false, SRC_WEB_API)`
-  notes: ''
+  - src/web/api_drive.cpp - `driveArbiterSubmitStop(DriveSource::WEB_API, millis())`, a commanded stop (#625)
+  notes: The browser's feet stop at once, never eased; a moved radio stick keeps driving. The Console's executor submits the same stop.
 - name: system.action.enable-web-control
   anchor_kind: api
   evidence:
@@ -44,7 +45,7 @@ rows:
   - include/api_drive.h - `handleWebControlEnablePost` declaration
   - src/web/api_drive.cpp - `handleWebControlEnablePost` definition
   - src/web/api_drive.cpp - `commandedSetWebControl(true, SRC_WEB_API)`
-  notes: 'All actions/configs missing: executor field, console_alias'
+  notes: With a radio live, a browser or Console drive command moves the feet only while the sticks are centred (#631, drive_arbiter.cpp).
 - name: system.action.erase-coredump
   anchor_kind: api
   evidence:

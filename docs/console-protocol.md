@@ -477,9 +477,12 @@ code change.
 - Every existing safety rule applies unchanged: estop, stationary and sleep,
   component availability, queue limits, speed caps, input validation.
 - **Non-RC Control** is the only consent gate, and it gates only what it gates
-  today: a non-RC source commanding motion while the RC link is unhealthy. It
-  never gates queries, configuration, diagnostics or unrelated actions. The
-  Console can turn it on or off like any other Commanded Mode.
+  today: a non-RC source commanding motion while the RC link is unhealthy. With
+  the RC link healthy it also decides who drives the feet: on, a drive command
+  moves them while the sticks are centred, and a moved stick takes over; off,
+  the radio's next frame replaces it (`docs/failsafe.md`, "Who drives the
+  feet"). It never gates queries, configuration, diagnostics or unrelated
+  actions. The Console can turn it on or off like any other Commanded Mode.
 - Commands carry their origin - serial console or web console - so logs and
   state can tell them from RC, REST forms, sequences and internal writes.
 - Physical serial is a trusted local operator source: no unlock, no runtime

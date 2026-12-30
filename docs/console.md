@@ -610,7 +610,9 @@ listed and answers `unavailable reason=not-on-this-board`.
   Console: these are the axes a stick drives, and they answer
   `unavailable reason=not-executable`. `drive.action.move speed=<n> steer=<n>`
   does run, by the dashboard's rules: refused while the estop is latched, the
-  droid is Stationary, or there is no radio and web control is off.
+  droid is Stationary, or there is no radio and web control is off. With a
+  radio on, it drives only while the sticks are centred and web control is on.
+  Add `stop=true` for a stop that is never eased.
 - **Most `config`-type commands** don't run here yet, but a growing number
   do. `operations type=config` lists every one of them either way: the
   listing tells you what exists, not what's wired up, so the only way to
