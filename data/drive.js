@@ -587,8 +587,14 @@
         ...Object.fromEntries(SMOOTH_DRIVE.map(({ field, input, neutral }) => [field, input?.value ?? String(neutral)])),
       }, { timeoutMs: 3000 });
 
-      renderConfig(result.data);
-      window.PAUtils.showFeedback(configFeedback, `Saved at ${new Date().toLocaleTimeString()}`, "success");
+      // A newer save is queued: this reply holds the values before it, and
+      // rendering them would put the older values back in the form that the
+      // queued save then sends (Use starting values, then Off at once, would
+      // lose the Off). The queued save's own reply renders.
+      if (!saveQueued) {
+        renderConfig(result.data);
+        window.PAUtils.showFeedback(configFeedback, `Saved at ${new Date().toLocaleTimeString()}`, "success");
+      }
     } catch (error) {
       window.PAUtils.showFeedback(configFeedback, `Failed to save: ${window.PAApi.messageFor(error)}`, "error");
     } finally {
