@@ -2110,11 +2110,12 @@ Returns current config snapshot.
   and `activeMember`, the one DriveTask has run since the last boot; and, for
   the Flipsky Mini V6 MK5 (#544), `protocol`, the wire it is driven over
   (`rc_pwm` or `vesc_uart`), `esc2CanId`, the second ESC's CAN id over
-  VESC UART as a number (255: found at start), and `polePairs`, the motors'
-  pole pairs that turn the ESCs' electrical RPM into wheel RPM; and, for the
+  VESC UART as a number (255: found at start), `polePairs`, the motors'
+  pole pairs that turn the ESCs' electrical RPM into wheel RPM, and
+  `maxDutyPct`, the Maximum duty over VESC UART in percent (#629); and, for the
   Sabertooth (#578), `baud`, the rate its UART opens at, as a word (`"9600"`).
-  `protocol`, `esc2CanId` and `polePairs` are absent on `artoo_esp32`, which
-  carries no Flipsky Mini V6 MK5.
+  `protocol`, `esc2CanId`, `polePairs` and `maxDutyPct` are absent on
+  `artoo_esp32`, which carries no Flipsky Mini V6 MK5.
 - `components.domeRotation.member` and `components.domeRotation.activeMember`:
   the Dome Rotation product (#572), on both boards - the saved choice
   (`isdt_esc70`, the default, or `syren10`) and the one the Dome Rotation task
@@ -2301,6 +2302,18 @@ Updates supported config fields and persists to NVS.
   ESCs report electrical RPM; wheel RPM in the drive feedback is that divided
   by this number, so set it to the motor's own count, as in VESC Tool.
   Declared on `firebeetle2` only. Takes effect at once.
+- components: `footDriveMaxDutyPct(5..100)` — the Flipsky Mini V6 MK5's
+  Maximum duty over VESC UART, in percent (#629), default 100. Each foot's duty
+  is scaled by it after the Foot Mixer, both ESCs alike: a foot command of 600
+  at 40 goes out as 24 % duty. On R/C PWM the ESC stretches full input to its
+  own maximum duty (`l_max_duty`), while over VESC UART the duty sent is
+  absolute and `l_max_duty` only caps it; set this to the ESC's value and a
+  speed preset gives close to the same speed on either connection (the ESC's
+  input deadband takes a little more off on R/C PWM). It only lowers a duty: a
+  zero stays zero, and 100 sends the duty as before the Setting existed. The
+  speed cap and the Drive Shaper are not changed by it, and neither is the
+  wheel speed read back, which comes from the motors' RPM. Ignored on R/C PWM.
+  Declared on `firebeetle2` only; refused elsewhere. Takes effect at once.
 - components: `footDriveBaud(9600|19200|38400|115200)` — the rate the
   Sabertooth Foot Drive's UART opens at (#578), for a Sabertooth set to a rate
   other than its factory 9600, the default. `115200` exists only on a 2x32.

@@ -108,6 +108,10 @@ Settings are named by their VESC Tool label, with the firmware name beside it.
 - **Pole pairs.** Over VESC UART the droid turns each ESC's RPM into wheel speed
   with the Foot Drive's pole pairs Setting. Count the motor's poles and enter
   half of them. A wrong value only makes the wheel speed read wrong.
+- **Maximum duty.** Set the Foot Drive's Maximum duty Setting to the same
+  number as **Maximum Duty Cycle** (`l_max_duty`) in VESC Tool. A speed preset
+  then gives close to the same speed as on R/C PWM. Left at 100, the droid
+  sends the full duty and the ESC's maximum only caps it.
 
 ## Smooth driving
 
@@ -136,7 +140,12 @@ VESC Tool.
   3 %.
 - **Maximum duty.** On R/C PWM, full input is the maximum duty, so lowering it
   lowers top speed and keeps the whole stick range. Over VESC UART the droid
-  sends the duty itself, and the maximum duty only caps it.
+  sends the duty itself, so set the Foot Drive's Maximum duty Setting to the
+  same number: the droid then scales its duty the same way
+  ([VESC UART](#vesc-uart)).
+- **The match is close, not exact.** On R/C PWM the deadband takes a little
+  off. At 40 % and full Turbo both connections give 24 % duty with the deadband
+  at 0; R/C PWM gives about 23.5 % at 3 % and about 21 % at 15 %.
 
 ## Timeout and brake current
 
