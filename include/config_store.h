@@ -508,8 +508,9 @@ struct ConfigSnapshot {
 // timeToFullTurnMs, Smooth Drive's three uint16_t. DriveConfig had no hole
 // left (the Foot Mixer's bools took the last), so it grew 20 -> 28 B, its six
 // bytes padded to eight by its 4-byte alignment. Measured off a host build of
-// this header, and every chain re-walked with tools/check_task_stack_chains.py
-// on both chips before this number moved.
+// this header. The firmware does not build until this number moves, so every
+// chain was re-walked with tools/check_task_stack_chains.py on both chips right
+// after it moved, before the slice merged.
 //
 // #627 added DriveConfig's steeringLimitPct and responseCurvePct, two uint8_t,
 // in the two bytes of padding #626 left after timeToFullTurnMs: DriveConfig
@@ -520,8 +521,8 @@ struct ConfigSnapshot {
 // ConfigSnapshot's own two bytes of tail padding took them, so it stayed at
 // 952. Measured off a host build of this header.
 static_assert(sizeof(ConfigSnapshot) == 952,
-              "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
-              "chain measurement before moving this number");
+              "ConfigSnapshot changed size - move this number, then walk the task stack "
+              "chains with tools/check_task_stack_chains.py on both chips before merging");
 
 // =============================================================================
 // Public API

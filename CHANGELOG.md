@@ -54,6 +54,8 @@ the patch releases, whose notes live on their own GitHub Release.
 - **A radio with its sticks centred no longer keeps the browser from
   driving.** With web control on, the Drive page drives while the sticks
   are centred, and a moved stick takes over at once.
+- **The check of each ESC's timeout settings over VESC UART now reads ESCs
+  on the latest VESC firmware.** Before, it could not read them.
 
 ## [1.10.0] - 2026-12-10
 
