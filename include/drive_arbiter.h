@@ -55,6 +55,11 @@ struct DriveOutput {
     // ordinary RC zero wins -- so a stop that must not be eased is
     // `failsafeActive || stopNow`.
     bool stopNow;
+    // True only for the browser's dead-man stop: web control on, the browser's
+    // command expired over centred sticks (#631). A stopNow that is not a stop
+    // anyone made, so Reactions do not read it as one (#630). stopNow alone
+    // cannot say so: it is a commanded stop too. Raises no failsafe layer.
+    bool deadManStop;
     DriveSource activeSource;   // which source provided the current output (RC or WEB_API)
     uint32_t activeTimestampMs; // submit timestamp of the winning source (for status mirrors)
 };

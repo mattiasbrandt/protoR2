@@ -187,7 +187,7 @@ void driveTask(void* pvParameters) {
         // jump to that speed when it ends. Known one tick late, which is right
         // both ways: the tick that ends the hold still sends zero, and the next
         // one starts the ramp from zero. It raises no failsafe and is no stop
-        // now, so nothing else below reads it.
+        // now, so nothing else below reads it but the mirror.
         const bool feetHeld = backend.feetHeld != nullptr && backend.feetHeld();
         const DriveShaperSettings shaping = {
             .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
@@ -220,6 +220,9 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
+        // In the same section as the zero it explains, so a reader never sees
+        // the one without the other.
+        robotState.driveContactLost = driveOut.deadManStop || feetHeld;
 #if PA_CAP_FOOT_KILL_LINE
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or

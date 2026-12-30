@@ -366,6 +366,13 @@ struct RobotState {
     int16_t driveOutputSteer;
     CommandSource driveOutputSource;
     uint32_t driveOutputCommandMs;
+    // The drive output is zero because contact was lost, not because anyone
+    // stopped (#630): the browser's dead-man stop (DriveOutput.deadManStop), or
+    // the Foot Drive holding the feet (DriveBackend::feetHeld()). Written by
+    // DriveTask with the output it goes with; read by ReactionTask, for which
+    // such a zero is not a stop. Raises no failsafe layer and is in no status
+    // frame: webDriveExpired, below, is the browser's failsafe (#394).
+    bool driveContactLost;
     bool estop;
     bool sbusSignalLost;
     bool sbusHwFailsafe;

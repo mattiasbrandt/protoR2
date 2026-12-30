@@ -4,7 +4,9 @@
 // When a Reaction fires (include/reaction_evaluator.h), through
 // reactionEvaluatorTick() only: its quiet period, the droid-wide floor, a held
 // press released when its binding is no longer read, and a Reaction's state
-// kept by its place's change stamp (ADR 0070, amended 2026-10-10, #490).
+// kept by its place's change stamp (ADR 0070, amended 2026-10-10, #490); and
+// a stop the droid did not make - contact lost - is not a hard stop or a
+// rest (#630).
 //
 // The condition is RC_BINDING_DROID_SPEED - the resolved drive speed at or
 // over the threshold - because it needs nothing but ReactionInputs.driveSpeed
@@ -41,10 +43,11 @@ struct Rig {
 
     // One tick at this drive speed, REACTION_TICK_MS after the last. Every
     // press the action door is handed counts as carried out.
-    void tick(int16_t speed) {
+    void tick(int16_t speed, bool failsafeHold = false) {
         ReactionInputs in = {};
         in.nowMs = nowMs;
         in.driveSpeed = speed;
+        in.failsafeHold = failsafeHold;
         in.audioPlayState = 0;
         reactionEvaluatorTick(
             &ev, bindings, stamps, REACTION_SLOT_MAX, in,
@@ -56,9 +59,9 @@ struct Rig {
     }
 
     // Ticks at this speed until `ms` have passed.
-    void hold(int16_t speed, uint32_t ms) {
+    void hold(int16_t speed, uint32_t ms, bool failsafeHold = false) {
         for (uint32_t spent = 0; spent < ms; spent += REACTION_TICK_MS) {
-            tick(speed);
+            tick(speed, failsafeHold);
         }
     }
 
@@ -181,6 +184,36 @@ void test_an_unchanged_reaction_keeps_its_quiet_period_across_a_save(void) {
     TEST_ASSERT_EQUAL_UINT16(1, rig.ev.slots[0].fires);
 }
 
+// The droid driving at speed comes to zero. When the zero came with contact
+// lost - a browser gone quiet, the Foot Drive holding the feet - and that
+// stays so, neither the hard stop nor the at-rest Reaction fires. A stop the
+// operator commanded fires both.
+void test_a_stop_with_contact_lost_is_neither_a_hard_stop_nor_rest(void) {
+    for (int lost = 1; lost >= 0; --lost) {
+        Rig rig;
+        rig.begin();
+        rig.bindings[0] = makeRcReactionBinding(RC_BINDING_DROID_HARD_STOP, 1, SOUND_ACTION_RANDOM_SAD,
+                                                nullptr, 300, 1);
+        rig.bindings[1] = makeRcReactionBinding(RC_BINDING_DROID_REST, 1, SOUND_ACTION_RANDOM_HAPPY,
+                                                nullptr, 5, 1);
+        rig.tick(0);
+        rig.hold(400, 500);
+        uint16_t fires[2] = {0, 0};
+        for (uint32_t spent = 0; spent < 2000; spent += REACTION_TICK_MS) {
+            rig.tick(0, lost != 0);
+            fires[0] += rig.pressed(0) ? 1 : 0;
+            fires[1] += rig.pressed(1) ? 1 : 0;
+        }
+        if (lost) {
+            TEST_ASSERT_EQUAL_UINT16_MESSAGE(0, fires[0], "contact lost fired the hard stop");
+            TEST_ASSERT_EQUAL_UINT16_MESSAGE(0, fires[1], "contact lost fired the rest");
+        } else {
+            TEST_ASSERT_EQUAL_UINT16_MESSAGE(1, fires[0], "a commanded stop did not fire the hard stop");
+            TEST_ASSERT_EQUAL_UINT16_MESSAGE(1, fires[1], "a commanded stop did not fire the rest");
+        }
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_a_reaction_waits_out_its_quiet_period);
@@ -188,5 +221,6 @@ int main(void) {
     RUN_TEST(test_a_held_press_is_released_when_its_binding_is_no_longer_read);
     RUN_TEST(test_an_edited_reaction_starts_afresh);
     RUN_TEST(test_an_unchanged_reaction_keeps_its_quiet_period_across_a_save);
+    RUN_TEST(test_a_stop_with_contact_lost_is_neither_a_hard_stop_nor_rest);
     return UNITY_END();
 }

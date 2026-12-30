@@ -64,8 +64,10 @@ constexpr uint8_t REACTION_HARD_STOP_SAMPLES =
 
 // A stop counts once the drive output has been at zero this long with no
 // failsafe holding it. DriveTask zeroes the output on the tick a radio drops
-// or a browser's command expires, and says why in RobotState one 20 ms tick
-// later; two of this task's ticks is long enough to have read the reason.
+// or a browser's command expires, and a failsafe layer it raised reaches
+// RobotState one 20 ms tick later (contact lost with no layer raised is
+// written with the zero itself); two of this task's ticks is long enough to
+// have read the reason.
 constexpr uint32_t REACTION_STOP_CONFIRM_MS = 2 * REACTION_TICK_MS;
 
 // One state per trigger slot (include/config_store.h, RC_TRIGGER_SLOT_COUNT;
@@ -88,8 +90,10 @@ struct ReactionInputs {
     bool sleepMode;
     // The radio is lost: the SBUS watchdog or the receiver's own failsafe.
     bool radioLost;
-    // A failsafe is holding the drive output at zero: the radio lost, or a
-    // browser's drive command expired. A zero it made is not a stop.
+    // Contact is lost and holds the drive output at zero: the radio lost, a
+    // browser's drive command expired - with or without a radio driving
+    // centred sticks - or the Foot Drive holding the feet while it waits for
+    // an ESC. A zero it made is not a stop.
     bool failsafeHold;
     int16_t driveSpeed;  // the resolved drive output, as DriveTask sent it
     int16_t driveSteer;
@@ -244,8 +248,8 @@ inline bool reactionIsReaction(const RcTriggerBinding& binding) {
 // A STOP THE FAILSAFE MADE IS NOT A STOP (ADR 0032: a network or radio fault
 // has no effect of its own on the droid). The output reaching zero only
 // becomes a stop once it has stayed there REACTION_STOP_CONFIRM_MS with no
-// failsafe holding it; a radio dropout or an expired browser command inside
-// that window voids it, and nothing reads the droid as having come to rest
+// failsafe holding it; a radio dropout, an expired browser command or a Foot
+// Drive holding the feet inside that window voids it, and nothing reads the droid as having come to rest
 // until it has driven and stopped again. A hold that begins after the stop was
 // confirmed - the browser's own dead-man, half a second after the operator let
 // go - changes nothing: the operator stopped the droid, not the timeout.
