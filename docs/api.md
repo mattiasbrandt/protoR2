@@ -2295,7 +2295,9 @@ Updates supported config fields and persists to NVS.
   here is the way past it. `0`..`254` uses
   that id without asking. Either way, both feet are held at zero until both
   ESCs answer the droid's telemetry reads, and again whenever either has not
-  answered for 600 ms; both ESCs answering, they drive again (#555). Declared
+  answered for 600 ms; both ESCs answering, they drive again (#555). While
+  held, `driveSpeed` and `driveSteer` in `/api/status` read 0, and Smooth
+  Drive ramps from zero once the hold ends (#630). Declared
   on `firebeetle2` only. Takes effect at the next reboot.
 - components: `footDrivePolePairs(1..64)` — the Flipsky Mini V6 MK5 motors'
   pole pairs over VESC UART (#547), default 15 (a hoverboard hub motor). The
@@ -2614,7 +2616,7 @@ Returns channel-centric map.
 | `source` | Condition | `channel` | `threshold` |
 |---|---|---|---|
 | `speed` | drive speed at or over the threshold | `1` | drive units, `1..1000` |
-| `hstop` | a hard stop: the drive drops to zero from at least the threshold; with Smooth Drive on, a gentle stop counts as a gentle stop, so a hard-stop threshold may need lowering | `1` | drive units, `1..1000` |
+| `hstop` | a hard stop: the drive drops to zero from at least the threshold; with Smooth Drive on, a gentle stop counts as a gentle stop, so a hard-stop threshold may need lowering. A zero from lost contact is not a stop, here or for `rest`: a lost radio, a browser gone quiet, the Foot Drive holding the feet | `1` | drive units, `1..1000` |
 | `rest` | the drive has been at rest this long | `1` | tenths of a second, `1..600` |
 | `track` | the sound module starts a track | `1` | none (`0`) |
 | `wspeed` | one wheel's reported speed at or over the threshold | `1` left, `2` right | RPM, `1..1000` |
