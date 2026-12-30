@@ -15,7 +15,7 @@
 // routing, and the stage server answers /api/ with 404 on purpose so a route
 // can own it. A browser opened anywhere else meets no droid at all.
 //
-// DROID=artoo|bench|dome picks another fixture droid, PAGE=<page>.html another
+// DROID=artoo|bench|dome|flipsky picks another fixture droid, PAGE=<page>.html another
 // first page. HEADLESS=true opens no window (the README's convention), so
 // only Ctrl-C ends it. Closing the window, or Ctrl-C here, stops the server by
 // its PID and removes the staged copy. Restage by running it again after a data/ edit.

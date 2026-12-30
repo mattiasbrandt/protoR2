@@ -13,8 +13,9 @@ a droid, or offline against the fixture server.
 - `_lib/checks.js` - the harness every script shares: `runCheck()`, the write
   guard, preconditions, the PASS/FAIL table, `STEP`, browser launch and close.
 - `_lib/fixture_routes.js` - the controller routes the fixture server does not
-  answer, loaded only with `FIXTURE=1` or by `fixture-look.js`. Three droids: `artoo` (the default),
-  `bench`, and `dome` (artoo with Dome Rotation on); its header says what each
+  answer, loaded only with `FIXTURE=1` or by `fixture-look.js`. Four droids: `artoo` (the default),
+  `bench`, `dome` (artoo with Dome Rotation on) and `flipsky` (artoo as a
+  firebeetle2 driving the Flipsky Mini V6 MK5); its header says what each
   models and from which source.
 - `fixture-look.js` - a fixture droid in a browser window for a live look, not
   a check ("Run offline", "Look at a fixture droid").
