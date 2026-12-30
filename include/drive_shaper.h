@@ -1,12 +1,12 @@
 // =============================================================================
 // include/drive_shaper.h
 //
-// The Drive Shaper (#626): Smooth Drive's ramps. One step per DriveTask tick,
-// after the drive arbiter and before the Foot Drive backend
-// (src/tasks/drive.cpp), on speed and steer before any Foot Mixer, so radio
-// and web driving are shaped alike on every Foot Drive. Pure logic,
-// header-only: no clock, no lock, no config read, no logging, no heap, so it
-// runs on the Core 1 real-time path every tick.
+// The Drive Shaper (#626, #627): Smooth Drive's steering limit, response curve
+// and ramps. One step per DriveTask tick, after the drive arbiter and before
+// the Foot Drive backend (src/tasks/drive.cpp), on speed and steer before any
+// Foot Mixer, so radio and web driving are shaped alike on every Foot Drive.
+// Pure logic, header-only: no clock, no lock, no config read, no logging, no
+// heap, so it runs on the Core 1 real-time path every tick.
 //
 // THE STEP, in this order (one call per DRIVE_FRAME_PERIOD_MS, a fixed step,
 // never a measured one):
@@ -15,26 +15,39 @@
 //                stopNow`) - zeroes both outputs and both states on this tick.
 //                A safety stop is never ramped, and driving after it starts
 //                from zero. A limit of 0 is the same.
-//   2. clamp     both states, and both targets, to the live limit: a preset
-//                lowered while driving wins on this tick, not over the time to
-//                stop.
-//   3. speed     moving away from zero ramps on the time to speed; towards
-//                zero, or to the other sign, on the time to stop, and a
-//                reversal halts at zero on that tick and starts the other way
-//                on the next.
-//   4. steer     the time to full turn, both ways.
-// A time of 0 makes that move immediate, and a reversal with both speed times
-// at 0 is one immediate move, so with all three at 0 the output is the input
-// on every tick: a droid updated to this firmware drives as it did before.
+//   2. clamp     both targets to the live limit.
+//   3. steering  the steering limit (#627): the steering range is
+//      limit     limit * percent / 100, rounded, never below 1, and the steer
+//                target is scaled into it, not cut off at it, so the whole
+//                stick stays useful and full stick gives exactly the range.
+//   4. response  the response curve (#627), on speed over the live limit and
+//      curve     on steer over the steering range r:
+//                  t * ((100 - c) * r^2 + c * t^2) / (100 * r^2)
+//                softer around the centre, exactly r at full stick, the same
+//                both ways, and never falling as the stick moves out.
+//   5. speed     both states clamped (speed to the limit, steer to the steering
+//                range), so a preset or steering limit lowered while driving
+//                wins on this tick, not over the time to stop. Then moving
+//                away from zero ramps on the time to speed; towards zero, or
+//                to the other sign, on the time to stop, and a reversal halts
+//                at zero on that tick and starts the other way on the next.
+//   6. steer     the time to full turn, both ways.
+// Steps 3 and 4 change only the target, rounded to the nearest whole unit
+// alike for both signs: the ramps rely on a whole target (toUnits()). At a
+// steering limit of 100 % and a curve of 0 the target is untouched, so the
+// output is the ramps' alone. A time of 0 makes that move immediate, and a
+// reversal with both speed times at 0 is one immediate move, so with all five
+// neutral the output is the input on every tick: a droid updated to this
+// firmware drives as it did before.
 //
 // Ramps are set in time, not rate, as ADR 0052 does for body parts. A time is
-// a full sweep of the LIVE limit, stop to top speed (or straight ahead to full
-// turn): one tick's step is limit * DRIVE_FRAME_PERIOD_MS / time. At limit 1
-// and 5000 ms that is 0.004 units a tick, so the state is kept in fixed point,
-// and the step is rounded up: never 0, and a sweep lands in at most
-// ceil(time / DRIVE_FRAME_PERIOD_MS) ticks, never later. The state lands on the
-// target exactly, never past it, and the whole-unit output never steps away
-// from it.
+// a full sweep: stop to the LIVE limit, or straight ahead to full steering,
+// which is the steering range. One tick's step is that sweep *
+// DRIVE_FRAME_PERIOD_MS / time. At limit 1 and 5000 ms that is 0.004 units a
+// tick, so the state is kept in fixed point, and the step is rounded up: never
+// 0, and a sweep lands in at most ceil(time / DRIVE_FRAME_PERIOD_MS) ticks,
+// never later. The state lands on the target exactly, never past it, and the
+// whole-unit output never steps away from it.
 // =============================================================================
 #pragma once
 
@@ -42,12 +55,15 @@
 
 #include "config.h"  // SPEED_LIMIT_MAX, DRIVE_FRAME_PERIOD_MS
 
-// The builder's three Smooth Drive Settings (src/config_settings.cpp, Drive
-// section), in milliseconds; 0 is off for that move.
+// The builder's five Smooth Drive Settings (src/config_settings.cpp, Drive
+// section). Each member's initialiser is its neutral value, so a caller that
+// names only the times gets the ramps alone.
 struct DriveShaperSettings {
-    uint16_t timeToSpeedMs;     // stop to the limit
-    uint16_t timeToStopMs;      // the limit to stop
-    uint16_t timeToFullTurnMs;  // straight ahead to full steering
+    uint16_t timeToSpeedMs = 0;      // ms, stop to the limit; 0 is off
+    uint16_t timeToStopMs = 0;       // ms, the limit to stop; 0 is off
+    uint16_t timeToFullTurnMs = 0;   // ms, straight ahead to full steering; 0 is off
+    uint8_t steeringLimitPct = 100;  // the steering range, % of the limit; 100 is off
+    uint8_t responseCurvePct = 0;    // softness around the centre; 0 is linear
 };
 
 // Where the ramps are, in units of 1/65536, and the whole units last sent.
@@ -101,6 +117,29 @@ inline int32_t clampTo(int32_t value, int32_t bound) {
     return value < -bound ? -bound : value;
 }
 
+// num / den rounded to the nearest whole, halves away from zero, so a value
+// and its negative round to a value and its negative; den > 0.
+inline int32_t divRounded(int64_t num, int64_t den) {
+    const int64_t magnitude = ((num < 0 ? -num : num) + den / 2) / den;
+    return (int32_t)(num < 0 ? -magnitude : magnitude);
+}
+
+// The steering range for `percent` of `limit` (limit > 0): rounded, never
+// below 1, so the lowest limit still steers, and never past the limit.
+inline int32_t steeringRange(int32_t limit, uint8_t percent) {
+    const int32_t held = percent > 100 ? 100 : percent;
+    const int32_t range = divRounded((int64_t)limit * held, 100);
+    return range < 1 ? 1 : range;
+}
+
+// The response curve on `t`, a whole target within -r..r (r > 0). The product
+// is int64_t: 600^3 * 100 does not fit an int32_t.
+inline int32_t curved(int32_t t, int32_t r, uint8_t curvePct) {
+    const int64_t c = curvePct > 100 ? 100 : curvePct;
+    const int64_t r2 = (int64_t)r * r;
+    return divRounded((int64_t)t * ((100 - c) * r2 + c * t * t), 100 * r2);
+}
+
 // The output in whole units, rounded away from `aim`, the target this tick's
 // step moved the state towards. The state is never past its aim, so neither is
 // the output, and it lands on the aim on the tick the state does: a ramp down
@@ -124,37 +163,19 @@ inline int16_t toUnits(int32_t fixed, int32_t aim, int32_t last) {
     return (int16_t)(whole < low ? low : whole > high ? high : whole);
 }
 
-}  // namespace drive_shaper_detail
-
-// -----------------------------------------------------------------------------
-// driveShaperStep()
-// The step above. `targetSpeed` and `targetSteer` are this tick's resolved
-// output; `reset` is `failsafeActive || stopNow`; `speedLimitMax` is the live
-// drive.speedLimitMax the arbiter clamped with, held to 0..SPEED_LIMIT_MAX
-// here too, so a caller that got it wrong still cannot lift the output past
-// the DriveTask speed cap.
-// thread-safe: no (one shaper per caller; DriveTask owns its only one)
-// -----------------------------------------------------------------------------
-inline DriveShaped driveShaperStep(DriveShaper& shaper, int16_t targetSpeed, int16_t targetSteer,
-                                   bool reset, int16_t speedLimitMax,
-                                   const DriveShaperSettings& settings) {
-    using namespace drive_shaper_detail;
-
-    const int32_t limit = speedLimitMax < 0 ? 0
-                          : speedLimitMax > SPEED_LIMIT_MAX ? SPEED_LIMIT_MAX
-                                                            : speedLimitMax;
-    if (reset || limit == 0) {
-        shaper = {};
-        return {0, 0};
-    }
-
+// Steps 5 and 6: the ramps alone, towards whole targets already within
+// -limit..limit (speed) and -steerRange..steerRange (steer), limit > 0 and
+// 1 <= steerRange <= limit.
+inline DriveShaped ramp(DriveShaper& shaper, int32_t targetSpeed, int32_t targetSteer, int32_t limit,
+                        int32_t steerRange, const DriveShaperSettings& settings) {
     const int32_t bound = limit * kOne;
+    const int32_t steerBound = steerRange * kOne;
     shaper.speed = clampTo(shaper.speed, bound);
-    shaper.steer = clampTo(shaper.steer, bound);
+    shaper.steer = clampTo(shaper.steer, steerBound);
     const int32_t lastSpeed = clampTo(shaper.lastSpeed, limit);
-    const int32_t lastSteer = clampTo(shaper.lastSteer, limit);
-    const int32_t speedTo = clampTo((int32_t)targetSpeed * kOne, bound);
-    const int32_t steerTo = clampTo((int32_t)targetSteer * kOne, bound);
+    const int32_t lastSteer = clampTo(shaper.lastSteer, steerRange);
+    const int32_t speedTo = targetSpeed * kOne;
+    const int32_t steerTo = targetSteer * kOne;
 
     // Not reversing, the state and the target are on one side of zero (or
     // one of them is zero), so "away from zero" is the larger magnitude.
@@ -171,9 +192,42 @@ inline DriveShaped driveShaperStep(DriveShaper& shaper, int16_t targetSpeed, int
         speedStep = toSpeed;
     }
     shaper.speed = approach(shaper.speed, speedAim, speedStep);
-    shaper.steer = approach(shaper.steer, steerTo, stepFor(bound, settings.timeToFullTurnMs));
+    // Time to full turn is straight ahead to full steering, the steering range.
+    shaper.steer = approach(shaper.steer, steerTo, stepFor(steerBound, settings.timeToFullTurnMs));
 
     shaper.lastSpeed = toUnits(shaper.speed, speedAim, lastSpeed);
     shaper.lastSteer = toUnits(shaper.steer, steerTo, lastSteer);
     return {shaper.lastSpeed, shaper.lastSteer};
+}
+
+}  // namespace drive_shaper_detail
+
+// -----------------------------------------------------------------------------
+// driveShaperStep()
+// The step above. `targetSpeed` and `targetSteer` are this tick's resolved
+// output; `reset` is `failsafeActive || stopNow`; `speedLimitMax` is the live
+// drive.speedLimitMax the arbiter clamped with, held to 0..SPEED_LIMIT_MAX
+// here too, so a caller that got it wrong still cannot lift the output past
+// the DriveTask speed cap. Both percentages are held to 100 for the same
+// reason: the steering range never passes the limit.
+// thread-safe: no (one shaper per caller; DriveTask owns its only one)
+// -----------------------------------------------------------------------------
+inline DriveShaped driveShaperStep(DriveShaper& shaper, int16_t targetSpeed, int16_t targetSteer,
+                                   bool reset, int16_t speedLimitMax,
+                                   const DriveShaperSettings& settings) {
+    using namespace drive_shaper_detail;
+
+    const int32_t limit = speedLimitMax < 0 ? 0
+                          : speedLimitMax > SPEED_LIMIT_MAX ? SPEED_LIMIT_MAX
+                                                            : speedLimitMax;
+    if (reset || limit == 0) {
+        shaper = {};
+        return {0, 0};
+    }
+
+    const int32_t speedTo = clampTo(targetSpeed, limit);
+    const int32_t steerRange = steeringRange(limit, settings.steeringLimitPct);
+    const int32_t steerTo = divRounded((int64_t)clampTo(targetSteer, limit) * steerRange, limit);
+    return ramp(shaper, curved(speedTo, limit, settings.responseCurvePct),
+                curved(steerTo, steerRange, settings.responseCurvePct), limit, steerRange, settings);
 }

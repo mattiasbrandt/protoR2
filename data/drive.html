@@ -188,8 +188,8 @@
           <span class="setting-number"><input id="web-drive-timeout" name="webDriveTimeoutMs" class="number-cell" type="number" min="100" max="5000" step="50"><span class="setting-unit">ms</span></span>
           <span class="setting-value"></span>
         </label>
-        <!-- Smooth Drive: the ramps the droid eases speed and steering on.
-             Each fader's readout says "off" at 0 (data/drive.js). -->
+        <!-- Smooth Drive: how the droid eases speed and steering. Each
+             fader's readout says "off" at its neutral value (data/drive.js). -->
         <div class="setting-row">
           <span class="setting-name">Smooth Drive<span class="hint" id="smooth-drive-esc-hint" hidden>Set the ESC's own ramping times to 0.</span></span>
           <span class="smooth-drive-acts">
@@ -212,6 +212,16 @@
           <span class="setting-name">Time to full turn<span class="hint">From straight ahead to full steering.</span></span>
           <input id="time-to-full-turn" class="fader" name="timeToFullTurnMs" type="range" min="0" max="3000" step="50">
           <span class="setting-value" id="time-to-full-turn-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Steering limit<span class="hint">Turns less, at the same speed.</span></span>
+          <input id="steering-limit" class="fader" name="steeringLimitPct" type="range" min="10" max="100" step="1">
+          <span class="setting-value" id="steering-limit-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Response curve<span class="hint">Gentler for small stick moves.</span></span>
+          <input id="response-curve" class="fader" name="responseCurvePct" type="range" min="0" max="100" step="1">
+          <span class="setting-value" id="response-curve-readout">—</span>
         </label>
       </form>
       <div id="config-feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true">Loading settings...</div>

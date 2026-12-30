@@ -364,7 +364,7 @@ const initialConfig = (droid) => {
     return config;
   }
   return {
-    drive: { speedLimitMax: 40, speedPreset: 'normal', webDriveTimeoutMs: 500, timeToSpeedMs: 0, timeToStopMs: 0, timeToFullTurnMs: 0, stationary: false },
+    drive: { speedLimitMax: 40, speedPreset: 'normal', webDriveTimeoutMs: 500, timeToSpeedMs: 0, timeToStopMs: 0, timeToFullTurnMs: 0, steeringLimitPct: 100, responseCurvePct: 0, stationary: false },
     rc: { inputMode: 'standard_pwm', activeInputMode: 'standard_pwm', sbusTimeoutMs: 300, sbus: { recvCh2: false }, member: 'rc_radio' },
     activeToggles: ['drive', 'rcCh1', 'rcCh2'],
     components: {

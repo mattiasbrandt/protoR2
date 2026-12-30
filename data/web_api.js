@@ -409,6 +409,8 @@
     timeToSpeedMs: { applies: "immediate", word: "time to speed", unit: MS, path: "drive.timeToSpeedMs" },
     timeToStopMs: { applies: "immediate", word: "time to stop", unit: MS, path: "drive.timeToStopMs" },
     timeToFullTurnMs: { applies: "immediate", word: "time to full turn", unit: MS, path: "drive.timeToFullTurnMs" },
+    steeringLimitPct: { applies: "immediate", word: "steering limit", unit: PCT, path: "drive.steeringLimitPct" },
+    responseCurvePct: { applies: "immediate", word: "response curve", unit: PCT, path: "drive.responseCurvePct" },
     footReverseLeft: { applies: "immediate", word: "reverse left foot", path: "drive.footReverseLeft" },
     footReverseRight: { applies: "immediate", word: "reverse right foot", path: "drive.footReverseRight" },
     footSwap: { applies: "immediate", word: "swap feet", path: "drive.footSwap" },

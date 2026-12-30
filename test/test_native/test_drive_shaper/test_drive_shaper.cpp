@@ -4,8 +4,11 @@
 // The Drive Shaper (include/drive_shaper.h, #626): Smooth Drive's ramps on
 // speed and steer, one fixed 20 ms step per DriveTask tick. A safety stop is
 // never ramped and driving after it starts from zero; a reversal passes
-// through zero; the live speed limit wins at once; and with every Setting at 0
-// the output is the input.
+// through zero; the live speed limit wins at once; and with every Setting
+// neutral - the three times at 0, the steering limit at 100 and the curve at 0
+// - the output is the input. Before the ramps, the steering limit scales steer
+// into its own range and the response curve softens both around the centre
+// (#627).
 // =============================================================================
 
 #include <stdint.h>
@@ -538,6 +541,168 @@ void test_a_latched_estop_stops_at_once_and_driving_afterwards_starts_from_zero(
     radioDrivesFromZero(s);
 }
 
+// --- Steering limit and response curve (#627) ------------------------------
+
+namespace {
+
+DriveShaperSettings shaping(uint16_t speedMs, uint16_t stopMs, uint16_t turnMs, uint8_t steeringPct,
+                            uint8_t curvePct) {
+    DriveShaperSettings settings = {speedMs, stopMs, turnMs};
+    settings.steeringLimitPct = steeringPct;
+    settings.responseCurvePct = curvePct;
+    return settings;
+}
+
+// The output once the ramps have settled on a held stick.
+DriveShaped settled(int16_t speed, int16_t steer, int16_t limit, const DriveShaperSettings& settings) {
+    DriveShaper shaper = {};
+    DriveShaped out = {};
+    for (int tick = 0; tick < 400; ++tick) {
+        out = step(shaper, speed, steer, limit, settings);
+    }
+    return out;
+}
+
+const DriveShaperSettings kRampsOffAndOn[] = {kNeutral, kStarting};
+
+}  // namespace
+
+void test_the_steering_limit_lowers_steer_and_leaves_speed_alone() {
+    for (const DriveShaperSettings& ramps : kRampsOffAndOn) {
+        const DriveShaperSettings half =
+            shaping(ramps.timeToSpeedMs, ramps.timeToStopMs, ramps.timeToFullTurnMs, 50, 0);
+        // Full stick gives exactly the steering range, half stick half of it.
+        DriveShaped out = settled(600, 600, 600, half);
+        TEST_ASSERT_EQUAL_INT16(600, out.speed);
+        TEST_ASSERT_EQUAL_INT16(300, out.steer);
+        out = settled(-300, -300, 600, half);
+        TEST_ASSERT_EQUAL_INT16(-300, out.speed);
+        TEST_ASSERT_EQUAL_INT16(-150, out.steer);
+        // Scaled to the live limit's range, not cut off at it.
+        out = settled(200, -200, 200, half);
+        TEST_ASSERT_EQUAL_INT16(200, out.speed);
+        TEST_ASSERT_EQUAL_INT16(-100, out.steer);
+    }
+}
+
+void test_the_response_curve_is_softer_at_the_centre_and_exact_at_full_stick() {
+    for (const DriveShaperSettings& ramps : kRampsOffAndOn) {
+        const DriveShaperSettings curved =
+            shaping(ramps.timeToSpeedMs, ramps.timeToStopMs, ramps.timeToFullTurnMs, 100, 30);
+        // Full stick reaches full output, both ways, on speed and on steer.
+        DriveShaped out = settled(600, -600, 600, curved);
+        TEST_ASSERT_EQUAL_INT16(600, out.speed);
+        TEST_ASSERT_EQUAL_INT16(-600, out.steer);
+        // Half stick is softer: 300 * (70 + 30 / 4) / 100 = 232.5, rounded out.
+        out = settled(300, 300, 600, curved);
+        TEST_ASSERT_EQUAL_INT16(233, out.speed);
+        TEST_ASSERT_EQUAL_INT16(233, out.steer);
+        out = settled(-300, -300, 600, curved);
+        TEST_ASSERT_EQUAL_INT16(-233, out.speed);
+        TEST_ASSERT_EQUAL_INT16(-233, out.steer);
+    }
+}
+
+void test_the_response_curve_never_falls_as_the_stick_moves_out_and_is_the_same_both_ways() {
+    const uint8_t curves[] = {1, 30, 50, 100};
+    const int16_t limits[] = {1, 7, 200, 600};
+    for (uint8_t curve : curves) {
+        for (int16_t limit : limits) {
+            const DriveShaperSettings curved = shaping(0, 0, 0, 100, curve);
+            DriveShaped previous = {};
+            for (int16_t stick = 0; stick <= limit; ++stick) {
+                DriveShaper forward = {};
+                DriveShaper backward = {};
+                const DriveShaped out = step(forward, stick, stick, limit, curved);
+                const DriveShaped mirror = step(backward, (int16_t)-stick, (int16_t)-stick, limit, curved);
+                TEST_ASSERT_TRUE(out.speed >= previous.speed);
+                TEST_ASSERT_TRUE(out.steer >= previous.steer);
+                TEST_ASSERT_TRUE(out.speed <= stick);
+                TEST_ASSERT_EQUAL_INT16(-out.speed, mirror.speed);
+                TEST_ASSERT_EQUAL_INT16(-out.steer, mirror.steer);
+                previous = out;
+            }
+            TEST_ASSERT_EQUAL_INT16(limit, previous.speed);
+            TEST_ASSERT_EQUAL_INT16(limit, previous.steer);
+        }
+    }
+}
+
+void test_the_output_never_exceeds_the_speed_limit_nor_the_steering_range() {
+    DriveShaper shaper = {};
+    srand(627);
+    for (int tick = 0; tick < 20000; ++tick) {
+        const int16_t limit = (int16_t)(rand() % (SPEED_LIMIT_MAX + 1));
+        const int16_t speed = (int16_t)(rand() % 2001 - 1000);
+        const int16_t steer = (int16_t)(rand() % 2001 - 1000);
+        const bool rampsOn = rand() % 2 == 0;
+        const DriveShaperSettings settings =
+            shaping(rampsOn ? (uint16_t)(rand() % 5001) : 0, rampsOn ? (uint16_t)(rand() % 2001) : 0,
+                    rampsOn ? (uint16_t)(rand() % 3001) : 0, (uint8_t)(10 + rand() % 91),
+                    (uint8_t)(rand() % 101));
+        int32_t range = (limit * settings.steeringLimitPct + 50) / 100;
+        if (limit > 0 && range < 1) {
+            range = 1;
+        }
+        const DriveShaped out = step(shaper, speed, steer, limit, settings);
+        TEST_ASSERT_TRUE(abs(out.speed) <= limit);
+        TEST_ASSERT_TRUE(abs(out.steer) <= range);
+    }
+}
+
+void test_with_both_neutral_the_output_is_the_ramps_alone_over_a_random_walk() {
+    DriveShaper shaped = {};
+    DriveShaper rampsAlone = {};
+    srand(6270);
+    int16_t limit = 600;
+    int16_t speedTo = 0;
+    int16_t steerTo = 0;
+    DriveShaperSettings settings = kStarting;
+    for (int tick = 0; tick < 100000; ++tick) {
+        bool limitChanged = false;
+        if (rand() % 97 == 0) {
+            limit = (int16_t)(1 + rand() % SPEED_LIMIT_MAX);
+            settings = {(uint16_t)(rand() % 5001), (uint16_t)(rand() % 2001), (uint16_t)(rand() % 3001)};
+            limitChanged = true;
+        }
+        // The ramps alone take targets the step has already held to the limit.
+        if (limitChanged || rand() % 13 == 0) {
+            speedTo = (int16_t)(rand() % (2 * limit + 1) - limit);
+            steerTo = (int16_t)(rand() % (2 * limit + 1) - limit);
+        }
+        const DriveShaped out = step(shaped, speedTo, steerTo, limit, settings);
+        const DriveShaped ramp =
+            drive_shaper_detail::ramp(rampsAlone, speedTo, steerTo, limit, limit, settings);
+        TEST_ASSERT_EQUAL_INT16(ramp.speed, out.speed);
+        TEST_ASSERT_EQUAL_INT16(ramp.steer, out.steer);
+    }
+}
+
+void test_the_lowest_speed_limit_with_the_lowest_steering_limit_still_steers_at_full_stick() {
+    for (const DriveShaperSettings& ramps : kRampsOffAndOn) {
+        const DriveShaperSettings lowest =
+            shaping(ramps.timeToSpeedMs, ramps.timeToStopMs, ramps.timeToFullTurnMs, 10, 100);
+        TEST_ASSERT_EQUAL_INT16(1, settled(0, 1, 1, lowest).steer);
+        TEST_ASSERT_EQUAL_INT16(-1, settled(0, -1, 1, lowest).steer);
+    }
+}
+
+void test_the_time_to_full_turn_holds_at_a_steering_limit_of_half() {
+    const DriveShaperSettings half = shaping(800, 400, 500, 50, 0);
+    DriveShaper shaper = {};
+    int toFullTurn = -1;
+    for (int tick = 1; tick <= 200; ++tick) {
+        const DriveShaped out = step(shaper, 0, 600, 600, half);
+        TEST_ASSERT_TRUE(out.steer <= 300);
+        if (out.steer == 300) {
+            toFullTurn = tick;
+            break;
+        }
+    }
+    // Straight ahead to the full steering range in 500 ms, not in half of it.
+    TEST_ASSERT_EQUAL_INT(500 / kTick, toFullTurn);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_with_every_setting_neutral_the_output_is_the_input_on_every_tick);
@@ -567,5 +732,12 @@ int main(int, char**) {
     RUN_TEST(test_a_quiet_browser_stops_at_once_and_driving_afterwards_starts_from_zero);
     RUN_TEST(test_no_valid_source_stops_at_once_and_driving_afterwards_starts_from_zero);
     RUN_TEST(test_a_latched_estop_stops_at_once_and_driving_afterwards_starts_from_zero);
+    RUN_TEST(test_the_steering_limit_lowers_steer_and_leaves_speed_alone);
+    RUN_TEST(test_the_response_curve_is_softer_at_the_centre_and_exact_at_full_stick);
+    RUN_TEST(test_the_response_curve_never_falls_as_the_stick_moves_out_and_is_the_same_both_ways);
+    RUN_TEST(test_the_output_never_exceeds_the_speed_limit_nor_the_steering_range);
+    RUN_TEST(test_with_both_neutral_the_output_is_the_ramps_alone_over_a_random_walk);
+    RUN_TEST(test_the_lowest_speed_limit_with_the_lowest_steering_limit_still_steers_at_full_stick);
+    RUN_TEST(test_the_time_to_full_turn_holds_at_a_steering_limit_of_half);
     return UNITY_END();
 }

@@ -191,8 +191,9 @@ direction button released, a stick moved further.
 - A drive frame still goes out every 20 ms, ramping or not, and the speed and
   steer the Drive page and `/api/status` show are the ramped ones, the values
   actually sent.
-- With all three Smooth Drive times at 0, which is how a droid comes after an
-  update, the feet are sent exactly what was asked for.
+- With all three Smooth Drive times at 0, the steering limit at 100 % and the
+  response curve at 0, which is how a droid comes after an update, the feet
+  are sent exactly what was asked for.
 
 ## Foot Drive backstop - hoverboard UART timeout
 

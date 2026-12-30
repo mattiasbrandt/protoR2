@@ -67,6 +67,11 @@ struct DriveConfig {
     uint16_t timeToSpeedMs;
     uint16_t timeToStopMs;
     uint16_t timeToFullTurnMs;
+    // And its steering limit and response curve (#627), in percent; 100 and 0
+    // are off. Placed in the two bytes of padding after timeToFullTurnMs, so
+    // DriveConfig and the ConfigSnapshot size asserted below do not grow.
+    uint8_t steeringLimitPct;
+    uint8_t responseCurvePct;
 };
 
 struct AudioConfig {
@@ -497,6 +502,10 @@ struct ConfigSnapshot {
 // bytes padded to eight by its 4-byte alignment. Measured off a host build of
 // this header, and every chain re-walked with tools/check_task_stack_chains.py
 // on both chips before this number moved.
+//
+// #627 added DriveConfig's steeringLimitPct and responseCurvePct, two uint8_t,
+// in the two bytes of padding #626 left after timeToFullTurnMs: DriveConfig
+// stayed 28 B and ConfigSnapshot 952. Measured off a host build of this header.
 static_assert(sizeof(ConfigSnapshot) == 952,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
