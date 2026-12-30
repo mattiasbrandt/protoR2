@@ -2595,6 +2595,12 @@ body[data-page="firmware"] .form-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Smooth Drive's two acts on the Drive page, side by side in the fader's column. */
+.smooth-drive-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
 .dome-settings .setting-row {
   grid-template-columns: minmax(0, 1fr) max-content;
   justify-content: stretch;

@@ -49,10 +49,33 @@
   const presetFeedback = document.getElementById("preset-feedback");
   const presetDistinctHint = document.getElementById("preset-distinct-hint");
   const driveDisabledCard = document.getElementById("drive-disabled-card");
+  const smoothDriveState = document.getElementById("smooth-drive-state");
+  const smoothDriveEscHint = document.getElementById("smooth-drive-esc-hint");
+  const smoothDriveStarting = document.getElementById("smooth-drive-starting");
+  const smoothDriveOff = document.getElementById("smooth-drive-off");
+
+  // Smooth Drive's Settings (POST /api/config, docs/api.md): one row each, so
+  // a Setting added here is in the form, the readouts, "Use starting values"
+  // and "Off" alike. Off is 0 for every one.
+  const SMOOTH_DRIVE = [
+    { field: "timeToSpeedMs", id: "time-to-speed", starting: 800 },
+    { field: "timeToStopMs", id: "time-to-stop", starting: 400 },
+    { field: "timeToFullTurnMs", id: "time-to-full-turn", starting: 500 },
+  ].map((setting) => ({
+    ...setting,
+    input: document.getElementById(setting.id),
+    readout: document.getElementById(`${setting.id}-readout`),
+  }));
 
   const driveButtons = document.querySelectorAll("[data-drive-speed]");
   const presetButtons = document.querySelectorAll("[data-speed-preset]");
   let holdTimer = null;
+  // The ms between two commands of a held button, and of the zeros after one.
+  const HOLD_LOOP_MS = 50;
+  // Whether the pad's buttons are live (updateDriveControlsEnabled()).
+  let padLive = false;
+  // The saved Time to stop, which the zeros after a release last for.
+  let savedTimeToStopMs = 0;
   // The one key the hold loop is sending for. A second press takes it over,
   // and only this key's release ends the loop or sends its zero. Gating keeps
   // it, so a release that still arrives after the pad is gated sends its zero.
@@ -187,6 +210,7 @@
   const updateDriveControlsEnabled = () => {
     const presetsEnabled = driveHardwareEnabled && webControlEnabled && moveActsLive;
     const driveEnabled = presetsEnabled && !radioHoldsFeet;
+    padLive = driveEnabled;
     window.PAApi.gateControls(Array.from(driveButtons), driveEnabled);
     window.PAApi.gateControls(Array.from(presetButtons), presetsEnabled);
 
@@ -292,7 +316,31 @@
     postDriveCommand(speed, steer, stop);
     holdTimer = window.setInterval(() => {
       postDriveCommand(speed, steer, stop);
-    }, 50);
+    }, HOLD_LOOP_MS);
+  };
+
+  // Letting go of a direction button with Smooth Drive on. One zero alone
+  // would let the droid's web control timeout (100 ms at least) resolve as a
+  // stop now and cut the slow-down short, so the ordinary zero goes on at the
+  // hold loop's rate until the saved Time to stop has passed. It rides the
+  // hold loop's timer: a new press, or the pad being gated, ends it at once.
+  // It sends only zeros, so a page that dies during it still stops the droid
+  // at the timeout. Ticks are counted rather than timed: a browser fires an
+  // interval late, never early, so the zeros last at least that long.
+  const startReleaseTail = () => {
+    stopHoldLoop();
+    postDriveCommand(0, 0);
+    const tailMs = savedTimeToStopMs;
+    if (!padLive || !(tailMs > 0)) return;
+    let ticks = 0;
+    holdTimer = window.setInterval(() => {
+      ticks += 1;
+      if (ticks * HOLD_LOOP_MS >= tailMs) {
+        stopHoldLoop();
+        return;
+      }
+      postDriveCommand(0, 0);
+    }, HOLD_LOOP_MS);
   };
 
   driveButtons.forEach((button) => {
@@ -306,16 +354,18 @@
       stopHoldLoop();
     };
 
-    // The dead-man release: the held key always sends one zero, whichever
+    // The dead-man release: the held key always sends its zero, whichever
     // pointer event ends the press. Any other key sends nothing, so a pointer
     // crossing Stop does not stop the droid hard, and letting go of a key a
     // second press took over does not end that press. Stop's own release
-    // carries the stop too: only the newest command is kept between two drive
-    // ticks, and a plain zero would replace it.
+    // carries the stop too, once: only the newest command is kept between two
+    // drive ticks, and a plain zero would replace it. A direction key's zero
+    // lasts the Time to stop (startReleaseTail()).
     const release = () => {
       if (heldButton !== button) return;
       forget();
-      postDriveCommand(0, 0, stop);
+      if (stop) postDriveCommand(0, 0, true);
+      else startReleaseTail();
     };
 
     button.addEventListener("pointerdown", () => {
@@ -457,6 +507,18 @@
     if (speedPresetTurbo) speedPresetTurbo.value = drive.speedPresetTurbo;
     if (speedPresetTurboReadout) speedPresetTurboReadout.textContent = drive.speedPresetTurbo ?? "—";
     if (webDriveTimeout) webDriveTimeout.value = drive.webDriveTimeoutMs;
+    SMOOTH_DRIVE.forEach(({ field, input }) => {
+      if (input) input.value = drive[field] ?? 0;
+    });
+    savedTimeToStopMs = Number(drive.timeToStopMs) || 0;
+    renderSmoothDrive();
+    // The Flipsky Mini V6 MK5 on R/C PWM ramps by itself as well, and the two
+    // add up. Over VESC UART the droid sends the duty itself and the ESC
+    // does not ramp it.
+    const footDrive = components.footDrive || {};
+    if (smoothDriveEscHint) {
+      smoothDriveEscHint.hidden = !(footDrive.member === "flipsky_vesc" && footDrive.protocol === "rc_pwm");
+    }
     if (presetValueSlow) presetValueSlow.textContent = drive.speedPresetSlow != null ? String(drive.speedPresetSlow) : "";
     if (presetValueNormal) presetValueNormal.textContent = drive.speedPresetNormal != null ? String(drive.speedPresetNormal) : "";
     if (presetValueTurbo) presetValueTurbo.textContent = drive.speedPresetTurbo != null ? String(drive.speedPresetTurbo) : "";
@@ -468,6 +530,25 @@
     setDriveHardwareEnabled(Boolean(components.drive?.enabled));
 
     window.PAUtils.showFeedback(configFeedback, `Settings loaded at ${new Date().toLocaleTimeString()}`, "success");
+  };
+
+  // The faders' readouts and the line by the speed preset, from the faders.
+  const renderSmoothDrive = () => {
+    let on = false;
+    SMOOTH_DRIVE.forEach(({ input, readout }) => {
+      const ms = Number(input?.value) || 0;
+      if (ms > 0) on = true;
+      if (readout) readout.textContent = ms > 0 ? `${ms} ms` : "off";
+    });
+    if (smoothDriveState) smoothDriveState.hidden = !on;
+  };
+
+  const setSmoothDrive = (pick) => {
+    SMOOTH_DRIVE.forEach((setting) => {
+      if (setting.input) setting.input.value = String(pick(setting));
+    });
+    renderSmoothDrive();
+    saveConfig();
   };
 
   const loadConfig = async ({ handle = null } = {}) => {
@@ -499,6 +580,7 @@
         speedPresetNormal: speedPresetNormal?.value ?? "350",
         speedPresetTurbo: speedPresetTurbo?.value ?? "600",
         webDriveTimeoutMs: webDriveTimeout?.value ?? "500",
+        ...Object.fromEntries(SMOOTH_DRIVE.map(({ field, input }) => [field, input?.value ?? "0"])),
       }, { timeoutMs: 3000 });
 
       renderConfig(result.data);
@@ -546,6 +628,12 @@
   speedPresetNormal?.addEventListener("input", presetInputHandler);
   speedPresetTurbo?.addEventListener("input", presetInputHandler);
   webDriveTimeout?.addEventListener("input", debouncedSave);
+  SMOOTH_DRIVE.forEach(({ input }) => input?.addEventListener("input", () => {
+    renderSmoothDrive();
+    debouncedSave();
+  }));
+  smoothDriveStarting?.addEventListener("click", () => setSmoothDrive(({ starting }) => starting));
+  smoothDriveOff?.addEventListener("click", () => setSmoothDrive(() => 0));
   // The feet's live state rides the Live Reading, which owns the stream or the
   // one fallback poll for the whole shell (data/live_reading.js). The hold
   // loop above is a command loop, not a read, and is deliberately not its.

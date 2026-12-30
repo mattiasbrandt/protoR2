@@ -62,6 +62,11 @@ struct DriveConfig {
     bool footSwap;
     uint32_t sbusTimeoutMs;
     uint32_t webDriveTimeoutMs;
+    // Smooth Drive's Settings, the Drive Shaper's times (include/drive_shaper.h,
+    // #626), in milliseconds; 0 is off.
+    uint16_t timeToSpeedMs;
+    uint16_t timeToStopMs;
+    uint16_t timeToFullTurnMs;
 };
 
 struct AudioConfig {
@@ -485,7 +490,14 @@ struct ConfigSnapshot {
 // #607 added SystemConfig.dome_rotation_protocol in the one-byte hole #578
 // left after sabertooth_baud: SystemConfig stayed 562 B and ConfigSnapshot
 // 944. Measured off a host build of this header.
-static_assert(sizeof(ConfigSnapshot) == 944,
+//
+// #626 grew it to 952 B: DriveConfig's timeToSpeedMs, timeToStopMs and
+// timeToFullTurnMs, Smooth Drive's three uint16_t. DriveConfig had no hole
+// left (the Foot Mixer's bools took the last), so it grew 20 -> 28 B, its six
+// bytes padded to eight by its 4-byte alignment. Measured off a host build of
+// this header, and every chain re-walked with tools/check_task_stack_chains.py
+// on both chips before this number moved.
+static_assert(sizeof(ConfigSnapshot) == 952,
               "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
               "chain measurement before moving this number");
 

@@ -79,6 +79,17 @@ DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 - Never power the board from the SyRen's 5V terminal. It gives 100 mA, and only
   10 mA above 12.6 V.
 
+## Smooth driving
+
+- A 2x25 V2 can keep a ramp of its own, set by one of its serial commands
+  (command 16). It is stored in the controller, so it outlasts a restart, and
+  it works in every mode.
+- protoR2 never sets it. A ramp left there by other software still adds to
+  protoR2's Smooth Drive, so the droid eases off more slowly than you set.
+- Dimension Engineering's 2x25 V2 manual gives the factory ramp as a quarter of
+  a second from full forward to full reverse. It does not say which value turns
+  the ramp off.
+
 ## Stopping
 
 - For a hard dome stop on either board, wire the SyRen in R/C mode to the dome
