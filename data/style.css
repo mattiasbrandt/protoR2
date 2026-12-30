@@ -1067,12 +1067,6 @@ body[data-page="firmware"] .card > * + * {
   font-size: var(--fs-cell);
 }
 
-/* A row this droid has no signal for (each foot's kill switch, on a VESC
-   UART droid only): the display above would otherwise outrank [hidden]. */
-.health-item[hidden] {
-  display: none;
-}
-
 /* The evaluator's own word, pushed to the right-hand end of the row so the
    states line up down the grid and can be read as a column. */
 .indicator-text {
@@ -1155,16 +1149,6 @@ body[data-page="firmware"] .card > * + * {
 .button-row.button-row-compact .btn {
   min-width: 0;
   padding-inline: 14px;
-}
-
-/* A .button-row is display:grid, and an author rule beats the browser's own
-   [hidden] whatever the specificity - the same trap .parts-find[hidden] and
-   .rc-learn-banner[hidden] already had to say out loud. Setup's restore act
-   was on screen, enabled, before any backup file had been chosen, and pressing
-   it returned silently on its own parsedBackup guard: a control that is
-   present and does nothing. Found in a browser at 1440 px. */
-.button-row[hidden] {
-  display: none;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1525,12 +1509,6 @@ body[data-page="firmware"] .card > * + * {
   min-width: 0;
 }
 
-/* The display above beats the browser's [hidden] default, and the wheel
-   controller's card is hidden for a Foot Drive that reports nothing. */
-.drive-side-part[hidden] {
-  display: none;
-}
-
 .drive-side-head {
   display: flex;
   align-items: baseline;
@@ -1642,12 +1620,6 @@ body[data-page="firmware"] .card > * + * {
 .setting-name .hint {
   display: block;
   margin-top: 2px;
-}
-
-/* The display above beats the browser's [hidden] default, and a row's hint is
-   hidden where it does not apply (the Drive page's ESC ramp hint). */
-.setting-name .hint[hidden] {
-  display: none;
 }
 
 .setting-value {
@@ -2148,10 +2120,6 @@ input[type="number"]::-webkit-inner-spin-button {
   line-height: 1.6;
 }
 
-.feature-availability-reason[hidden] {
-  display: none;
-}
-
 /* A switch the builder is not allowed to move. Hatched so it reads as barred
    rather than merely inert, and hatched in the neutral lift rather than in a
    color, because which family barred it is already said by the row. */
@@ -2565,10 +2533,6 @@ body[data-page="firmware"] .form-grid {
   border-top: 1px solid var(--border);
 }
 
-.dome-calibrate[hidden] {
-  display: none;
-}
-
 .dome-calibrate-row {
   display: flex;
   flex-wrap: wrap;
@@ -2610,12 +2574,6 @@ body[data-page="firmware"] .form-grid {
 .dome-settings .setting-row {
   grid-template-columns: minmax(0, 1fr) max-content;
   justify-content: stretch;
-}
-
-/* A Dome ESC's rows and folds, hidden for a product that takes no pulse
-   (#580): the row's own display: grid would beat the hidden attribute. */
-.dome-settings [hidden] {
-  display: none;
 }
 
 /* The ESC's set-up and its symptoms (#504): folded under a quiet line each,
@@ -3413,10 +3371,6 @@ p.output-parts {
   border-radius: 0 var(--radius-plate) var(--radius-plate) 0;
   color: var(--text-dim);
   font-size: var(--fs-cell);
-}
-
-.rc-learn-banner[hidden] {
-  display: none;
 }
 
 .rc-learn-banner-title {
@@ -6417,6 +6371,9 @@ body.shell-performing .show-rail {
 }
 
 /* Utility classes */
+/* !important: any author display rule beats the browser's own [hidden], and a
+   control that should be hidden then stays on screen and does nothing. */
+[hidden],
 .hidden {
   display: none !important;
 }
@@ -6681,12 +6638,6 @@ body.shell-performing .show-rail {
   margin-left: auto;
 }
 
-/* It is offered only where the routine has a loop. Spelled with .seg so it
-   outranks the bar's own display. */
-.seg.tl-loop-mode[hidden] {
-  display: none;
-}
-
 .tl-now {
   min-width: 6ch;
   color: var(--text);
@@ -6697,10 +6648,6 @@ body.shell-performing .show-rail {
 
 .tl-unwired {
   margin: 0 0 var(--space-sm);
-}
-
-.tl-said[hidden] {
-  display: none;
 }
 
 /* A pose the droid refused: the estop or Sleep Mode, in the firmware's words. */
@@ -8034,13 +7981,6 @@ body.shell-performing .show-rail {
   margin-top: var(--space-lg);
 }
 
-/* A message with nothing to decide has one button: the other is hidden, and
-   .btn's own display would otherwise win over the attribute. */
-.question-dialog .btn[hidden],
-.question-dialog p[hidden] {
-  display: none;
-}
-
 /* The receipt host: the shell's, beside the mounted surface in #shell-content
    (data/shell.js), at the work area's lower left and clear of the Status
    Plate. Ranked inside the work area's stacking context, so it can never reach
@@ -8433,10 +8373,6 @@ body.shell-performing .show-rail {
   gap: var(--space-sm);
 }
 
-.outputs-drive-acts[hidden] {
-  display: none;
-}
-
 .outputs-drive-acts .outputs-width {
   width: 72px;
   min-height: 30px;
@@ -8493,10 +8429,6 @@ body.shell-performing .show-rail {
   border-color: transparent;
   background: var(--surface-alt);
   color: var(--text);
-}
-
-.outputs-acts .btn[hidden] {
-  display: none;
 }
 
 .outputs-acts .outputs-calibrate {
@@ -8583,13 +8515,6 @@ body.shell-performing .show-rail {
 
 .outputs-boot > .outputs-boot-risk {
   grid-column: auto;
-}
-
-.outputs-settings[hidden],
-.outputs-add[hidden],
-.outputs-setting[hidden],
-.outputs-boot-risk[hidden] {
-  display: none;
 }
 
 /* Both panels open: the Parts sit under the settings, across a seam. */
@@ -8722,10 +8647,6 @@ body.shell-performing .show-rail {
   padding: var(--space-lg) 0 0 var(--space-lg);
   border-top: 1px solid var(--border-strong);
   box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.cal-panel[hidden] {
-  display: none;
 }
 
 .cal-head {
@@ -8894,10 +8815,6 @@ body.shell-performing .show-rail {
 
 .cal-note.error {
   color: var(--danger);
-}
-
-.cal-resume[hidden] {
-  display: none;
 }
 
 /* The frame's breakpoints sit here, at the foot of the stylesheet, rather
@@ -9276,13 +9193,6 @@ body.shell-performing .show-rail {
   border-top: 1px solid var(--border);
   font-size: var(--fs-cell);
   color: var(--text-dim);
-}
-
-/* Spelled with .seg so it outranks the bar's own display. */
-.outputs-apply[hidden],
-.outputs-apply [hidden],
-.outputs-apply .seg[hidden] {
-  display: none;
 }
 
 .outputs-apply-line {
@@ -9902,11 +9812,6 @@ body[data-page="wiring"] .card > .outputs-find:empty {
   min-width: 0;
 }
 
-/* .btn's display beats the browser's [hidden] default. */
-.bodyview-panel-acts .btn[hidden] {
-  display: none;
-}
-
 .bodyview-panel-kind {
   margin-top: calc(-1 * var(--space-2xs));
   margin-bottom: var(--space-sm);
@@ -9926,10 +9831,6 @@ body[data-page="wiring"] .card > .outputs-find:empty {
   color: var(--text-faint);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-}
-
-.bv-stamp[hidden] {
-  display: none;
 }
 
 .bv-stamp.is-pending {
@@ -10227,10 +10128,6 @@ body[data-page="wiring"] .card > .outputs-find:empty {
   justify-content: space-between;
   padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-xs);
-}
-
-.bv-list-row[hidden] {
-  display: none;
 }
 
 .bv-list-row.is-selected {
@@ -10803,7 +10700,6 @@ button.droid-build-card:disabled {
   padding: var(--space-2xs) var(--space-sm);
 }
 
-.component-sub-channels .output-plates > .component-row.output-plate[hidden],
 .output-plates.component-receiver-channels:not(.component-sub-channels .output-plates) {
   display: none;
 }
@@ -10923,15 +10819,6 @@ button.droid-build-card:disabled {
 .protor2link-settings,
 .foot-drive-settings {
   margin-top: var(--space-md);
-}
-
-/* The rows' own display: grid would beat the hidden attribute, and the block
-   would stay on screen with its product not fitted. */
-.protor2link-settings[hidden],
-.protor2link-settings [hidden],
-.foot-drive-settings[hidden],
-.foot-drive-settings [hidden] {
-  display: none;
 }
 
 /* An IPv4 address is fifteen characters: the number box, that wide, read
@@ -11486,10 +11373,8 @@ button.droid-build-card:disabled {
 
 /* A .button-row is a grid of 160 px-and-up cells, which would stretch a
    square across its cell. A row of acts is a run of squares instead, and
-   keeps the row's own justify-content (a question's answers sit at its end).
-   Not a hidden row: .button-row[hidden] is less specific than this, and a
-   restore act on screen before a file was chosen is a shipped defect. */
-:root:not(.act-words) .button-row:not([hidden]):has(> .icon-act:not(.act-keeps-words)) {
+   keeps the row's own justify-content (a question's answers sit at its end). */
+:root:not(.act-words) .button-row:has(> .icon-act:not(.act-keeps-words)) {
   display: flex;
   flex-wrap: wrap;
 }
@@ -11507,10 +11392,6 @@ button.droid-build-card:disabled {
   font-size: var(--fs-sect);
   line-height: 1.3;
   pointer-events: none;
-}
-
-.act-tip[hidden] {
-  display: none;
 }
 
 /* Wake is an act (#460): a square on the panel's centre line, not a cell the

@@ -10,8 +10,8 @@
 //
 // WHAT IT PROVES.
 //   a  Before a file is chosen, #restore-btn-row, its button and the tick list
-//      #restore-sections are not on screen (data/style.css .button-row[hidden]
-//      beats the grid rule that once showed it; data/maintenance.js
+//      #restore-sections are not on screen (data/style.css's one [hidden]
+//      rule beats the grid rule that once showed it; data/maintenance.js
 //      showRestorePanel).
 //   b  Once a file is chosen, the act and its button are on screen, and
 //      choosing the file sent nothing.
