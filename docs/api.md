@@ -468,9 +468,8 @@ Sends browser drive command.
   stop, one the droid applies at once and never eases to: speed and steer
   are zero whatever the request carries. A moved radio stick still drives.
   Absent or `false` is an ordinary command, and an ordinary zero is a stick
-  let go. `speed` and `steer` stay
-  required with `stop`, so send both as `0`: firmware without the field
-  ignores it and still stops
+  let go. `speed` and `steer` stay required with `stop`, so send both as
+  `0`: firmware without the field ignores it and still stops
 - Behavior:
 - clamps both values to `[-cfg_speedLimitMax, +cfg_speedLimitMax]`
 - blocked when `estop`, `stationary`, or SBUS unhealthy without web-control
@@ -478,9 +477,8 @@ Sends browser drive command.
 - with a radio live, a command drives the feet while its sticks are centred and
   web control is on, and a moved stick wins at once. Moving a stick ends the
   last command: only one sent after the stick last moved counts. With web
-  control off, a
-  command holds the feet only until the radio's next frame. A commanded stop
-  holds over centred sticks either way. The rules are in
+  control off, a command holds the feet only until the radio's next frame. A
+  commanded stop holds over centred sticks either way. The rules are in
   [docs/failsafe.md](failsafe.md), "Who drives the feet"
 - Success: `200` `{"ok":true}`
 - Errors:
