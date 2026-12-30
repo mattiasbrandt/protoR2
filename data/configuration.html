@@ -210,6 +210,10 @@
             <span class="setting-name">Motor pole pairs<span class="hint">Wrong, and wheel speed reads wrong.</span></span>
             <input id="foot-pole-pairs" class="number-cell" name="footDrivePolePairs" type="number" step="1" inputmode="numeric">
           </label>
+          <label class="setting-row" data-foot-drive-uart>
+            <span class="setting-name">Maximum duty<span class="hint">Match the ESC's maximum duty.</span></span>
+            <span class="setting-number"><input id="foot-max-duty" class="number-cell" name="footDriveMaxDutyPct" type="number" step="1" inputmode="numeric"><span class="setting-unit">%</span></span>
+          </label>
           <p class="feedback" id="foot-drive-feedback" role="status" aria-live="polite"></p>
         </div>
 

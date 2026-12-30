@@ -114,6 +114,7 @@ const BOARD_LABELS = {
   }));
   const footEsc2CanId = document.getElementById("foot-esc2-can-id");
   const footPolePairs = document.getElementById("foot-pole-pairs");
+  const footMaxDuty = document.getElementById("foot-max-duty");
   const footFeedback = document.getElementById("foot-drive-feedback");
   // The protocol the Foot Drive runs on since the boot, from the status frame
   // (footDrive.protocol, #545): what a saved connection is compared against.
@@ -261,7 +262,7 @@ const BOARD_LABELS = {
     footSettings.querySelectorAll("[data-foot-drive-serial]").forEach((row) => {
       row.hidden = !serial;
     });
-    // ESC 2's id and the pole pairs are read over VESC UART only.
+    // ESC 2's id, the pole pairs and the maximum duty are used over VESC UART only.
     footSettings.querySelectorAll("[data-foot-drive-uart]").forEach((row) => {
       row.hidden = !(connection && footDrive.protocol === "vesc_uart");
     });
@@ -278,6 +279,9 @@ const BOARD_LABELS = {
     }
     if (footPolePairs && free(footPolePairs) && Number.isInteger(footDrive.polePairs)) {
       footPolePairs.value = String(footDrive.polePairs);
+    }
+    if (footMaxDuty && free(footMaxDuty) && Number.isInteger(footDrive.maxDutyPct)) {
+      footMaxDuty.value = String(footDrive.maxDutyPct);
     }
   };
 
@@ -1111,6 +1115,7 @@ const BOARD_LABELS = {
     saveFootSetting({ footDriveEsc2CanId: typed === "" ? String(ESC2_CAN_ID_FIND) : typed });
   });
   footPolePairs?.addEventListener("change", () => saveFootSetting({ footDrivePolePairs: footPolePairs.value.trim() }));
+  footMaxDuty?.addEventListener("change", () => saveFootSetting({ footDriveMaxDutyPct: footMaxDuty.value.trim() }));
   drawSeg(footProtocol, protocolWords(), PROTOCOL_SETTING);
   drawSeg(footBaud, baudWords(), BAUD_SETTING);
   // A pick of the Foot Drive changes which rows show, and the lineup that

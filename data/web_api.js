@@ -450,6 +450,7 @@
     },
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
+    footDriveMaxDutyPct: { applies: "immediate", word: "maximum duty", unit: PCT, path: "components.footDrive.maxDutyPct" },
     // The rates the droid takes, kSabertoothBauds (include/sabertooth_baud.h),
     // each said as its own digits; Configuration draws the choice from here.
     footDriveBaud: {

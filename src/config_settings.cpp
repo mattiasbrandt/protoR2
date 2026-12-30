@@ -22,7 +22,7 @@
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
 #include "dome_rotation_member.h" // DomeRotationProtocol - the Dome Rotation wiring words
 #include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
-#include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs* - the VESC UART Settings' bounds
+#include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs*, kVescMaxDutyPct* - the VESC UART Settings' bounds
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
@@ -234,6 +234,13 @@ const ConfigSetting kConfigSettings[] = {
     // Immediate: the backend reads it with each telemetry reading.
     PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
              SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),
+    // The Maximum duty over VESC UART (#629), the same number as the ESC's
+    // own in VESC Tool, which each foot's duty is scaled by. 100, the
+    // default, sends the duty as it was before the Setting existed.
+    // Immediate: the backend reads it every tick.
+    PA_RANGE("footDriveMaxDutyPct", "components.footDrive.maxDutyPct", "ftd_max_duty", Immediate, System,
+             SystemConfig, vesc_max_duty_pct, kVescMaxDutyPctMin, kVescMaxDutyPctMax,
+             kVescMaxDutyPctDefault),
 #endif
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The rate the Sabertooth's UART opens at (#578), for a builder whose
