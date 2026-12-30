@@ -216,7 +216,10 @@
     }
   };
 
-  const postDriveCommand = async (speed, steer) => {
+  // `stop` marks a commanded stop, which the droid applies at once rather
+  // than easing to it (POST /api/drive, docs/api.md). speed and steer go too,
+  // so older firmware without the field still stops.
+  const postDriveCommand = async (speed, steer, stop = false) => {
     if (!window.PAApi) return;
     if (!webControlEnabled) {
       window.PAUtils.showFeedback(controlFeedback, "Web control is off. Turn it on above.", "warning");
@@ -227,7 +230,9 @@
       return;
     }
     try {
-      await window.PAApi.postForm("/api/drive", { speed: String(speed), steer: String(steer) }, { timeoutMs: 2500 });
+      const fields = { speed: String(speed), steer: String(steer) };
+      if (stop) fields.stop = "true";
+      await window.PAApi.postForm("/api/drive", fields, { timeoutMs: 2500 });
     } catch (error) {
       window.PAUtils.showFeedback(controlFeedback, `Drive command failed: ${window.PAApi.messageFor(error)}`, "error");
     }
@@ -278,27 +283,39 @@
   // so it is NOT owned by the shell's surface polling (#360). Unmounting a
   // surface must never drop a drive frame, and the release handlers below --
   // pointerup, pointerleave, pointercancel -- are what end it.
-  const startHoldLoop = (speed, steer) => {
+  const startHoldLoop = (speed, steer, stop) => {
     stopHoldLoop();
-    postDriveCommand(speed, steer);
+    postDriveCommand(speed, steer, stop);
     holdTimer = window.setInterval(() => {
-      postDriveCommand(speed, steer);
+      postDriveCommand(speed, steer, stop);
     }, 50);
   };
 
   driveButtons.forEach((button) => {
     const speed = button.dataset.driveSpeed;
     const steer = button.dataset.driveSteer;
+    const stop = button.dataset.driveStop !== undefined;
+    // Its own flag, not the "active" class: gating strips that class from
+    // every key, and a pressed key must still send its release zero.
+    let pressed = false;
 
+    // The dead-man release: a pressed key always sends one zero, whichever
+    // pointer event ends the press. A key that was never pressed sends
+    // nothing, so a pointer crossing Stop does not stop the droid hard. Stop's
+    // own release carries the stop too: only the newest command is kept
+    // between two drive ticks, and a plain zero would replace it.
     const release = () => {
+      if (!pressed) return;
+      pressed = false;
       button.classList.remove("active");
       stopHoldLoop();
-      postDriveCommand(0, 0);
+      postDriveCommand(0, 0, stop);
     };
 
     button.addEventListener("pointerdown", () => {
+      pressed = true;
       button.classList.add("active");
-      startHoldLoop(speed, steer);
+      startHoldLoop(speed, steer, stop);
     });
     button.addEventListener("pointerup", release);
     button.addEventListener("pointerleave", release);
