@@ -53,6 +53,10 @@
   const driveButtons = document.querySelectorAll("[data-drive-speed]");
   const presetButtons = document.querySelectorAll("[data-speed-preset]");
   let holdTimer = null;
+  // The one key the hold loop is sending for. A second press takes it over,
+  // and only this key's release ends the loop or sends its zero. Gating keeps
+  // it, so a release that still arrives after the pad is gated sends its zero.
+  let heldButton = null;
   let driveHardwareEnabled = true;
   let webControlEnabled = false;
   // The Live Reading's answers about the estop (data/live_reading.js): the
@@ -295,30 +299,43 @@
     const speed = button.dataset.driveSpeed;
     const steer = button.dataset.driveSteer;
     const stop = button.dataset.driveStop !== undefined;
-    // Its own flag, not the "active" class: gating strips that class from
-    // every key, and a pressed key must still send its release zero.
-    let pressed = false;
 
-    // The dead-man release: a pressed key always sends one zero, whichever
-    // pointer event ends the press. A key that was never pressed sends
-    // nothing, so a pointer crossing Stop does not stop the droid hard. Stop's
-    // own release carries the stop too: only the newest command is kept
-    // between two drive ticks, and a plain zero would replace it.
-    const release = () => {
-      if (!pressed) return;
-      pressed = false;
+    const forget = () => {
+      heldButton = null;
       button.classList.remove("active");
       stopHoldLoop();
+    };
+
+    // The dead-man release: the held key always sends one zero, whichever
+    // pointer event ends the press. Any other key sends nothing, so a pointer
+    // crossing Stop does not stop the droid hard, and letting go of a key a
+    // second press took over does not end that press. Stop's own release
+    // carries the stop too: only the newest command is kept between two drive
+    // ticks, and a plain zero would replace it.
+    const release = () => {
+      if (heldButton !== button) return;
+      forget();
       postDriveCommand(0, 0, stop);
     };
 
     button.addEventListener("pointerdown", () => {
-      pressed = true;
+      heldButton?.classList.remove("active");
+      heldButton = button;
       button.classList.add("active");
       startHoldLoop(speed, steer, stop);
     });
     button.addEventListener("pointerup", release);
-    button.addEventListener("pointerleave", release);
+    // No button down on a leave means the press ended where the page could not
+    // see it, such as on a key gated mid-press: forget it without sending, or
+    // a later hover would send its zero. A drag off a pressed key still has a
+    // button down and sends its zero.
+    button.addEventListener("pointerleave", (event) => {
+      if (heldButton === button && event.buttons === 0) {
+        forget();
+        return;
+      }
+      release();
+    });
     button.addEventListener("pointercancel", release);
   });
 

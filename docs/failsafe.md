@@ -88,7 +88,7 @@ layer.
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
-command no longer stops the feet. Releasing a pressed drive button sends an
+command no longer stops the feet. Releasing a pressed direction button sends an
 ordinary zero browser command. The pad's stop button, and turning browser
 control off from the page, the manual command or the Console, send a commanded
 stop instead: a zero marked to take effect at once, never eased. Either kind
