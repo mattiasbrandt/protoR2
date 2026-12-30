@@ -207,6 +207,9 @@ bottom on the drawing.
 | 7 | `3.3V` | |
 | 8 | `5V` | The 1 A BEC |
 
+A host's UART connects crossed: its RX to `TX/SCL`, its TX to `RX/SDA`, and
+its ground to `GND`.
+
 **COMM connector, Mini FSESC6.7 PRO -- 8 pins:** identical except pin 1 is
 `ADC3` rather than `SWITCH`.
 
@@ -545,7 +548,7 @@ The ESC decodes standard servo pulses on PB6. Defaults from
 | PID max ERPM | 15000 |
 | **Multiple ESCs over CAN** (`multi_esc`) | **on** (`:125-126`) |
 
-Safe start is worth naming: `app_ppm.c:334-389` refuses to drive the motor until
+Safe start is worth naming: `app_ppm.c:334-399` refuses to drive the motor until
 it has seen `MIN_PULSES_WITHOUT_POWER` consecutive idle pulses after startup, a
 timeout or a fault. A droid whose transmitter is already at throttle when the
 ESC powers up does not lurch.

@@ -1892,7 +1892,7 @@ products:
         - "A 12 V droid cannot use it. 14 V is the floor."
         - "A starved ESC coasts until a timeout brake current is set in VESC Tool."
         - "R/C PWM: leave the CAN cable out, or turn Multiple ESCs Over CAN off on both ESCs. Left on, they fight the steering."
-        - "R/C PWM: a stop ramps down with the ESC's own ramp. With a ramp set, fit the Foot Drive kill line: it is not delayed."
+        - "R/C PWM: a stop ramps down with the ESC's own ramp. The Foot Drive kill line does not, once a timeout brake current is set."
       source: "1.1, 4.1, 4.2, 4.3, 7.1, 7.4, 8.1, 8.2"
     notes: |
       The Flipsky Mini V6 MK5 (GLOSSARY.md). Built from the spec. Not yet run on a

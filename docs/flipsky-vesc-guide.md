@@ -33,7 +33,7 @@ running droid is what moves this product from Supported to Tested.
 Settings are named by their VESC Tool label, with the firmware name beside it.
 The labels come from VESC Tool's own 6.02 parameter files.
 
-1. **Motor detection** first, per motor, wheels off the ground. Without it the
+1. **Motor detection and FOC tuning** first, per motor, wheels off the ground. Without it the
    ESC cannot run the motor at all (spec sheet 1).
 2. **The app.** For R/C PWM or VESC UART, below.
 3. **The smoothness values**, below.
@@ -48,10 +48,10 @@ The labels come from VESC Tool's own 6.02 parameter files.
 - It works only if both motors' phase and Hall wires are connected in the same
   order. If they are not, run motor detection on ESC 2 as well.
 - Save ESC 1's motor and app configurations to a file and load them into ESC 2.
-- After a copy, change only the motor direction, Invert Motor Direction
-  (`m_invert_direction`, off by default), and the VESC ID (`controller_id`).
-  Reverse a foot in one place only: in VESC Tool or in protoR2's Foot Drive
-  Settings, never both.
+- After a copy, change only the VESC ID (`controller_id`), and Invert Motor
+  Direction (`m_invert_direction`, off by default) if you reverse feet in VESC
+  Tool rather than in protoR2. Reverse a foot in one place only, and protoR2's
+  Foot Drive Settings are the place this guide uses.
 
 ## R/C PWM
 
@@ -121,7 +121,8 @@ VESC Tool.
   ramp from the ESC.
 - **The ramp also slows a stop.** The droid stops a foot on R/C PWM with the
   stop pulse, and the ESC ramps down to it over the negative ramping time. Fit
-  the Foot Kill Line when the ESC keeps a ramp of its own (below).
+  the Foot Drive kill line when the ESC keeps a ramp of its own, with a Timeout
+  Brake Current set (spec sheet 7.4, below).
 - **Deadband.** VESC Tool shows it as a percentage. Input inside it is zero,
   and the rest is stretched to start from zero: the Slow preset's 20 % comes
   out as about 6 % at the 15 % default, and about 17.5 % at 3 %.
@@ -140,12 +141,14 @@ VESC Tool.
 - **The brake fades at standstill.** A timed-out droid on a slope still creeps;
   it does not hold.
 
-## The Foot Kill Line (optional)
+## The Foot Drive kill line (optional)
 
 FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
 
-- **Recommended when the ESC keeps a ramp of its own.** A stop sent as the stop
-  pulse ramps down; the kill line is not delayed (spec sheet 7.4).
+- **Recommended when the ESC keeps a ramp of its own, with a Timeout Brake
+  Current set.** A stop sent as the stop pulse ramps down; the Foot Drive kill
+  line does not, once a brake current is set. At the default 0 A a kill lets the motors
+  coast, which can take longer than the ramp (spec sheet 7.4).
 - **On each ESC:** **Kill Switch Mode** (`kill_sw_mode`): ADC2 Low. It is
   Disabled by default. The threshold is 1.65 V.
 - **Wire:** one wire from the board's Foot Drive kill line to both ESCs' ADC2,
@@ -157,17 +160,17 @@ FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
   *untested*. Without it the wire floats while the board resets or before it
   starts, and a floating ADC2 may not read as a kill (spec sheet 7.4). Check it:
   wire connected, board held in reset, the ESC reports a kill.
-- Over VESC UART each foot's kill state shows in the Dashboard's Health. It is
-  on while the estop is latched, by design.
-- The kill line and battery sense both want GPIO52: a build has one or the
-  other ([pin map](pin_map.md)).
+- Over VESC UART each foot's kill state shows on the Dashboard. It is on while
+  the estop is latched, by design.
+- The Foot Drive kill line and battery sense both want GPIO52: a build has one
+  or the other ([pin map](pin_map.md)).
 
 ## What to report on #554
 
 - Each ESC's firmware version.
 - Every value you set on this page, on both ESCs.
-- How the stop felt on estop, with and without the Foot Kill Line if you tried
-  both.
+- How the stop felt on estop, with and without the Foot Drive kill line if you
+  tried both.
 
 ## Builder notes: hub motors on Flipsky VESCs
 
@@ -225,7 +228,8 @@ Smooth, slow and steady acceleration and steering. Not speed.
    For VESC UART the app must be UART.
 8. **Save the motor and app configs** and load them into the second ESC. Then
    invert one motor. (1:40:34) **[protoR2]** Only if both motors are wired in
-   the same order (Copying ESC 1 to ESC 2, above).
+   the same order, and reverse the foot in protoR2's Foot Drive Settings
+   instead (Copying ESC 1 to ESC 2, above).
 
 ### Smooth driving, from the talk
 
@@ -248,8 +252,8 @@ Smooth, slow and steady acceleration and steering. Not speed.
   **coasts** (spec sheet 7.1).
 - **The ESC's ramp works on PPM input only.** Duty sent over VESC UART gets no
   such ramp (spec sheet 8.1, 8.2).
-- **The ramp also delays a stop** sent as a neutral pulse. The Foot Kill Line is
-  not delayed (spec sheet 7.4).
+- **The ramp also delays a stop** sent as a neutral pulse. The Foot Drive kill
+  line is not delayed, with a Timeout Brake Current set (spec sheet 7.4).
 - **PPM deadband defaults to 15 %.** The Slow preset sends at most 20 %, so
   lower it. 3 % is an untested starting point.
 
