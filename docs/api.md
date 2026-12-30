@@ -2313,7 +2313,7 @@ Updates supported config fields and persists to NVS.
   zero stays zero, and 100 sends the duty as before the Setting existed. The
   speed cap and the Drive Shaper are not changed by it, and neither is the
   wheel speed read back, which comes from the motors' RPM. Ignored on R/C PWM.
-  Declared on `firebeetle2` only; refused elsewhere. Takes effect at once.
+  Declared on `firebeetle2` only. Takes effect at once.
 - components: `footDriveBaud(9600|19200|38400|115200)` — the rate the
   Sabertooth Foot Drive's UART opens at (#578), for a Sabertooth set to a rate
   other than its factory 9600, the default. `115200` exists only on a 2x32.
