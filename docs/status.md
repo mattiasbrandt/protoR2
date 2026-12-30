@@ -35,7 +35,7 @@ protoR2 works with the part. **Tested** means it has run on a real droid.
 | Dome Rotation | [ISDT ESC70](spec-sheets/isdt-esc70-dome-esc.md) | Yes | Needs tuning to your dome |
 | | [SyRen 10](spec-sheets/sabertooth-syren-packet-serial.md) | | Beside a Sabertooth, or alone in R/C mode. [Setup guide](sabertooth-syren-guide.md). Waiting for a builder to test it |
 | Dome Controller | [AstroPixels Plus](spec-sheets/astropixels-dome-controller.md) | Yes | Runs the [protoR2 version](https://github.com/mattiasbrandt/AstroPixelsPlus) of its firmware. Other versions get basic commands at best |
-| Foot Drive | [Hoverboard, hacked firmware](spec-sheets/hoverboard-hacked-firmware-foot-drive.md) | | You build and flash the hoverboard's firmware yourself |
+| Foot Drive | [Hoverboard, hacked firmware](spec-sheets/hoverboard-hacked-firmware-foot-drive.md) | | You build and flash the hoverboard's firmware yourself. It eases its own speed changes, about a sixth of a second from stop to full, and that adds to Smooth Drive; it cannot be turned off from the droid |
 | | [Flipsky Mini V6 MK5](spec-sheets/flipsky-vesc-foot-drive.md) | | FireBeetle 2 only. Waiting for a builder to test it |
 | | [Sabertooth 2x32](spec-sheets/sabertooth-syren-packet-serial.md) | | The older 2x25 (V2) takes the same commands. [Setup guide](sabertooth-syren-guide.md). Waiting for a builder to test it |
 | Sound | [CHIRP Audio Trigger](spec-sheets/chirp-audio-trigger-sound.md) | Yes | A stock module needs its speed set to 9600 |

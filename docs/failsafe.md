@@ -20,6 +20,7 @@ also stand down: a lost or stale PWM signal zeroes the RC drive command
 - [Layer 3 - Web drive command timeout](#layer-3---web-drive-command-timeout)
 - [Layer 4 - Watchdog reset](#layer-4---watchdog-reset)
 - [Layer 5 - Latching estop](#layer-5---latching-estop)
+- [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)
 - [Foot Drive backstop - hoverboard UART timeout](#foot-drive-backstop---hoverboard-uart-timeout)
 - [Dome Rotation stop rules](#dome-rotation-stop-rules)
 - [Boot safety defaults](#boot-safety-defaults)
@@ -91,7 +92,9 @@ Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
 command no longer raises this layer. Releasing a pressed direction button sends an
-ordinary zero browser command. The pad's stop button, and turning browser
+ordinary zero browser command; with Smooth Drive on, the Drive page goes on
+sending it for the Time to stop, so this timeout does not cut the slow-down
+short (see [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)). The pad's stop button, and turning browser
 control off from the page, the manual command or the Console, send a commanded
 stop instead: a zero marked to take effect at once, never eased. Either kind
 starts the timeout like any other browser command. A lost standard PWM signal
@@ -119,8 +122,9 @@ decides:
 
 - A browser that goes quiet while it was driving stops the feet on the tick its
   timeout expires, at once and never eased, though this layer is not raised:
-  the radio is live. That stop lasts until a stick moves; after that, centring
-  the stick is an ordinary zero again.
+  the radio is live. That stop lasts until a stick moves, the browser drives
+  again, or web control is turned off; after that, centring the stick is an
+  ordinary zero again.
 - Moving a stick ends the browser's last command: over centred sticks only a
   browser command sent after the stick last moved drives, or holds as a stop.
   A browser that dies while driving cannot drive on once the operator has
@@ -168,6 +172,27 @@ something was wrong.
 Emergency stop is separate from the automatic timeouts above. `estop` does not
 auto-clear when RC or web input returns. This prevents accidental restart after
 a serious safety event.
+
+## Smooth Drive never eases a stop
+
+Smooth Drive ramps speed and steering between what the radio or the browser
+asks for and what the feet are sent (the Drive Shaper,
+`include/drive_shaper.h`). It ramps only ordinary driving: a stick let go, a
+direction button released, a stick moved further.
+
+- Never ramped: the estop, every failsafe layer, having no valid drive source,
+  a browser that went quiet, and every commanded stop (the pad's stop button,
+  web control turned off, the lost standard PWM signal). Each gives zero on the
+  same drive frame.
+- After any of those, driving starts again from zero, never from the speed the
+  droid had before the stop.
+- A lower speed limit, such as a slower preset picked while driving, applies on
+  the next frame; it is never ramped down to.
+- A drive frame still goes out every 20 ms, ramping or not, and the speed and
+  steer the Drive page and `/api/status` show are the ramped ones, the values
+  actually sent.
+- With all three Smooth Drive times at 0, which is how a droid comes after an
+  update, the feet are sent exactly what was asked for.
 
 ## Foot Drive backstop - hoverboard UART timeout
 
