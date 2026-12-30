@@ -383,9 +383,10 @@ the exact string. Both hwconfs carry the same names at `release_7_00`.
 
 **How VESC Tool picks firmware for it** (`vedderb/vesc_tool`, branch
 `release_7_00`, `pages/pagefirmware.cpp`). The firmware page shows the
-hardware name the connected ESC reported (`:189-190`). It lists only the
-firmware folders whose name includes that hardware name, case ignored, and
-lists them all when the ESC reported none (`:251-262`). Before it uploads, it
+hardware name the connected ESC reported (`:189-190`). It splits each
+firmware folder's name at `_o_` and lists the folder only when one part equals
+that hardware name, case ignored; it lists them all when the ESC reported none
+(`:251-262`). Before it uploads, it
 warns that an upload clears all the ESC's settings when one firmware matched
 (`:626-632`), and that firmware for the wrong hardware version will damage the
 hardware when more than one is listed (`:633-638`). Which folder names the
@@ -521,8 +522,8 @@ ESC comes back with its outputs off and its serial app restarting.
 
 ### 7.7 After a firmware update
 
-VESC Tool says an upload clears all the ESC's settings and the configuration
-has to be done again (Section 6.4).
+When one firmware matched, VESC Tool warns that an upload clears all the
+ESC's settings and the configuration has to be done again (Section 6.4).
 
 At start the firmware reads its stored app and motor configurations back and
 checks each one's CRC. If the read or the check fails, it loads the defaults,

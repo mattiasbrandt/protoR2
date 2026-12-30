@@ -36,9 +36,11 @@ The labels come from VESC Tool's own 7.00 parameter files.
 
 1. **Update both ESCs to VESC 7.00** first, with the firmware made for that
    exact board. VESC Tool lists only the firmware for the hardware name the
-   ESC reports. If it lists more than one, pick the one that matches that name:
-   VESC Tool warns that firmware for the wrong hardware damages it (spec sheet
-   6.4). Which name a shipped unit reports has not been read.
+   ESC reports. If it lists more than one, check that the one you pick names
+   the hardware the ESC reports: VESC Tool warns that firmware for the wrong
+   hardware damages it. When the ESC reports no name, VESC Tool lists them
+   all, so do not pick by guess (spec sheet 6.4). Which name a shipped unit
+   reports has not been read.
 2. **Expect every setting back at its default,** the VESC ID and the CAN baud
    included (spec sheet 7.7). Do every step below after the update.
 3. **Motor detection and FOC tuning**, per motor, wheels off the ground, with
