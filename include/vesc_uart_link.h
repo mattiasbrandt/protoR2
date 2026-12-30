@@ -173,7 +173,7 @@ enum class VescAppconfVerdict : uint8_t {
     Ok,          // a brake current is set and the timeout is on: a starved ESC brakes
     Coasts,      // timeout_brake_current is 0 A (the default), so a starved ESC
                  // releases the motor, or timeout_msec is 0, so it never times out
-    Unreadable,  // the reply carries a signature other than firmware 6.02's
+    Unreadable,  // the reply carries a signature of a firmware whose config is not read
     NoAnswer,    // kVescAppconfAttempts requests and no usable reply
 };
 
@@ -182,7 +182,6 @@ struct VescUartEscReadback {
     VescAppconfVerdict appconf;
     uint8_t appconfAttempts;
     VescAppconfTimeout timeout;   // valid for Ok and Coasts
-    uint32_t appconfSignature;    // valid for Ok, Coasts and Unreadable
     VescSelectiveValues values;   // the last telemetry reply, raw wire units
     bool valuesSeen;              // a telemetry reply has arrived since begin
     bool valuesNew;               // one has arrived since the last feedback taken

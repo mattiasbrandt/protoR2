@@ -237,8 +237,7 @@ float vescDecodeFloat32Auto(const uint8_t* fourBytes) {
 }
 
 VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
-                                           VescAppconfTimeout* out,
-                                           uint32_t* signatureOut) {
+                                           VescAppconfTimeout* out) {
     // [17][signature 4] is all an unknown configuration is read for.
     if (payload == nullptr || len < 5 || payload[0] != kVescCommGetAppconf) {
         return VescAppconfResult::Malformed;
@@ -246,15 +245,13 @@ VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
     const uint32_t signature = getU32(payload + 1);
     // The signature is checked before the length on purpose: another
     // firmware's config may be any length, and it is unreadable either way.
-    if (signature != kVescAppconfSignature) {
-        if (signatureOut != nullptr) *signatureOut = signature;
+    if (signature != kVescAppconfSignature602 && signature != kVescAppconfSignature700) {
         return VescAppconfResult::Unreadable;
     }
 
     // [17][signature 4][controller_id 1][timeout_msec 4][brake current 4]
     constexpr size_t kTimeoutFieldsEnd = 1 + 4 + 1 + 4 + 4;
     if (len < kTimeoutFieldsEnd || out == nullptr) return VescAppconfResult::Malformed;
-    if (signatureOut != nullptr) *signatureOut = signature;
 
     VescAppconfTimeout t;
     t.controllerId = payload[5];

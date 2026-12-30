@@ -130,8 +130,7 @@ void onPingCanReply(VescUartLink* link, const uint8_t* payload, size_t len, uint
 void onAppconfReply(VescUartLink* link, const uint8_t* payload, size_t len) {
     VescUartEscReadback& esc = link->esc[link->inFlightEsc];
     VescAppconfTimeout timeout = {};
-    uint32_t signature = 0;
-    const VescAppconfResult result = vescDecodeAppconfTimeout(payload, len, &timeout, &signature);
+    const VescAppconfResult result = vescDecodeAppconfTimeout(payload, len, &timeout);
     if (result == VescAppconfResult::Malformed) {
         return;
     }
@@ -161,7 +160,6 @@ void onAppconfReply(VescUartLink* link, const uint8_t* payload, size_t len) {
         // ESC's (kVescReadReplyTimeoutMs).
         esc.appconf = VescAppconfVerdict::Unreadable;
     }
-    esc.appconfSignature = signature;
     link->inFlight = VescUartRequest::None;
 }
 
