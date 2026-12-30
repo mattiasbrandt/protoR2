@@ -416,7 +416,7 @@ All protoR2 Named Track defaults match this layout with no remapping needed.
 |---|---|---|
 | `playTrack(n)` | `'t'` + `uint8_t(n)` | n must be 1–255; values outside range are dropped |
 | `stop()` | `'t'` + `0xFE` (254) | Play silent blank track MP3TRIGGER_STOP_TRACK |
-| `setVolume(v)` | `'v'` + nativeVol | nativeVol = (30 − v) × 64 / 30 (vendor audible range; #396) |
+| `setVolume(v)` | `'v'` + nativeVol | nativeVol = (30 − v) × 64 / 30 (vendor audible range) |
 
 > **Stop workaround:** The MP3 Trigger has no discrete stop command.
 > `stop()` plays track 254, the community-standard silent blank track
@@ -427,7 +427,7 @@ All protoR2 Named Track defaults match this layout with no remapping needed.
 
 The register accepts 0–255 (0 = loudest). The vendor guide's useful range is
 0–64; values much above that are inaudible. protoR2 maps the operator's
-0–30 slider onto that audible span (#396):
+0–30 slider onto that audible span:
 
 - vol=0 → nativeVol=64 (vendor floor)
 - vol=15 → nativeVol=32 (mid)
@@ -449,7 +449,7 @@ Play-state is not a query either: unsolicited `'X'` (finished), `'x'`
 `unknown`. The Sound page polls S0/S1 on request, names a missing clip from
 `'E'`, and warns when a saved category range includes 254 or 255.
 
-> **Play-state follows the board's finish byte** (#396). It is not a query, and
+> **Play-state follows the board's finish byte**. It is not a query, and
 > it stays `unknown` until the first `'X'` / `'x'` / `'E'`. `'E'` is a missing
 > file on the card, not a wiring fault. Poll the module (`POST /api/audio/query`) for link and track count; do
 > not poll while a clip is playing.

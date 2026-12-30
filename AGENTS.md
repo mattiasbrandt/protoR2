@@ -720,6 +720,9 @@ wrong with a minor UI change.
 - **Keep:** what a feature does, concepts, safety behaviour, hardware and wiring
   facts, Console commands and their words, and protocol and API contracts. The
   API reference (`docs/api.md`) stays exact: it is a contract, not UI.
+- **User-facing docs carry no ticket or PR reference** (operator decision 2026-12-30): the README,
+  the guides and the other docs the README links to. A link a builder needs, such as where to
+  post a test report, is a footer note at most. Developer docs, ADRs and spec sheets may cite them.
 - Name a page by its nav name at most. When a stale UI detail turns up, cut it
   rather than patch it; a thin doc that stays true beats a full one that drifts.
 - Public docs name a product's state **Supported**, **Tested** or **Roadmap**

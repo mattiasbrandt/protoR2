@@ -80,16 +80,16 @@ S3 — Dome Control
 | S3 | protoR2link (slip ring) | 33 | 34 | 9600 | Marcduino ASCII, bidirectional |
 
 **Notes:**
-- The Foot Drive member is picked at runtime and takes effect at the next boot (#574). With the
+- The Foot Drive member is picked at runtime and takes effect at the next boot. With the
   Sabertooth fitted, a SyRen 10 is wired either way the builder picks: in packet serial sharing S1's
   TX line at address 129, or in R/C mode on the DOME header (GPIO 25). With any other Foot Drive, a
-  SyRen runs in R/C mode on the DOME header (#607). This board has no Foot Drive
-  kill line (#567): a Sabertooth that loses its feed relies on its own serial timeout, which the
+  SyRen runs in R/C mode on the DOME header. This board has no Foot Drive
+  kill line: a Sabertooth that loses its feed relies on its own serial timeout, which the
   droid arms. The SyRen 10 documents no serial timeout (spec sheet: UNKNOWN), and the droid arms
   none, so a SyRen on packet serial holds its last command until it is fed again (both expected,
   unverified). A hard dome stop is the SyRen in R/C mode on the DOME pin (ADR 0029).
 - GPIO 34 (S3 RX) and GPIO 35 (S2 RX) are ESP32 input-only pins — they cannot be used as outputs.
-- GPIO 35 has no internal pull-up (GPIO 34-39 have none), so S2 RX needs an external pull-up to 3.3 V for an unplugged MP3 Trigger to sit idle; floating, it fills the soft-UART RX with noise until the firmware switches that interrupt off for a backoff (#417).
+- GPIO 35 has no internal pull-up (GPIO 34-39 have none), so S2 RX needs an external pull-up to 3.3 V for an unplugged MP3 Trigger to sit idle; floating, it fills the soft-UART RX with noise until the firmware switches that interrupt off for a backoff.
 - SBUS1 (GPIO 15) and SBUS2 (GPIO 13) use the ESP32 RMT peripheral, not hardware UARTs,
   so SBUS costs no UART controller on this board.
 - **S2 and S3 are not simultaneous.** This chip has three HP UART controllers
@@ -124,11 +124,11 @@ The DFR1237 IO expansion shield routes all UART lanes to dedicated headers. Stan
 
 | Silkscreen | Function | TX GPIO | RX GPIO | Baud | Protocol | Notes |
 |--------|----------|---------|---------|------|----------|-------|
-| main field rows `20` + `21` | Foot Drive (UART1) | 20 | 21 | 115200 hoverboard; 9600 Sabertooth by default | One of: hoverboard (default), Flipsky Mini V6 MK5 or Sabertooth 2x32. Hoverboard: Gen2.x 8-byte frames. Flipsky Mini V6 MK5: VESC UART to ESC 1, or an R/C pulse per foot. Sabertooth: packet serial, TX only, RX unclaimed; a SyRen 10 may share the TX line at address 129 (#607) | Picked at runtime, takes effect at the next boot (#574); ADR 0029 |
+| main field rows `20` + `21` | Foot Drive (UART1) | 20 | 21 | 115200 hoverboard; 9600 Sabertooth by default | One of: hoverboard (default), Flipsky Mini V6 MK5 or Sabertooth 2x32. Hoverboard: Gen2.x 8-byte frames. Flipsky Mini V6 MK5: VESC UART to ESC 1, or an R/C pulse per foot. Sabertooth: packet serial, TX only, RX unclaimed; a SyRen 10 may share the TX line at address 129 | Picked at runtime, takes effect at the next boot; ADR 0029 |
 | main field rows `22` + `23` | protoR2link (UART2) | 22 | 23 | 9600 | Marcduino ASCII | Owned by DomeLinkTask for the whole boot; not shared |
 | main field rows `34` + `36` | Sound module (UART3) | 34 | 36 | 9600 | The fitted module's serial protocol: DY-SV5W, MP3 Trigger or CHIRP | Hardware UART both directions |
 
-**No audio/dome UART sharing on this board (#254).** The ESP32-P4 has five HP UARTs, so each
+**No audio/dome UART sharing on this board.** The ESP32-P4 has five HP UARTs, so each
 consumer gets its own controller: `UART0` console, `UART1` drive, `UART2` dome, `UART3` audio,
 `UART4` unclaimed by the firmware (borrowed by `bench/p4_rt_bench.cpp`). The allocation is
 declared in `include/config.h` as `UART_PORT_DRIVE` / `UART_PORT_DOME` / `UART_PORT_AUDIO`, and
@@ -140,8 +140,8 @@ Consequences specific to this board, all of which are the artoo-esp32 behaviour 
 - The `domeUartAcquire()` / `domeUartRelease()` ownership handoff does not run. `DomeUartOwner`
   still exists and `/api/status` still reports `dome_link.uart_owner`, but on this board
   protoR2link simply holds it from boot.
-- Audio status queries work while protoR2link is on its UART slip ring -- the posture epic #182
-  calls primary for this board. On artoo-esp32 that combination starves audio RX by design.
+- Audio status queries work while protoR2link is on its UART slip ring -- this board's
+  primary posture. On artoo-esp32 that combination starves audio RX by design.
 
 Binding a UART to GPIO34/36 costs no pin: `UART0`-`UART4` route TX/RX to any GPIO through the GPIO
 matrix (spec sheet "UART Lane Plan"), so audio uses the two pins it already had.
@@ -347,7 +347,7 @@ The other connectors, with their silkscreen labels:
 
 **Production Pin Inventory (20 pins total):**
 
-14 firmware-design outputs (safety-critical, #190):
+14 firmware-design outputs (safety-critical):
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
@@ -357,8 +357,8 @@ The other connectors, with their silkscreen labels:
 | 31 | main field, row `31` | RC channel #4 | GPIO | SS | P2 unimpeachable; spec sheet "best clean pin in <=36 range" |
 | 32 | main field, row `32` | RC channel #5 | GPIO | — | P1 (reassignable, protoR2 does not use I3C) |
 | 33 | main field, row `33` | RC channel #6 | GPIO | — | P1 (reassignable, protoR2 does not use I3C) |
-| 34 | main field, row `34` | Audio module TX (UART3) | UART3 | — | P3 strapping (JTAG source); hardware UART via GPIO matrix (#254) |
-| 36 | main field, row `36` | Audio module RX (UART3) | UART3 | — | P3 strapping (ROM print); audio's own controller, not shared (#254) |
+| 34 | main field, row `34` | Audio module TX (UART3) | UART3 | — | P3 strapping (JTAG source); hardware UART via GPIO matrix |
+| 36 | main field, row `36` | Audio module RX (UART3) | UART3 | — | P3 strapping (ROM print); audio's own controller, not shared |
 | 49 | main field, row `49` | Servo output GPIO 49 (left/top arm) | LEDC PWM | A5 (code alias; nothing is printed on the field) | LDO caution (VDD_IO_6); ADC2_CHANNEL0 |
 | 50 | main field, row `50` | Servo output GPIO 50 (right/bottom arm) | LEDC PWM | A6 (code alias; nothing is printed on the field) | LDO caution (VDD_IO_6); ADC2_CHANNEL1 |
 | 4 | main field, row `4` | Servo output GPIO 4 (can carry the LED strip) | LEDC PWM | T0 | P3 JTAG MTMS (post-debug); WS2812B capable |
@@ -370,7 +370,7 @@ The other connectors, with their silkscreen labels:
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; with the Sabertooth 2x32 the packet-serial TX, shared with a SyRen 10 at address 129 when the builder wires it there (#607); the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
+| 20 | main field, row `20` | Foot Drive TX (UART1) | UART1 | A0 | Spec sheet "Recommended allocation"; ADC1_CHANNEL4; with the Sabertooth 2x32 the packet-serial TX, shared with a SyRen 10 at address 129 when the builder wires it there; the left foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
 | 21 | main field, row `21` | Foot Drive RX (UART1) | UART1 | A1 | Spec sheet "Recommended allocation"; ADC1_CHANNEL5; unclaimed with the Sabertooth 2x32; the right foot's R/C pulse (LEDC) when the Flipsky Mini V6 MK5 is the Foot Drive over R/C PWM; over VESC UART it stays UART1, to ESC 1 |
 | 22 | main field, row `22` | protoR2link TX (UART2) | UART2 | A2 | Spec sheet "Recommended allocation"; ADC1_CHANNEL6 |
 | 23 | main field, row `23` | protoR2link RX (UART2) | UART2 | A3 | Spec sheet "Recommended allocation"; ADC1_CHANNEL7; protoR2link owns it from boot |
@@ -381,7 +381,7 @@ Driven only when the Flipsky Mini V6 MK5 or the Sabertooth is the Foot Drive (no
 
 | GPIO | Silkscreen (what is printed on the board) | Function | Peripheral | Arduino alias | Notes |
 |------|-------------------------------------------|----------|------------|---------------|-------|
-| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to the Foot Drive's stop inputs, low means stop at each (#533, #573): both Flipsky Mini V6 MK5 ESCs, which the builder sets to stop when it is low; the S2 of a Sabertooth 2x25 and a SyRen (active low, pulled high inside); or a Sabertooth 2x32's A1 and A2 with DIP 6 OFF (active low, pulled down inside; never its S2, which is its serial TX). Whether a 2x32 reads 3.3 V as run is expected, unverified. Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout, except that the web drive timeout does not drop it while a SyRen shares the Sabertooth's wire, #599); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the controller reads a kill with the wire connected and the controller held in reset; on a Sabertooth 2x25 or SyRen the pull-down has to outweigh S2's internal pull-up, expected, unverified). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
+| 52 | main field, row `52` | Foot Drive kill line | GPIO | A7 | One shared wire to the Foot Drive's stop inputs, low means stop at each: both Flipsky Mini V6 MK5 ESCs, which the builder sets to stop when it is low; the S2 of a Sabertooth 2x25 and a SyRen (active low, pulled high inside); or a Sabertooth 2x32's A1 and A2 with DIP 6 OFF (active low, pulled down inside; never its S2, which is its serial TX). Whether a 2x32 reads 3.3 V as run is expected, unverified. Low from boot until the drive path is up, while the Latching Estop is latched, and while contact is lost (any active drive failsafe: radio loss, no radio at boot, web drive timeout, except that the web drive timeout does not drop it while a SyRen shares the Sabertooth's wire); high only while driving is allowed. It comes back high by itself when contact returns, but stays low after an estop until the estop is cleared. A latch or a radio loss drops it even if the drive task has stalled (the drive task raises it again when contact returns). Optional by wiring, no setting. **Fit a pull-down from the kill wire to GND at the ESC end** (10 kΩ is a starting value, not verified: check the controller reads a kill with the wire connected and the controller held in reset; on a Sabertooth 2x25 or SyRen the pull-down has to outweigh S2's internal pull-up, expected, unverified). Firmware does not drive the pin from reset until `setup()` has loaded the config and bound the Foot Drive member, and a crash holds the last level, high if the droid was driving, until the reset; the pull-down is what makes those windows read as a kill. LDO caution (VDD_IO_6); ADC2_CHANNEL3 |
 
 ---
 
@@ -401,7 +401,7 @@ The FireBeetle 2's DFR1237 shield exposes exactly **24 GPIO pins** from the ESP3
 
 **Production implications:**
 - GPIO 48–52 remain **unmeasured under load** — see [Known Issue: GPIO 48-52 LDO Rails](#known-issue-gpio-48-52-ldo-rails-unmeasured). Four production outputs sit in this LDO-caution range; design decisions and operation validation must treat them as a group.
-- GPIO 52 carries the Foot Drive kill line (#542), and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them. `include/config.h` makes a second claim a build error only when it is added as a production inventory row (`include/firebeetle_required_pins.inc`); a pin declared outside the inventory is not checked against it.
+- GPIO 52 carries the Foot Drive kill line, and it is also the reserved ADC fallback for battery sense (should I2C battery charger decisions reverse). **The two conflict:** a build that wants battery sense on GPIO 52 has to give up the kill line or move one of them. `include/config.h` makes a second claim a build error only when it is added as a production inventory row (`include/firebeetle_required_pins.inc`); a pin declared outside the inventory is not checked against it.
 - No headroom for additional peripherals without removing an existing lane.
 
 See spec sheet "Exposed GPIO table" and the chip errata for the P3 pins (strapping GPIO34-GPIO38, JTAG GPIO2-GPIO5) if GPIO matrix bindings are needed.
@@ -410,9 +410,7 @@ See spec sheet "Exposed GPIO table" and the chip errata for the P3 pins (strappi
 
 ## Known Issue: GPIO 48-52 LDO Rails (Unmeasured)
 
-**Status:** open, unquantified, no instrumented measurement planned. Carried forward from #191
-(closed 2026-08-31, not planned) and #193 (droid-hardware gate, dropped 2026-09-01). The risk
-outlived both tickets, so it lives here.
+**Status:** open, unquantified, no instrumented measurement planned.
 
 **The claim.** Espressif's own P4 variant header says *"Use GPIOs 36 or lower on the P4 DevKit to
 avoid LDO power issues with high numbered GPIOs"* (`docs/spec-sheets/firebeetle2-esp32-p4-spec-sheet.md`,
@@ -447,8 +445,8 @@ never visible to any software check in this project. Do not look for it in logs.
 3. A dirty result means instrumented measurement has become necessary and must be sourced. It does
    **not** mean the pins are fine.
 
-This is a watch item, not a blocker. Behavioural evidence is weaker than the scope trace #191
-wanted; it is the evidence that exists.
+This is a watch item, not a blocker. Behavioural evidence is weaker than a scope
+trace; it is the evidence that exists.
 
 ---
 
