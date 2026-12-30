@@ -3081,7 +3081,7 @@ entries:
   executor: failsafeClearEstop
 - name: system.action.enable-web-control
   display_name: Enable Web Control
-  description: Let the browser drive the feet. With a radio on, it drives while the sticks are centred, and a moved stick takes over.
+  description: Let the browser drive the feet. With a radio on, it drives while the sticks are centered, and a moved stick takes over.
   domain: system
   type: action
   marcduino_cmd: null

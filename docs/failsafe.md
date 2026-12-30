@@ -104,8 +104,8 @@ already.
 
 ### Who drives the feet
 
-A radio with its sticks centred still sends a zero drive command on every
-frame. "Centred" means the radio's speed and steer are both zero after the
+A radio with its sticks centered still sends a zero drive command on every
+frame. "Centered" means the radio's speed and steer are both zero after the
 deadband, and the command is not a commanded stop. The first matching row
 decides:
 
@@ -113,27 +113,27 @@ decides:
 |---|---|---|
 | A stick is moved | anything, a browser stop included | the radio, at once |
 | Lost: any failsafe layer, or the lost standard PWM signal | anything | nobody: zero |
-| Sticks centred | its last command came before a stick last moved | nobody: an ordinary zero |
-| Sticks centred | a commanded stop, web control on or off | nobody: zero, applied at once |
-| Sticks centred | web control on, command fresh | the browser |
-| Sticks centred | web control on, command timed out | nobody: zero, applied at once |
-| Sticks centred | web control off | the newest command |
+| Sticks centered | its last command came before a stick last moved | nobody: an ordinary zero |
+| Sticks centered | a commanded stop, web control on or off | nobody: zero, applied at once |
+| Sticks centered | web control on, command fresh | the browser |
+| Sticks centered | web control on, command timed out | nobody: zero, applied at once |
+| Sticks centered | web control off | the newest command |
 | None, or its last command is stale | command fresh | the browser |
 
 - A browser that goes quiet while it was driving stops the feet on the tick its
   timeout expires, at once and never eased, though this layer is not raised:
   the radio is live. That stop lasts until a stick moves, the browser drives
-  again, or web control is turned off; after that, centring the stick is an
+  again, or web control is turned off; after that, centering the stick is an
   ordinary zero again.
-- Moving a stick ends the browser's last command: over centred sticks only a
+- Moving a stick ends the browser's last command: over centered sticks only a
   browser command sent after the stick last moved drives, or holds as a stop.
   A browser that dies while driving cannot drive on once the operator has
-  moved and centred the stick. A pad button still held sends again within
+  moved and centered the stick. A pad button still held sends again within
   50 ms.
 - A browser stop never stops the radio: turning web control off while a stick
   is moved leaves the radio driving with no zero in between.
-- Turning web control off from a centred radio sends a commanded stop, and it
-  holds until the web timeout; the radio's centred frames do not turn it into
+- Turning web control off from a centered radio sends a commanded stop, and it
+  holds until the web timeout; the radio's centered frames do not turn it into
   an ordinary zero.
 
 ## Layer 4 - Watchdog reset

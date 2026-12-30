@@ -45,7 +45,7 @@ rows:
   - include/api_drive.h - `handleWebControlEnablePost` declaration
   - src/web/api_drive.cpp - `handleWebControlEnablePost` definition
   - src/web/api_drive.cpp - `commandedSetWebControl(true, SRC_WEB_API)`
-  notes: With a radio live, a browser or Console drive command moves the feet only while the sticks are centred (#631, drive_arbiter.cpp).
+  notes: With a radio live, a browser or Console drive command moves the feet only while the sticks are centered (#631, drive_arbiter.cpp).
 - name: system.action.erase-coredump
   anchor_kind: api
   evidence:

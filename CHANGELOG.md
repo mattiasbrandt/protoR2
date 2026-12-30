@@ -51,9 +51,9 @@ the patch releases, whose notes live on their own GitHub Release.
 ### Changed
 
 #### Foot Drive
-- **A radio with its sticks centred no longer keeps the browser from
+- **A radio with its sticks centered no longer keeps the browser from
   driving.** With web control on, the Drive page drives while the sticks
-  are centred, and a moved stick takes over at once.
+  are centered, and a moved stick takes over at once.
 - **The check of each ESC's timeout settings over VESC UART now reads ESCs
   on the latest VESC firmware.** Before, it could not read them.
 

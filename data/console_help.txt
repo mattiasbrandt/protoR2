@@ -146,7 +146,7 @@ aux.config.led-count|LED Count|How many LEDs are on one output's strip. Name the
 system.action.set-mode|Set Mode|Switch between Stationary and Driving. Stationary locks the feet.|commandedSetStationary|
 system.action.estop|Emergency Stop|Stop the feet now and latch the estop.|failsafeTrigger|
 system.action.estop-clear|Clear E-Stop|Release the latched estop. The feet can move again.|failsafeClearEstop|
-system.action.enable-web-control|Enable Web Control|Let the browser drive the feet. With a radio on, it drives while the sticks are centred, and a moved stick takes over.|commandedSetWebControl|
+system.action.enable-web-control|Enable Web Control|Let the browser drive the feet. With a radio on, it drives while the sticks are centered, and a moved stick takes over.|commandedSetWebControl|
 system.action.disable-web-control|Disable Web Control|Take the feet back from the browser. They stop at once; a moved radio stick keeps driving.|commandedSetWebControl|
 system.action.reboot|Reboot|Restart the Body Controller.|requestSystemRestart|
 system.action.reboot-wifi-module|Reboot WiFi Module|Restart the WiFi module; the link can take up to about half a minute to come back, and nothing else pauses. Run it over serial, since WiFi drops with it.|hostedLinkResetCoprocessor|
