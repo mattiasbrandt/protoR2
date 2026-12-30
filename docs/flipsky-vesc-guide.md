@@ -25,9 +25,8 @@ running droid is what moves this product from Supported to Tested.
 - Every ESC is set up in VESC Tool, one at a time, over its own USB. protoR2
   never writes an ESC's configuration (spec sheet 7.3).
 - Over VESC UART, protoR2 reads back each ESC's timeout and timeout brake
-  current, and warns while the brake current is still 0 A (spec sheet 7.3). It
-  reads nothing else on this page: not the ramp, the deadband or the maximum
-  duty. Over R/C PWM it reads nothing back at all.
+  current, and warns while the brake current is still 0 A (spec sheet 7.3).
+  Over R/C PWM it reads nothing back at all.
 
 ## VESC Tool, step by step
 
@@ -66,7 +65,7 @@ The labels come from VESC Tool's own 6.02 parameter files.
   `pulse_end`): 1.0 / 1.5 / 2.0 ms, the defaults. protoR2 sends exactly these:
   1.5 ms is stop, 1.0 and 2.0 ms are full reverse and full forward. Leave them,
   or calibrate to them.
-- **Safe Start** (`safe_start`): leave it on, the default. protoR2 starts each
+- **Safe Start** (`safe_start`): Regular, the default. protoR2 starts each
   foot on the stop pulse, so the ESC sees its idle pulses first.
 - **Multiple ESCs Over CAN** (`multi_esc`): off on both ESCs, or leave the CAN
   cable out. It is on by default, and then each ESC sends its own duty to every
@@ -114,8 +113,10 @@ Read at VESC `release_6_02` (spec sheet 8.1, 8.2). The advice is *untested*.
 | Maximum Duty Cycle | `l_max_duty` | 95 % | For example 40 %: it keeps the full input range |
 | Multiple ESCs Over CAN | `multi_esc` | on | Off on both ESCs on R/C PWM, or leave the CAN cable out |
 
-- **Ramps add up.** A ramp in the radio, in the droid and in the ESC stack.
-  Keep one.
+protoR2 reads none of these four back, over either connection. Check them in
+VESC Tool.
+
+- **Ramps add up.** A ramp in the radio and one in the ESC stack. Keep one.
 - **The ESC's ramp works on R/C PWM only.** Duty sent over VESC UART gets no
   ramp from the ESC.
 - **The ramp also slows a stop.** The droid stops a foot on R/C PWM with the

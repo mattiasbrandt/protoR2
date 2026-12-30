@@ -511,7 +511,7 @@ real-time loop, and a builder who has configured the app in VESC Tool.
 
 **`COMM_SET_DUTY` sets the duty itself.** The motor's maximum duty,
 `l_max_duty` (default 0.95, `mcconf_default.h:81`), only caps it
-(`mcpwm_foc.c:2819, 3937`, `release_6_02`). The PPM app instead scales its
+(`mcpwm_foc.c:2912, 3937, 4013`, `release_6_02`). The PPM app instead scales its
 whole input range to it (Section 8.2).
 
 **The CAN bus**, defaults from `appconf_default.h` at `release_6_02`:
@@ -545,7 +545,7 @@ The ESC decodes standard servo pulses on PB6. Defaults from
 | PID max ERPM | 15000 |
 | **Multiple ESCs over CAN** (`multi_esc`) | **on** (`:125-126`) |
 
-Safe start is worth naming: `app_ppm.c:336-386` refuses to drive the motor until
+Safe start is worth naming: `app_ppm.c:334-389` refuses to drive the motor until
 it has seen `MIN_PULSES_WITHOUT_POWER` consecutive idle pulses after startup, a
 timeout or a fault. A droid whose transmitter is already at throttle when the
 ESC powers up does not lurch.
