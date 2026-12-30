@@ -2600,7 +2600,7 @@ Returns channel-centric map.
 | `source` | Condition | `channel` | `threshold` |
 |---|---|---|---|
 | `speed` | drive speed at or over the threshold | `1` | drive units, `1..1000` |
-| `hstop` | a hard stop: the drive drops to zero from at least the threshold | `1` | drive units, `1..1000` |
+| `hstop` | a hard stop: the drive drops to zero from at least the threshold; with Smooth Drive on, a gentle stop counts as a gentle stop, so a hard-stop threshold may need lowering | `1` | drive units, `1..1000` |
 | `rest` | the drive has been at rest this long | `1` | tenths of a second, `1..600` |
 | `track` | the sound module starts a track | `1` | none (`0`) |
 | `wspeed` | one wheel's reported speed at or over the threshold | `1` left, `2` right | RPM, `1..1000` |

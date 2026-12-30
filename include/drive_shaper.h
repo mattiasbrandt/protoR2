@@ -31,9 +31,10 @@
 // a full sweep of the LIVE limit, stop to top speed (or straight ahead to full
 // turn): one tick's step is limit * DRIVE_FRAME_PERIOD_MS / time. At limit 1
 // and 5000 ms that is 0.004 units a tick, so the state is kept in fixed point,
-// and the step is rounded up: never 0, and a sweep lands in exactly
-// ceil(time / DRIVE_FRAME_PERIOD_MS) ticks. The state lands on the target
-// exactly, never past it, and the whole-unit output never steps away from it.
+// and the step is rounded up: never 0, and a sweep lands in at most
+// ceil(time / DRIVE_FRAME_PERIOD_MS) ticks, never later. The state lands on the
+// target exactly, never past it, and the whole-unit output never steps away
+// from it.
 // =============================================================================
 #pragma once
 
