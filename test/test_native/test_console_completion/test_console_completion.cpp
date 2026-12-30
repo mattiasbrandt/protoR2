@@ -96,10 +96,11 @@ void test_arg_key_position_resolves_operation_params(void) {
     char candidates[16][128];
     int n = countCandidates(cli, candidates, 16);
 
-    // console_catalog.cpp: g_params_drive_action_move = {"speed", "steer"}.
-    TEST_ASSERT_EQUAL_INT(2, n);
+    // console_catalog.cpp: g_params_drive_action_move = {"speed", "steer", "stop"}.
+    TEST_ASSERT_EQUAL_INT(3, n);
     TEST_ASSERT_EQUAL_STRING("speed=", candidates[0]);
     TEST_ASSERT_EQUAL_STRING("steer=", candidates[1]);
+    TEST_ASSERT_EQUAL_STRING("stop=", candidates[2]);
 
     embeddedCliFree(cli);
 }
@@ -132,9 +133,10 @@ void test_arg_key_position_uses_first_token_regardless_of_later_args(void) {
     char candidates[16][128];
     int n = countCandidates(cli, candidates, 16);
 
-    TEST_ASSERT_EQUAL_INT(2, n);
+    TEST_ASSERT_EQUAL_INT(3, n);
     TEST_ASSERT_EQUAL_STRING("speed=", candidates[0]);
     TEST_ASSERT_EQUAL_STRING("steer=", candidates[1]);
+    TEST_ASSERT_EQUAL_STRING("stop=", candidates[2]);
 
     embeddedCliFree(cli);
 }

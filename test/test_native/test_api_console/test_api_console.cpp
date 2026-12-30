@@ -526,7 +526,7 @@ void test_help_emits_params_from_catalog_not_file() {
     char value[128] = {};
     TEST_ASSERT_TRUE_MESSAGE(fieldValue(backend.sentBody, "params", value, sizeof(value)),
         "help must render params from the in-image catalog");
-    TEST_ASSERT_EQUAL_STRING("speed:int16:required,steer:int16:required", value);
+    TEST_ASSERT_EQUAL_STRING("speed:int16:required,steer:int16:required,stop:bool:optional", value);
 
     // No rc_token on this entry: the aliases field must be entirely absent,
     // not present-and-empty (matches the reason= field's presence convention).
