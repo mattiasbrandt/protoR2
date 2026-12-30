@@ -49,8 +49,8 @@ struct TaskStackFigure {
 // that turns the capability on elsewhere fails config.h's static_assert rather
 // than inheriting a figure measured on someone else's silicon.
 #if defined(PA_CHIP_TARGET_ESP32P4)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4976;
-constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4976 -> 6220 -> 6656
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 4992;
+constexpr uint32_t DRIVE_TASK_STACK_BYTES = 6656;  // the rule: 4992 -> 6240 -> 6656
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3984;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 5120;  // the rule: 3984 -> 4980 -> 5120
 constexpr uint32_t SERVO_TASK_MEASURED_CHAIN_BYTES = 3632;
@@ -98,7 +98,7 @@ constexpr TaskStackFigure TASK_STACK_FIGURES[] = {
     {"HostedRecovery", HOSTED_RECOVERY_TASK_MEASURED_CHAIN_BYTES, HOSTED_RECOVERY_TASK_STACK_BYTES},
 };
 #elif defined(PA_CHIP_TARGET_ESP32)
-constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 3920;
+constexpr uint32_t DRIVE_TASK_MEASURED_CHAIN_BYTES = 3936;
 constexpr uint32_t DRIVE_TASK_STACK_BYTES = 5632;  // above the rule (5120), the recipe says why
 constexpr uint32_t RC_INPUT_TASK_MEASURED_CHAIN_BYTES = 3472;
 constexpr uint32_t RC_INPUT_TASK_STACK_BYTES = 4608;  // the rule: 3472 -> 4340 -> 4608
