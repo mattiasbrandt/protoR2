@@ -35,20 +35,26 @@ Settings are named by their VESC Tool label, with the firmware name beside it.
 The labels come from VESC Tool's own 7.00 parameter files.
 
 1. **Update both ESCs to VESC 7.00** first, with the firmware made for that
-   exact board: pick the one VESC Tool shows for the connected ESC. Which
-   hardware name a shipped unit reports has not been read (spec sheet 6.4).
-   An update may put the settings back to their defaults; whether a 6.02
-   ESC's settings survive it is `UNKNOWN` (spec sheet 7.7). Do the setup after
-   the update.
-2. **Motor detection and FOC tuning**, per motor, wheels off the ground.
-   Without it the ESC cannot run the motor at all (spec sheet 1).
-3. **The app.** For R/C PWM or VESC UART, below.
-4. **The smoothness values**, below.
-5. **Write each configuration, then read it back** from the ESC and check every
-   value before driving.
-6. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
+   exact board. VESC Tool lists only the firmware for the hardware name the
+   ESC reports. If it lists more than one, pick the one that matches that name:
+   VESC Tool warns that firmware for the wrong hardware damages it (spec sheet
+   6.4). Which name a shipped unit reports has not been read.
+2. **Expect every setting back at its default.** VESC Tool says an update
+   clears them; only the VESC ID and the CAN baud are kept (spec sheet 7.7). Do
+   every step below after the update.
+3. **Motor detection and FOC tuning**, per motor, wheels off the ground, with
+   the battery cells set first (builder notes). Without it the ESC cannot run
+   the motor at all (spec sheet 1).
+4. **The app,** for R/C PWM or VESC UART, below.
+5. **The smoothness values**, below.
+6. **The timeout and brake current**, and **Kill Switch Mode** when the Foot
+   Drive kill line is fitted, both below.
+7. **Write each configuration, then read it back** from the ESC and check every
+   value from steps 4 to 6 before driving. Copy ESC 1 to ESC 2 only as below.
+8. **A wheels-up test.** Wheels off the ground, drive slowly both ways, check
    each foot turns the way the stick says, then press the estop and watch how
-   both feet stop.
+   both feet stop. With the Foot Drive kill line fitted, run its reset check
+   too (The Foot Drive kill line, below).
 
 ### Copying ESC 1 to ESC 2
 

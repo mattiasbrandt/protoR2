@@ -27,7 +27,8 @@ every default this sheet quotes from `appconf_default.h` and `l_max_duty` in
 `mcconf_default.h`; the five kill switch modes; the command ids; the
 `COMM_GET_VALUES` reply; ADC2's pin mode; both hwconfs' `HW_NAME`s; and VESC
 Tool's labels in `res/config/7.00` for every setting named here. What differs:
-`APPCONF_SIGNATURE` (`confgenerator.h:12`), the Balance app is gone from
+`APPCONF_SIGNATURE` and `MCCONF_SIGNATURE` (`confgenerator.h:11-12`), both
+configurations' layouts (Section 7.7), the Balance app is gone from
 `app_to_use` (Section 8.3), CAN Mode gains "UAVCAN and VESC", and `timeout.c`
 adds a kill set from firmware as well as from the pin.
 
@@ -380,6 +381,17 @@ protoR2 takes `60_MK5` on the Trampa VESC 6 hwconf as the supported target
 (Section 1.1). A shipped unit has not been read; until one is, do not match on
 the exact string. Both hwconfs carry the same names at `release_7_00`.
 
+**How VESC Tool picks firmware for it** (`vedderb/vesc_tool`, branch
+`release_7_00`, `pages/pagefirmware.cpp`). The firmware page shows the
+hardware name the connected ESC reported (`:189-190`). It lists only the
+firmware folders whose name includes that hardware name, case ignored, and
+lists them all when the ESC reported none (`:251-262`). Before it uploads, it
+warns that an upload clears all the ESC's settings when one firmware matched
+(`:626-632`), and that firmware for the wrong hardware version will damage the
+hardware when more than one is listed (`:633-638`). Which folder names the
+firmware bundle holds was not read: the firmware files are not in the
+repository's tree.
+
 ## 7. Safety
 
 > [!CAUTION]
@@ -509,12 +521,22 @@ ESC comes back with its outputs off and its serial app restarting.
 
 ### 7.7 After a firmware update
 
+VESC Tool says an upload clears all the ESC's settings and the configuration
+has to be done again (Section 6.4).
+
 At start the firmware reads its stored app and motor configurations back and
 checks each one's CRC. If the read or the check fails, it loads the defaults,
 keeping only the CAN baud and the `controller_id` of the app configuration
-(`conf_general.c:335-367` and `:436-466`, `release_7_00`). Whether the
-settings a 6.02 ESC stored pass that check on 7.00 is `UNKNOWN`: not read,
-and nothing has been updated on hardware.
+(`conf_general.c:335-367` and `:436-466`, `release_7_00`). The CRC is taken
+over the whole structure at the running firmware's size (`app.c:225-235`).
+Both structures changed between 6.02 and 7.00: the app configuration drops the
+Balance app's settings (`datatypes.h:965` at `release_6_02`), the motor
+configuration gains new limits such as `l_in_current_map_start`, and both
+signatures differ (`confgenerator.h:11-12`). So a 6.02 configuration is read
+back against a different layout, and coming back at defaults is the expected
+result: *expected, unverified*, nothing has been updated on hardware. The CAN
+id and CAN baud are kept across firmware updates since 6.06.6 (`CHANGELOG.md`,
+6.06.6).
 
 ## 8. Two ways in: VESC UART and R/C PPM
 
@@ -878,8 +900,8 @@ How a builder sets it up and wires it for protoR2 is the
 - `CHANGELOG` -- kill-switch support added in 5.03
 - Firmware tags compared: `5.02`, `6.00`, `release_6_02` (#310 gap research,
   2026-12-05), and `release_7_00` (2026-12-30)
-- `conf_general.c` at `release_7_00` -- what a stored configuration that fails
-  its check falls back to
+- `conf_general.c`, `applications/app.c`, `confgenerator.h` at `release_7_00`
+  -- what a stored configuration that fails its check falls back to
 
 **Normative (primary): vendor**
 
@@ -895,6 +917,9 @@ How a builder sets it up and wires it for protoR2 is the
 - VESC Tool and firmware downloads: https://vesc-project.com/
 - VESC Tool's parameter files for 6.02 and 7.00, the label (`longName`) of each
   setting: https://github.com/vedderb/vesc_tool/tree/master/res/config/7.00
+- VESC Tool's firmware page at branch `release_7_00`, how it lists firmware for
+  the connected hardware and what it warns before an upload:
+  https://github.com/vedderb/vesc_tool/blob/release_7_00/pages/pagefirmware.cpp
 - TI, *Controller Area Network Physical Layer Requirements* (SLLA270), CAN
   termination: https://www.ti.com/lit/an/slla270/slla270.pdf
 
