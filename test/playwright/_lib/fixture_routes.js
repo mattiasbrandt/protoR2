@@ -14,7 +14,7 @@
 // (its header, #261). These answers are shaped for these scripts' needs, so
 // they live beside them and ride on Playwright's routing instead.
 //
-// THE THREE DROIDS. install(context, { droid }) answers as one of three droids.
+// THE FOUR DROIDS. install(context, { droid }) answers as one of four droids.
 // Every route below is answered for each; only the shapes of a few answers
 // differ, and each script keeps the droid its checks were proved against.
 //   'artoo' (the default) - five Artoo-style Outputs from include/board_outputs.h
@@ -39,6 +39,17 @@
 //       first frame, as the droid does from start-up. It answers
 //       POST /api/dome and the Dome Rotation Settings on POST /api/config
 //       (below). Nothing else differs from artoo.
+//   'flipsky' - the artoo droid with the one Board Capability Gate firebeetle2
+//       builds the Flipsky Mini V6 MK5 behind turned on, and that product as
+//       its Foot Drive on R/C PWM, for the Drive page and Configuration's Foot
+//       Drive rows (#630). identity.board stays artoo_esp32. The lineup
+//       includes the Flipsky's row, the config carries components.footDrive's
+//       member, protocol, ESC 2's id, pole pairs and Maximum duty, as
+//       firebeetle2 reports them, and drive's three speed presets, at the
+//       firmware's defaults (src/config_settings.cpp), with Normal the one it
+//       is on, so the limit is Normal's 350; and the status frame's footDrive
+//       is the Flipsky on R/C PWM, which reports no readings. It answers web control, POST /api/drive and those
+//       Settings on POST /api/config (below). Nothing else differs from artoo.
 //
 // Other options: `estop: true` starts the droid latched (and its enabled
 // Outputs already let go); `textPlainPhotos: [ids]` answers those registry
@@ -101,8 +112,11 @@
 //     to the Setting's range, words or true/false and to the pulse order and
 //     the random pauses' order, refused in the firmware's envelope (field,
 //     reason, accepts; src/config_settings.cpp, src/web/api_config_apply.cpp),
-//     and kept in `state.accepted`. Any other POST /api/config, including a
-//     Part move, is refused. The fixture droid does not move Parts.
+//     and kept in `state.accepted`. On the flipsky droid only, a form body
+//     whose every field is a Drive page Setting or a Flipsky Foot Drive
+//     Setting is taken the same way (FLIPSKY_SETTINGS below), and answers the
+//     whole config. Any other POST /api/config, including a Part move, is
+//     refused. The fixture droid does not move Parts.
 //   - POST /api/dome, on the dome droid only (src/web/api_drive.cpp
 //     handleDomeSpeedPost, src/tasks/dome_rotation_task.cpp): `speed` and an
 //     optional `durationMs` refused as the droid refuses them, 423 asleep, and
@@ -116,6 +130,13 @@
 //     while stopped shows from the next turn, as on the droid. Not modelled:
 //     Pause before reversing (a turn the other way goes at once here), random
 //     movement, and the Dome Bearing, which stays unknown.
+//   - On the flipsky droid only: POST /api/web-control/enable and /disable set
+//     the status frame's webControlEnabled, off until then as after a boot,
+//     and push a status. POST /api/drive is refused as handleDrivePost()
+//     refuses it (src/web/api_drive.cpp): speed and steer required integers,
+//     `stop` true/false/1/0, 409 under the estop or Stationary. A command
+//     taken is kept in `state.driveCommands` with the time it arrived; the
+//     feet are not modelled.
 //   - POST /api/sleep and /api/wake answer {ok, sleepMode, changed}
 //     (docs/api.md) and push a status only when the posture changed
 //     (src/web/api_system.cpp).
@@ -144,7 +165,7 @@ const vm = require('node:vm');
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const ASSETS = path.join(REPO, 'data', 'asset-sets', 'default');
 const HOLD_EXPIRY_MS = 3000;
-const DROIDS = ['artoo', 'bench', 'dome'];
+const DROIDS = ['artoo', 'bench', 'dome', 'flipsky'];
 // How long an untimed dome turn runs with no command behind it
 // (DOME_COMMAND_TIMEOUT_MS, src/tasks/dome_rotation_task.cpp).
 const DOME_COMMAND_TIMEOUT_MS = 500;
@@ -169,6 +190,28 @@ const DOME_ROTATION_SETTINGS = [
   ['domeRotationFullTurnMs', 'fullTurnMs', { lo: 0, hi: 60000, def: 0 }],
   ['domeRotationFullTurnPct', 'fullTurnPct', { lo: 0, hi: 100, def: 0 }],
   ['domeRotationPositiveTurn', 'positiveTurn', { words: ['unset', 'cw', 'ccw'], def: 'unset' }],
+];
+
+// The Settings the flipsky droid takes on POST /api/config, as
+// src/config_settings.cpp declares them: form name, where GET /api/config
+// carries it, and its rule. The Drive page's form, and the Flipsky Mini V6
+// MK5's Foot Drive Settings, which firebeetle2 alone declares (bounds from
+// include/vesc_uart_link.h kVesc*, words from kFootDriveProtocolWords).
+const FLIPSKY_SETTINGS = [
+  ['speedLimitMax', 'drive', 'speedLimitMax', { lo: 0, hi: 600 }],
+  ['speedPresetSlow', 'drive', 'speedPresetSlow', { lo: 0, hi: 600 }],
+  ['speedPresetNormal', 'drive', 'speedPresetNormal', { lo: 0, hi: 600 }],
+  ['speedPresetTurbo', 'drive', 'speedPresetTurbo', { lo: 0, hi: 600 }],
+  ['webDriveTimeoutMs', 'drive', 'webDriveTimeoutMs', { lo: 100, hi: 5000 }],
+  ['timeToSpeedMs', 'drive', 'timeToSpeedMs', { lo: 0, hi: 5000 }],
+  ['timeToStopMs', 'drive', 'timeToStopMs', { lo: 0, hi: 2000 }],
+  ['timeToFullTurnMs', 'drive', 'timeToFullTurnMs', { lo: 0, hi: 3000 }],
+  ['steeringLimitPct', 'drive', 'steeringLimitPct', { lo: 10, hi: 100 }],
+  ['responseCurvePct', 'drive', 'responseCurvePct', { lo: 0, hi: 100 }],
+  ['footDriveProtocol', 'footDrive', 'protocol', { words: ['rc_pwm', 'vesc_uart'] }],
+  ['footDriveEsc2CanId', 'footDrive', 'esc2CanId', { lo: 0, hi: 255 }],
+  ['footDrivePolePairs', 'footDrive', 'polePairs', { lo: 1, hi: 64 }],
+  ['footDriveMaxDutyPct', 'footDrive', 'maxDutyPct', { lo: 5, hi: 100 }],
 ];
 
 // include/dome_math.h domeSpeedToPulseUs(), in the float steps the droid
@@ -221,8 +264,17 @@ const ARTOO_BOARD_CAPABILITIES = {
   PA_CAP_DEDICATED_AUDIO_UART: false,
 };
 
-// The Component Registry, read from the one file the firmware builds it from.
-const readRegistry = () => {
+// A droid's gates: the artoo_esp32's, and on the flipsky droid the one
+// firebeetle2 builds the Flipsky Mini V6 MK5 behind (include/config.h).
+const boardCapabilitiesOf = (droid) => ({
+  ...ARTOO_BOARD_CAPABILITIES,
+  ...(droid === 'flipsky' ? { PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC: true } : {}),
+});
+
+// The Component Registry, read from the one file the firmware builds it from,
+// `included` by the droid's Board Capability Gates.
+const readRegistry = (droid) => {
+  const capabilities = boardCapabilitiesOf(droid);
   const source = fs.readFileSync(path.join(REPO, 'include', 'component_registry.inc'), 'utf8');
   const categories = [];
   const categoryId = new Map();
@@ -236,14 +288,15 @@ const readRegistry = () => {
     const status = match[6].toLowerCase();
     const tail = match[7];
     // The last argument is `included`: a literal, the board test, or a
-    // capability macro, read as the artoo_esp32 declares it.
+    // capability macro, read as the droid's gates above declare it (the board
+    // test as an artoo_esp32).
     const includedExpr = tail.slice(tail.lastIndexOf(',') + 1).trim();
     let included;
     if (includedExpr === '1') included = true;
     else if (includedExpr === '0') included = false;
     else if (includedExpr.includes('PA_BOARD_ARTOO_ESP32')) included = true;
     else if (includedExpr.includes('PA_BOARD_FIREBEETLE2')) included = false;
-    else if (includedExpr in ARTOO_BOARD_CAPABILITIES) included = ARTOO_BOARD_CAPABILITIES[includedExpr];
+    else if (includedExpr in capabilities) included = capabilities[includedExpr];
     else throw new Error(`component_registry.inc: cannot read "included" for ${match[2]}: ${includedExpr}`);
     // The first argument after `status` is `confirmed_on_droid`, one of two
     // words (include/component_registry.inc column notes).
@@ -275,6 +328,31 @@ const readRegistry = () => {
   const sound = categories.find((category) => category.id === 'sound');
   if (sound) sound.active_member = 'dy_sv5w';
   return { categories, parts };
+};
+
+// One Setting's value as POST /api/config judges it: held to its range, its
+// words or true/false (src/config_settings.cpp), {value} when taken and
+// {refusal}, the firmware's envelope (field, reason, accepts;
+// src/web/api_config_apply.cpp), when not.
+const judgeSetting = (name, raw, rule) => {
+  if (rule.bool) {
+    if (!['true', 'false', '1', '0'].includes(raw)) {
+      return { refusal: { ok: false, error: `${name} must be true/false or 1/0`, field: name, reason: 'out-of-range', accepts: 'true,false,1,0' } };
+    }
+    return { value: raw === 'true' || raw === '1' };
+  }
+  if (rule.words) {
+    if (!rule.words.includes(raw)) {
+      const sentence = `${rule.words.slice(0, -1).join(', ')} or ${rule.words[rule.words.length - 1]}`;
+      return { refusal: { ok: false, error: `${name} must be ${sentence}`, field: name, reason: 'out-of-range', accepts: rule.words.join(',') } };
+    }
+    return { value: raw };
+  }
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!(value >= rule.lo && value <= rule.hi)) {
+    return { refusal: { ok: false, error: `${name} must be ${rule.lo}..${rule.hi}`, field: name, reason: 'out-of-range', accepts: `${rule.lo}..${rule.hi}` } };
+  }
+  return { value };
 };
 
 // One Output row in GET /api/servo/outputs's shape (docs/api.md).
@@ -363,6 +441,18 @@ const initialConfig = (droid) => {
     config.domeRotation.positiveTurn = 'cw';
     return config;
   }
+  // The artoo droid with the Flipsky Mini V6 MK5 as its Foot Drive on R/C PWM,
+  // the fields firebeetle2 reports for it, its Settings and the three speed
+  // presets at the firmware's defaults (src/config_settings.cpp), Normal the
+  // one it is on, so the limit is Normal's.
+  if (droid === 'flipsky') {
+    const config = initialConfig('artoo');
+    config.drive = { ...config.drive, speedLimitMax: 350, speedPresetSlow: 200, speedPresetNormal: 350, speedPresetTurbo: 600 };
+    config.components.footDrive = {
+      member: 'flipsky_vesc', activeMember: 'flipsky_vesc', protocol: 'rc_pwm', esc2CanId: 255, polePairs: 15, maxDutyPct: 100, baud: '9600',
+    };
+    return config;
+  }
   return {
     drive: { speedLimitMax: 40, speedPreset: 'normal', webDriveTimeoutMs: 500, timeToSpeedMs: 0, timeToStopMs: 0, timeToFullTurnMs: 0, steeringLimitPct: 100, responseCurvePct: 0, stationary: false },
     rc: { inputMode: 'standard_pwm', activeInputMode: 'standard_pwm', sbusTimeoutMs: 300, sbus: { recvCh2: false }, member: 'rc_radio' },
@@ -447,7 +537,7 @@ const identityOf = (droid) => {
     board: 'artoo_esp32',
     learned_sequence_cap: 5,
     learned_sequence_max_bytes: 12288,
-    board_capabilities: { ...ARTOO_BOARD_CAPABILITIES },
+    board_capabilities: boardCapabilitiesOf(droid),
     board_lanes: {
       drive: { uart: 1, tx: 16, rx: 17 },
       audio: { uart: 2, tx: 26, rx: 35 },
@@ -465,7 +555,7 @@ const parseForm = (body) => Object.fromEntries(new URLSearchParams(body || ''));
 const install = async (context, options = {}) => {
   const droid = options.droid || 'artoo';
   if (!DROIDS.includes(droid)) throw new Error(`fixture_routes: no droid called "${droid}" (${DROIDS.join(', ')})`);
-  const registry = readRegistry();
+  const registry = readRegistry(droid);
   const identity = identityOf(droid);
 
   const state = {
@@ -491,6 +581,12 @@ const install = async (context, options = {}) => {
     // What the dome droid's Dome Rotation last put on the wire, null on the
     // other droids: {targetSpeed, share, pulseUs}, set by domeWrite() below.
     dome: null,
+    // Web control, off as after every boot (robotState zero-initialised); the
+    // flipsky droid alone takes POST /api/web-control/* to change it.
+    webControl: false,
+    // Every POST /api/drive the flipsky droid took, in order:
+    // {at, speed, steer, stop}, `at` the wall-clock it arrived.
+    driveCommands: [],
   };
 
   // The dome droid's one output, written the way setDomeSpeed() writes it
@@ -514,9 +610,12 @@ const install = async (context, options = {}) => {
 
   // The status frame's footDrive (#545, docs/api.md): the Foot Drive the
   // droid booted on. The fixture is an artoo-esp32, whose only Foot Drive is
-  // the hoverboard, which reports readings. A page that wants another answer
-  // routes /api/status itself.
-  const FIXTURE_FOOT_DRIVE = { name: 'Hoverboard, hacked firmware', protocol: 'hoverboard_gen2x', reportsFeedback: true };
+  // the hoverboard, which reports readings; the flipsky droid booted on the
+  // Flipsky Mini V6 MK5 over R/C PWM, which reports none. A page that wants
+  // another answer routes /api/status itself.
+  const FIXTURE_FOOT_DRIVE = droid === 'flipsky'
+    ? { name: 'Flipsky Mini V6 MK5', protocol: 'rc_pwm', reportsFeedback: false }
+    : { name: 'Hoverboard, hacked firmware', protocol: 'hoverboard_gen2x', reportsFeedback: true };
   const status = () => {
     if (droid === 'bench') {
       return {
@@ -543,11 +642,11 @@ const install = async (context, options = {}) => {
       sbusHwFailsafe: false,
       sbusSignalLost: false,
       webDriveExpired: false,
-      webControlEnabled: false,
+      webControlEnabled: state.webControl,
       sleepMode: state.sleep,
       drive: { state: 'idle', detail: 'Enabled' },
       footDrive: FIXTURE_FOOT_DRIVE,
-      speedLimitMax: 40,
+      speedLimitMax: droid === 'flipsky' ? state.config.drive.speedLimitMax : 40,
       speedPreset: 'normal',
       stationary: false,
       activeMood: 0,
@@ -806,25 +905,9 @@ const install = async (context, options = {}) => {
     if (sent.length === 0 || sent.length !== Object.keys(form).length) return null;
     const next = { ...state.config.domeRotation };
     for (const [name, key, rule] of sent) {
-      const raw = form[name];
-      if (rule.bool) {
-        if (!['true', 'false', '1', '0'].includes(raw)) {
-          return json(route, { ok: false, error: `${name} must be true/false or 1/0`, field: name, reason: 'out-of-range', accepts: 'true,false,1,0' }, 400);
-        }
-        next[key] = raw === 'true' || raw === '1';
-      } else if (rule.words) {
-        if (!rule.words.includes(raw)) {
-          const sentence = `${rule.words.slice(0, -1).join(', ')} or ${rule.words[rule.words.length - 1]}`;
-          return json(route, { ok: false, error: `${name} must be ${sentence}`, field: name, reason: 'out-of-range', accepts: rule.words.join(',') }, 400);
-        }
-        next[key] = raw;
-      } else {
-        const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
-        if (!(value >= rule.lo && value <= rule.hi)) {
-          return json(route, { ok: false, error: `${name} must be ${rule.lo}..${rule.hi}`, field: name, reason: 'out-of-range', accepts: `${rule.lo}..${rule.hi}` }, 400);
-        }
-        next[key] = value;
-      }
+      const judged = judgeSetting(name, form[name], rule);
+      if (judged.refusal) return json(route, judged.refusal, 400);
+      next[key] = judged.value;
     }
     // The two rules across Settings, only when the request named one of
     // theirs (src/web/api_config_apply.cpp): the pulses in order, and the
@@ -848,6 +931,61 @@ const install = async (context, options = {}) => {
     return json(route, state.config);
   };
 
+  // The flipsky droid's Settings (header): every field of the form one of
+  // FLIPSKY_SETTINGS, or this is not a write this droid takes (null). Judged
+  // in the table's order and merged over what is saved, so the first refusal
+  // is the one the droid gives and nothing is saved beside it. Not modelled:
+  // the rules across Settings (three distinct presets, speedLimitMax naming
+  // the active one; src/web/api_config_apply.cpp).
+  const flipskyConfigPost = (route, body) => {
+    const form = parseForm(body);
+    const sent = FLIPSKY_SETTINGS.filter(([name]) => name in form);
+    if (sent.length === 0 || sent.length !== Object.keys(form).length) return null;
+    const next = { drive: { ...state.config.drive }, footDrive: { ...state.config.components.footDrive } };
+    for (const [name, block, key, rule] of sent) {
+      const judged = judgeSetting(name, form[name], rule);
+      if (judged.refusal) return json(route, judged.refusal, 400);
+      next[block][key] = judged.value;
+    }
+    state.config.drive = next.drive;
+    state.config.components.footDrive = next.footDrive;
+    state.accepted.push(`POST /api/config ${body}`);
+    return json(route, state.config);
+  };
+
+  // POST /api/drive on the flipsky droid, refused in the words
+  // handleDrivePost() uses (src/web/api_drive.cpp). The radio here is never
+  // lost, so web control is not what blocks a command (driveMoveBlocked()):
+  // the latched estop and Stationary are. A command taken is kept in
+  // state.driveCommands; the feet themselves are not modelled, so the status
+  // frame carries no driveSpeed or driveSteer.
+  const drivePost = (route, body) => {
+    const form = parseForm(body);
+    if (!('speed' in form) || !('steer' in form)) return json(route, { ok: false, error: 'missing speed or steer' }, 400);
+    const integer = (text) => (/^[+-]?\d+$/.test(text) && Math.abs(Number(text)) <= 32767 ? Number(text) : null);
+    const speed = integer(form.speed);
+    const steer = integer(form.steer);
+    if (speed === null || steer === null) return json(route, { ok: false, error: 'speed and steer must be integers' }, 400);
+    let stop = false;
+    if ('stop' in form) {
+      if (!['true', 'false', '1', '0'].includes(form.stop)) return json(route, { ok: false, error: 'stop must be true or false' }, 400);
+      stop = form.stop === 'true' || form.stop === '1';
+    }
+    if (state.estop || state.config.drive.stationary) return json(route, { ok: false, error: 'drive blocked by safety state' }, 409);
+    state.driveCommands.push({ at: Date.now(), speed, steer, stop });
+    return json(route, { ok: true });
+  };
+
+  // POST /api/web-control/enable and /disable on the flipsky droid
+  // (docs/api.md): the droid's next status frame carries the change, so one is
+  // pushed. A disable also pushes a commanded stop to the feet, which are not
+  // modelled.
+  const setWebControl = (route, enabled) => {
+    state.webControl = enabled;
+    push();
+    return json(route, { ok: true });
+  };
+
   const configPost = (route, request, body) => {
     // Guided Setup's visit record (data/setup.js saveVisited): taken, and kept.
     if (/^guidedSetupVisited=[^&]*$/.test(body)) {
@@ -857,6 +995,10 @@ const install = async (context, options = {}) => {
     const type = request.headers()['content-type'] || '';
     if (state.dome && !type.includes('application/json')) {
       const answered = domeConfigPost(route, body);
+      if (answered) return answered;
+    }
+    if (droid === 'flipsky' && !type.includes('application/json')) {
+      const answered = flipskyConfigPost(route, body);
       if (answered) return answered;
     }
     if (!type.includes('application/json')) return refuse(route, 'POST', '/api/config', body);
@@ -951,6 +1093,9 @@ const install = async (context, options = {}) => {
     if (method === 'POST' && apiPath === '/api/servo') return servoPost(route, body);
     if (method === 'POST' && apiPath === '/api/config') return configPost(route, request, body);
     if (method === 'POST' && apiPath === '/api/dome' && state.dome) return domePost(route, body);
+    if (method === 'POST' && apiPath === '/api/drive' && droid === 'flipsky') return drivePost(route, body);
+    if (method === 'POST' && apiPath === '/api/web-control/enable' && droid === 'flipsky') return setWebControl(route, true);
+    if (method === 'POST' && apiPath === '/api/web-control/disable' && droid === 'flipsky') return setWebControl(route, false);
     return refuse(route, method, apiPath, body);
   };
 

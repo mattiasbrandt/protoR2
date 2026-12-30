@@ -896,3 +896,272 @@ http GET /api/status > st-back-to-hoverboard-status.json
 http GET /api/config > short-body-before-config.json
 pause Run python3 -c "import socket;s=socket.create_connection(('<droid>',80),timeout=10);s.sendall(b'POST /api/config HTTP/1.1\r\nHost: droid\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 50\r\n\r\ndomeRotationRndSpeedPct=17');s.shutdown(socket.SHUT_WR);print(s.recv(4096).decode())" and keep what it prints. Press Enter.
 http GET /api/config > short-body-after-config.json
+
+# =============================================================================
+# Epic #624 Smooth Drive (#630 Closing Ticket, 2026-12-30)
+#
+# The Drive Shaper (include/drive_shaper.h) eases speed and steer in DriveTask
+# between the drive arbiter and the Foot Drive, and the status frame's
+# driveSpeed and driveSteer are what it sent (robotState.driveOutputSpeed,
+# src/tasks/drive.cpp). No ESC, motor or radio is on the bench: these rows
+# read the sent numbers, never a wheel. How it feels on a droid is #554's.
+# The shaper's arithmetic, the safety stops it never eases and every refusal
+# of the five Settings out of range are native tests (test_drive_shaper,
+# test_drive_arbiter, and test_config_settings' every-Setting refusal), so no
+# row repeats them.
+#
+# THE STATE THE ROWS NEED, read from the code. The receiver set to none
+# (rcInputMode=not_fitted): with a receiver mode set and no radio heard, the
+# lost-radio rule holds the feet at zero (the SBUS watchdog from boot,
+# src/main.cpp; the lost PWM signal's stop, src/tasks/rc_input.cpp), so no
+# ramp would show. Web control on, as the Drive page's pad needs it: it is off
+# after every boot (robotState zero-initialised), though with no receiver a
+# move is not refused without it (driveMoveRequest, src/web/api_drive.cpp,
+# refuses only a lost radio), and turning it off is one of the stops below.
+# The Foot Drive on (enableDrive), the estop clear and the droid not
+# Stationary, or the move is refused. And a Foot Drive other than VESC UART:
+# with no ESC answering, VESC UART holds the feet at zero
+# (DriveBackend::feetHeld) and driveSpeed reads 0. The hoverboard is the one
+# every board has; with nothing on its wire it holds nothing.
+# The first row sets the two that wait for a restart, the receiver and the
+# Foot Drive. Every unattended row below sets the rest itself, so it runs under
+# --skip-manual, and its first status read shows the state it found:
+# footDrive.protocol, sbusSignalLost, webControlEnabled, estop, stationary.
+#
+# Rows end with Smooth Drive off (times 0, steering limit 100, response curve
+# 0), the web control timeout at its default 500 ms and the estop clear. The
+# speed preset is left on Normal, and the droid out of Stationary, which
+# set-mode saves. The receiver stays none and the Foot Drive the hoverboard,
+# switched on, as the first row left them. Sleep Mode needs no row: nothing
+# on the drive path reads it (driveMoveBlocked() in src/web/api_drive.cpp,
+# and src/tasks/drive.cpp). If a ramp or stop row stopped part way, run
+# the last row, smooth-drive-back-to-defaults: what those rows set is saved.
+# =============================================================================
+
+# #626 #627 #629 - Smooth Drive is off on a controller updated from the
+# previous release: its Settings have no key in NVS yet, so they read their
+# defaults (src/config_settings.cpp): drive.timeToSpeedMs 0, timeToStopMs 0,
+# timeToFullTurnMs 0, steeringLimitPct 100, responseCurvePct 0,
+# and components.footDrive.maxDutyPct 100.
+# The config kept before the flash shows the droid's own Settings came
+# through: every field it has must read the same after, beside the new ones
+# at their defaults. Run it before any row below writes them. A board that
+# already ran this epic's firmware has its own values and answers nothing
+# about an update.
+@row 630 smooth-drive-is-off-after-the-update-on-the-p4
+http GET /api/config > smooth-before-update-p4-config.json
+pause Flash this image, firmware AND filesystem, over the previous release (not over an epic/smooth-drive build), let it boot, re-attach, then press Enter
+send system.status.health
+http GET /api/status > smooth-after-update-p4-status.json
+http GET /api/config > smooth-after-update-p4-config.json
+
+# #630 - the two preconditions that wait for a restart: the receiver set to
+# none and the hoverboard as the Foot Drive, switched on. After the restart
+# the kept config reads rc.activeInputMode not_fitted and
+# components.footDrive.activeMember hoverboard, and the kept status frame
+# footDrive.protocol hoverboard_gen2x, webControlEnabled true, estop false,
+# stationary false and sbusSignalLost false. Setting no receiver also clears
+# the radio and the RC channels (src/web/api_config_apply.cpp).
+@row 630 smooth-drive-bench-setup-on-the-p4
+http GET /api/config > smooth-setup-before-p4-config.json
+http POST /api/config rcInputMode=not_fitted footDriveMember=hoverboard enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+http GET /api/config > smooth-setup-after-p4-config.json
+http GET /api/status > smooth-setup-after-p4-status.json
+
+# #626 #627 #629 - the Settings cross a real restart: saved, restarted, read
+# back. The values are none of the page's starting values (800, 400, 500, 50,
+# 30), so a kept answer cannot be mistaken for them: 1250, 650, 900, 60, 25,
+# and Maximum duty 40.
+# The after-restart config must equal the saved one; then all go back off.
+@row 630 smooth-drive-settings-survive-a-restart-on-the-p4
+http POST /api/config timeToSpeedMs=1250 timeToStopMs=650 timeToFullTurnMs=900 steeringLimitPct=60 responseCurvePct=25 footDriveMaxDutyPct=40
+http GET /api/config > smooth-saved-p4-config.json
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+http GET /api/config > smooth-after-restart-p4-config.json
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 footDriveMaxDutyPct=100
+http GET /api/config > smooth-back-off-p4-config.json
+
+# THE TIMING THE NEXT ROWS ARE SHAPED BY. Each status read is one http step,
+# and tools/console_client.py opens connections at least 0.15 s apart
+# (HTTP_MIN_GAP_SECONDS), so a read takes 0.15 s plus the answer; a GET
+# that is reset is sent again after 0.5 s (HTTP_RESET_BACKOFF_SECONDS).
+# Speed and steer are asked for at 600, which the Normal preset's limit L
+# clamps (350 from the factory; every read carries speedLimitMax). Time to
+# speed 5000 ms takes speed from 0 to L in 5 s, L/250 a 20 ms tick (70 a
+# second at 350), and Time to full turn 2000 ms takes steer to L in 2 s.
+# The moves and the stops are http steps too, POST /api/drive, /api/estop
+# and /api/web-control/disable, the same firmware calls the Console makes:
+# paced and bounded, they need no Console record, and a record lost on the
+# P4 would hold a send for its 8 s timeout and leave the row deciding
+# nothing. The move is sent three times, six reads apart: a command stays
+# valid for the web control timeout, set to 5000 ms here, and six reads and
+# a POST take well under that (4.2 s at 0.6 s a step), while the same
+# command again changes no target, so the ramp goes on. The twenty steps
+# after the first move take at least 3.0 s, so speed is at 0.6 L or more
+# when the row acts, and steer at L.
+
+# #626 - a ramp up and down in the real 50 Hz loop. Speed climbs over the
+# reads after each move, about 70 a second at L 350 (the reads' uptimeMs
+# says how far apart they are), and steer 2.5 times as fast, to L. Then an
+# ordinary zero, a stick let go: with Time to stop 2000 ms speed falls L in
+# 2 s (v/L x 2000 ms from v, so 1.2 s or more from 0.6 L) and steer falls
+# over Time to full turn, 2000 ms from L; at 0.15 s or more a read, the
+# sixteen reads after it take 2.4 s or more, and the last ones read 0, 0.
+# Reads that climb, then fall, then 0: the ramp ran on the droid.
+@row 630 smooth-drive-ramps-up-and-down-on-the-p4
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+send drive.action.speed-preset-normal preset=normal
+http POST /api/config timeToSpeedMs=5000 timeToStopMs=2000 timeToFullTurnMs=2000 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=5000
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=0 steer=0
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
+http GET /api/status
+
+# #626 - the estop during a ramp stops at once. The read just before it
+# (kept) shows speed v of 0.6 L or more and webDriveExpired false; the
+# first read after it is kept too. Eased over Time to stop 2000 ms, that
+# read would show v - L x dt / 2000, dt being the two kept reads' uptimeMs
+# apart, so the row decides while dt is under 2000 x v / L ms: 1.2 s at
+# 0.6 L. dt is two http steps, the estop POST and the read, each opened
+# 0.15 s or more after the one before, so about 0.3 s plus two answers; a
+# reset GET and its retry add 0.5 s.
+# Stopped at once, it reads 0, 0: the estop is a failsafe, which the shaper
+# never eases.
+# Then Smooth Drive off and the timeout back at 500 ms, so the old move is
+# stale before the estop clears, and a commanded stop after the clear, so
+# no command left over drives again.
+@row 630 an-estop-during-a-ramp-stops-at-once-on-the-p4
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+send drive.action.speed-preset-normal preset=normal
+http POST /api/config timeToSpeedMs=5000 timeToStopMs=2000 timeToFullTurnMs=2000 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=5000
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status > estop-ramp-before-p4-status.json
+http POST /api/estop
+http GET /api/status > estop-ramp-first-after-p4-status.json
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
+send system.action.estop-clear
+http POST /api/drive speed=0 steer=0 stop=true
+http GET /api/status
+
+# #626 - web control turned off during a ramp stops at once, the same
+# arithmetic as the estop row above: turning it off pushes a commanded stop
+# (driveArbiterSubmitStop, src/web/api_drive.cpp and
+# include/console_direct_action_system.h), which the shaper never eases. The
+# first read after it is 0, 0 where an eased stop would still read
+# v - L x dt / 2000, above 0 while dt is under 2000 x v / L ms. Web control
+# is left off; the next ramp row turns it on again.
+@row 630 web-control-off-during-a-ramp-stops-at-once-on-the-p4
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+send drive.action.speed-preset-normal preset=normal
+http POST /api/config timeToSpeedMs=5000 timeToStopMs=2000 timeToFullTurnMs=2000 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=5000
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/drive speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status > webctl-ramp-before-p4-status.json
+http POST /api/web-control/disable
+http GET /api/status > webctl-ramp-first-after-p4-status.json
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
+http GET /api/status
+
+# #630 - back to the defaults: Smooth Drive off, the web control timeout at
+# its default 500 ms, Maximum duty 100, and a read to show it. Each ramp and
+# stop row ends this way; run this one when such a row stopped part way,
+# since what it set is saved.
+@row 630 smooth-drive-back-to-defaults-on-the-p4
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500 footDriveMaxDutyPct=100
+http GET /api/config
