@@ -25,6 +25,41 @@ the patch releases, whose notes live on their own GitHub Release.
 
 ## [Unreleased]
 
+### Added
+
+#### Foot Drive
+- **Smooth Drive: the droid pulls away, turns and stops gently.** Five
+  Settings on the Drive page: Time to speed, Time to stop and Time to full
+  turn, a Steering limit that turns less at the same speed, and a Response
+  curve that makes small stick moves gentler. They work on every Foot
+  Drive, from the radio and the browser alike. Smooth Drive is off until
+  you turn it on. One press gives you starting values to try, another
+  turns all five off.
+- **Safety stops stay instant.** The estop, a lost radio, a browser gone
+  quiet, the pad's Stop and turning web control off stop the feet at once,
+  never eased. Driving after one starts again from a standstill. Only a
+  stick or a button let go eases to a stop.
+- **Maximum duty for the Flipsky Mini V6 MK5 over VESC UART.** Set it to
+  the ESC's own maximum duty and a speed preset drives at about the same
+  speed as over R/C PWM. Configuration shows it while VESC UART is picked.
+- **A setup guide for the Flipsky Mini V6 MK5**, from the wires to VESC
+  Tool, and the Sabertooth and SyRen guide in plainer words. Both say
+  which of the controller's own settings add to Smooth Drive.
+- **The Console sets them too.** Smooth Drive's five Settings and Maximum
+  duty each have a command, and `drive.action.move` takes `stop=true` for
+  a stop that is never eased.
+- Built from the spec. Not yet driven on a droid: if you drive with it,
+  post on #554.
+
+### Changed
+
+#### Foot Drive
+- **A radio with its sticks centered no longer keeps the browser from
+  driving.** With web control on, the Drive page drives while the sticks
+  are centered, and a moved stick takes over at once.
+- **The check of each ESC's timeout settings over VESC UART now reads ESCs
+  on the latest VESC firmware.** Before, it could not read them.
+
 ## [1.10.0] - 2026-12-10
 
 ### Changed

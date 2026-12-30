@@ -2656,15 +2656,29 @@ void test_every_single_field_setting_op_refuses_as_the_http_door_does() {
         const char* operationName;
         const char* form;
     };
-    Op ops[5 + kComponentToggleFieldCount] = {
+    static const Op kSettingOps[] = {
         {"dome.config.stand-down", "standDownSequence"},
         {"drive.config.speed-limit", "speedLimitMax"},
+        {"drive.config.time-to-speed", "timeToSpeedMs"},
+        {"drive.config.time-to-stop", "timeToStopMs"},
+        {"drive.config.time-to-full-turn", "timeToFullTurnMs"},
+        {"drive.config.steering-limit", "steeringLimitPct"},
+        {"drive.config.response-curve", "responseCurvePct"},
+#if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+        {"drive.config.maximum-duty", "footDriveMaxDutyPct"},
+#endif
         {"rc.config.mode", "rcInputMode"},
         {"servo.config.cadence-floor", "cadenceFloorMs"},
         {"system.config.log-level", "logLevel"},
     };
+    constexpr size_t kSettingOpCount = sizeof(kSettingOps) / sizeof(kSettingOps[0]);
+    Op ops[kSettingOpCount + kComponentToggleFieldCount] = {};
+    for (size_t i = 0; i < kSettingOpCount; ++i) {
+        ops[i] = kSettingOps[i];
+    }
     for (size_t i = 0; i < kComponentToggleFieldCount; ++i) {
-        ops[5 + i] = {kComponentToggleFields[i].operationName, kComponentToggleFields[i].paramKey};
+        ops[kSettingOpCount + i] = {kComponentToggleFields[i].operationName,
+                                    kComponentToggleFields[i].paramKey};
     }
 
     static ConfigApplyResult result;
@@ -2696,6 +2710,15 @@ void test_every_single_field_setting_op_refuses_as_the_http_door_does() {
                                          op.operationName);
         TEST_ASSERT_EQUAL_STRING_MESSAGE("value", capturedValue("argument"), op.operationName);
     }
+
+#if !PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
+    // Maximum duty is declared only where a Flipsky Mini V6 MK5 is built; a
+    // board without one answers its op as it answers any it does not have,
+    // from the catalog, before any Setting is looked up.
+    runQuery("drive.config.maximum-duty value=40");
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_UNAVAILABLE, g_cap.outcome);
+    TEST_ASSERT_EQUAL(CONSOLE_REASON_NOT_ON_THIS_BOARD, g_cap.reason);
+#endif
 }
 
 // An Output's wired tick follows its Parts (#411): configApply() knows its
@@ -3437,6 +3460,21 @@ void test_commanded_mode_disable_web_control_calls_setter() {
     TEST_ASSERT_FALSE(g_test_commanded_web_control);
 }
 
+// Turning web control off is a commanded stop (#625): the browser's last
+// command is replaced by one that resolves as "stop now".
+void test_disable_web_control_resolves_as_stop_now() {
+    g_test_commanded_web_control = true;
+    driveArbiterSubmit(DriveSource::WEB_API, 150, 0, millis());
+
+    runQuery("system.action.disable-web-control");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    const DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_TRUE(out.stopNow);
+}
+
 void test_commanded_mode_rc_debug_enable_and_disable() {
     runQuery("rc.action.toggle-debug enabled=true");
     TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
@@ -3575,6 +3613,39 @@ void test_drive_move_rejects_an_unknown_argument() {
     TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_INVALID, g_cap.outcome);
     TEST_ASSERT_EQUAL(CONSOLE_REASON_UNKNOWN_ARGUMENT, g_cap.reason);
     TEST_ASSERT_EQUAL_STRING("turbo", capturedValue("argument"));
+}
+
+// stop=true is the commanded stop POST /api/drive takes (#625): it resolves as
+// stopNow, the browser's own command, whatever speed and steer carried. Each
+// half drives first, so the zero that resolves is the move's and not the empty
+// arbiter's no-valid-source stop, which is stopNow too.
+void test_drive_move_with_stop_submits_a_commanded_stop() {
+    robotState.webControlEnabled = true;
+
+    runQuery("drive.action.move speed=150 steer=0");
+    runQuery("drive.action.move speed=120 steer=40 stop=true");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_EQUAL_INT16(0, out.steer);
+    TEST_ASSERT_TRUE(out.stopNow);
+
+    runQuery("drive.action.move speed=150 steer=0");
+    runQuery("drive.action.move speed=0 steer=0");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_FALSE(out.stopNow);
+
+    runQuery("drive.action.move speed=0 steer=0 stop=maybe");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_INVALID, g_cap.outcome);
+    TEST_ASSERT_EQUAL(CONSOLE_REASON_OUT_OF_RANGE, g_cap.reason);
+    TEST_ASSERT_EQUAL_STRING("stop", capturedValue("argument"));
 }
 
 // Consent depends on RobotState, never on which adapter asked - the serial
@@ -5871,6 +5942,7 @@ int main(int, char**) {
     RUN_TEST(test_commanded_mode_sleep_rejects_an_argument);
     RUN_TEST(test_commanded_mode_enable_web_control_calls_setter);
     RUN_TEST(test_commanded_mode_disable_web_control_calls_setter);
+    RUN_TEST(test_disable_web_control_resolves_as_stop_now);
     RUN_TEST(test_commanded_mode_rc_debug_enable_and_disable);
     RUN_TEST(test_commanded_mode_rc_debug_missing_argument);
     RUN_TEST(test_commanded_mode_rc_debug_malformed_value);
@@ -5882,6 +5954,7 @@ int main(int, char**) {
     RUN_TEST(test_drive_move_rejects_a_missing_argument);
     RUN_TEST(test_drive_move_rejects_an_out_of_range_argument);
     RUN_TEST(test_drive_move_rejects_an_unknown_argument);
+    RUN_TEST(test_drive_move_with_stop_submits_a_commanded_stop);
     RUN_TEST(test_drive_move_consent_is_identical_from_both_adapters);
 
     RUN_TEST(test_speed_preset_slow_applies_the_persisted_preset);

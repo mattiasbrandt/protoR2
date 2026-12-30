@@ -13,7 +13,8 @@
 //   Layer 4: TWDT feed (esp_task_wdt_reset every loop)
 //
 // SAFETY: SPEED_LIMIT_MAX cap applied unconditionally before every frame.
-// SAFETY: Zero frames sent when any failsafe is active (never silent).
+// SAFETY: Zero frames sent when any failsafe is active (never silent), at once:
+//         Smooth Drive's ramps never ease a safety stop (include/drive_shaper.h).
 // Both are settled above the backend seam and no backend can reach them.
 // =============================================================================
 
@@ -27,6 +28,7 @@
 #include "drive.h"
 #include "drive_backend.h"
 #include "drive_foot_member.h"
+#include "drive_shaper.h"
 #include "failsafe_gate.h"
 #include "foot_kill_line.h"
 #include "logging.h"
@@ -123,6 +125,9 @@ void driveTask(void* pvParameters) {
     TickType_t lastWakeTime = xTaskGetTickCount();  // Initialize for vTaskDelayUntil
     bool hwmLogged = false;
 
+    // The Drive Shaper's ramps, stopped at boot (include/drive_shaper.h).
+    DriveShaper shaper = {};
+
     bool zeroOutputRecorded = false;
     uint32_t zeroRecordedForTriggerMs = 0;
 #if PA_CAP_FOOT_KILL_LINE
@@ -156,13 +161,49 @@ void driveTask(void* pvParameters) {
         int16_t maxOut = runtimeCfg.drive.speedLimitMax;
         uint32_t webTimeoutMs = runtimeCfg.drive.webDriveTimeoutMs;
         uint32_t rcTimeoutMs = runtimeCfg.drive.sbusTimeoutMs;
+        bool webControlEnabled;
+        taskENTER_CRITICAL(&robotStateMux);
+        webControlEnabled = robotState.webControlEnabled;
+        taskEXIT_CRITICAL(&robotStateMux);
 
         DriveArbiterConfig cfg = {
             .speedLimitMax = maxOut,
             .webDriveTimeoutMs = webTimeoutMs,
             .rcDriveTimeoutMs = rcTimeoutMs,
+            .webControlEnabled = webControlEnabled,
         };
         DriveOutput driveOut = driveArbiterResolve(cfg, nowMs);
+
+        // Smooth Drive (include/drive_shaper.h): the resolved speed and steer
+        // become the shaped ones here, before the mirror below, so the
+        // reported output and the frame both carry what is sent.
+        // A safety stop resets the shaper on this tick: zero at once, and
+        // driving afterwards starts from zero. failsafeActive and stopNow are
+        // left as resolved, so the web timeout sync and the zero-output
+        // evidence read what they read before.
+        // So does a backend that held the feet at zero on its last send()
+        // (VESC UART finding or waiting for an ESC, include/drive_backend.h):
+        // the shaper would otherwise ramp on through the hold, and the feet
+        // jump to that speed when it ends. Known one tick late, which is right
+        // both ways: the tick that ends the hold still sends zero, and the next
+        // one starts the ramp from zero. It raises no failsafe and is no stop
+        // now, so nothing else below reads it but the mirror.
+        const bool feetHeld = backend.feetHeld != nullptr && backend.feetHeld();
+        // The resolved command, before the shaper replaces it: what the hold
+        // keeps from the feet. A failsafe or a stop now has made it zero.
+        const bool commandHeld = feetHeld && (driveOut.speed != 0 || driveOut.steer != 0);
+        const DriveShaperSettings shaping = {
+            .timeToSpeedMs = runtimeCfg.drive.timeToSpeedMs,
+            .timeToStopMs = runtimeCfg.drive.timeToStopMs,
+            .timeToFullTurnMs = runtimeCfg.drive.timeToFullTurnMs,
+            .steeringLimitPct = runtimeCfg.drive.steeringLimitPct,
+            .responseCurvePct = runtimeCfg.drive.responseCurvePct,
+        };
+        const DriveShaped shaped = driveShaperStep(shaper, driveOut.speed, driveOut.steer,
+                                                   driveOut.failsafeActive || driveOut.stopNow || feetHeld,
+                                                   maxOut, shaping);
+        driveOut.speed = shaped.speed;
+        driveOut.steer = shaped.steer;
 
         // Sync resolved web-timeout state into FailsafeGate once per 50 Hz tick.
         failsafeUpdateWebTimeout(driveOut.webTimedOut);
@@ -182,6 +223,10 @@ void driveTask(void* pvParameters) {
         robotState.driveOutputSteer = driveOut.steer;
         robotState.driveOutputSource = (driveOut.activeSource == DriveSource::RC) ? SRC_SBUS : SRC_WEB_API;
         robotState.driveOutputCommandMs = driveOut.activeTimestampMs;
+        // In the same section as the zero it explains, so a reader never sees
+        // the one without the other.
+        robotState.driveContactLost = driveOut.deadManStop || feetHeld;
+        robotState.driveCommandHeld = commandHeld;
 #if PA_CAP_FOOT_KILL_LINE
         // Foot Kill Line (include/foot_kill_line.h): low on lost contact (this
         // tick's resolved failsafe) and on the Latching Estop (ESTOP or

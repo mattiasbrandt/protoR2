@@ -809,6 +809,13 @@ uint8_t configCacheVescPolePairs() {
     taskEXIT_CRITICAL(&configCacheMux);
     return polePairs;
 }
+
+uint8_t configCacheVescMaxDutyPct() {
+    taskENTER_CRITICAL(&configCacheMux);
+    const uint8_t maxDutyPct = configCache.system.vesc_max_duty_pct;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return maxDutyPct;
+}
 #endif
 
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH

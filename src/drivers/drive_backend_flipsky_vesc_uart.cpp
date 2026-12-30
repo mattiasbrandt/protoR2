@@ -25,7 +25,8 @@
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC
 
 #include "component_registry.h"
-#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId(), configCacheVescPolePairs()
+#include "config_cache.h"  // configCacheReadFootMix(), configCacheVescEsc2CanId(), configCacheVescPolePairs(),
+                           // configCacheVescMaxDutyPct()
 #include "foot_mixer.h"
 #include "logging.h"
 #include "vesc_uart_link.h"
@@ -82,6 +83,12 @@ static const char* flipskyVescUartLinkWord() {
         return nullptr;
     }
     return vescUartLinkWord(g_link);
+}
+
+// Whether the last tick held both feet at zero (vescUartLinkFeetHeld()).
+// Called by DriveTask only, after send(), on the link it owns.
+static bool flipskyVescUartFeetHeld() {
+    return vescUartLinkFeetHeld(g_link);
 }
 
 #ifdef ARDUINO_ARCH_ESP32
@@ -216,9 +223,7 @@ static void logAppconf(uint8_t i) {
             }
             break;
         case VescAppconfVerdict::Unreadable:
-            PA_LOG_WARN(TAG,
-                        "ESC %u app config is unreadable (signature %lu, not firmware 6.02's) -"
-                        " its timeout and brake current are unknown", n, (unsigned long)esc.appconfSignature);
+            PA_LOG_WARN(TAG, "ESC %u's settings could not be read - its timeout and brake current are unknown", n);
             break;
         case VescAppconfVerdict::NoAnswer:
             PA_LOG_WARN(TAG, "ESC %u did not send its app config - its timeout and brake current are unknown", n);
@@ -304,15 +309,16 @@ static uint32_t flipskyVescUartBegin(HardwareSerial& uart) {
 // One duty frame to each ESC, every tick, a zero frame included: (0, 0)
 // mixes to (0, 0) in every setting combination. The three Foot Mixer Settings
 // and the live speedLimitMax are read here each tick, as the R/C PWM backend
-// reads them, which is what makes them Immediate (#541). ESC 1 is the left
-// foot and ESC 2 the right; footSwap swaps them.
+// reads them, which is what makes them Immediate (#541); so is Maximum duty
+// (#629), which the link scales both feet's duty by. ESC 1 is the left foot
+// and ESC 2 the right; footSwap swaps them.
 static void flipskyVescUartSend(HardwareSerial& uart, int16_t speed, int16_t steer) {
     FootMixSettings settings = {};
     int16_t speedLimitMax = 0;
     configCacheReadFootMix(&settings, &speedLimitMax);
     const FootMix feet = footMix(speed, steer, speedLimitMax, settings);
     const VescUartPort port = {&uart, uartPortWrite, uartPortRead};
-    vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right);
+    vescUartLinkTick(&g_link, port, millis(), feet.left, feet.right, configCacheVescMaxDutyPct());
     logLinkChange();
     logBothAnswering();
     for (uint8_t i = 0; i < kVescEscCount; ++i) {
@@ -338,6 +344,7 @@ const DriveBackend kFlipskyVescUartDriveBackend = {
     .profile = &kFlipskyVescUartDriveProfile,
     .currentReport = flipskyVescUartCurrentReport,
     .linkWord = flipskyVescUartLinkWord,
+    .feetHeld = flipskyVescUartFeetHeld,
 #ifdef ARDUINO_ARCH_ESP32
     .begin = flipskyVescUartBegin,
     .send = flipskyVescUartSend,

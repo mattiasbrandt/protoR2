@@ -97,6 +97,10 @@ uint8_t configCacheVescEsc2CanId();
 // pairs the VESC UART backend turns electrical RPM into wheel RPM with
 // (#547). Read with each telemetry reading, so the Setting is Immediate.
 uint8_t configCacheVescPolePairs();
+// configCacheVescMaxDutyPct: components.footDrive.maxDutyPct, the Maximum duty
+// in percent the VESC UART link scales each foot's duty by (#629). Read every
+// tick, so the Setting is Immediate.
+uint8_t configCacheVescMaxDutyPct();
 #endif
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
 // configCacheSabertoothBaud: components.footDrive.baud as a rate, the one the

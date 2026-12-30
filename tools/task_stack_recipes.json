@@ -99,9 +99,9 @@
             }
           ],
           "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links two, the hoverboard and the Sabertooth 2x32 in packet serial (#574).",
-          "chain_bytes": 3888,
+          "chain_bytes": 3936,
           "stack_bytes": 5632,
-          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1072 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1120 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. driveTask grew 16 B when DriveOutput took its stopNow mark (#625), and 16 B more when the ConfigSnapshot it holds every tick grew 944 -> 952 B with Smooth Drive's three Settings (#626). It grew 16 B more with #630 (3920 -> 3936 B, driveTask 1104 -> 1120 B), walked off the image: the frame now carries each tick's held-feet answer from the Foot Drive into the contact-lost mirror (moving that write into a section of its own, or reading the answer twice instead of keeping it, did not change the figure); still inside the 5632 B stack #250 keeps.",
           "created": "always",
           "reason": "#250 raised the 50 Hz drive loop's stack on purpose (on the ESP32-P4 the rule is paid everywhere, so only this arm keeps it), because the Xtensa figure is the floor of an unknown: this stack stands whatever a re-walk says, and a chain that falls below it does not lower it (kept through #491's re-walk, operator decision 2026-11-04)."
         },
@@ -145,9 +145,9 @@
             }
           ],
           "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links four, the hoverboard, the Flipsky Mini V6 MK5 over R/C PWM and over VESC UART (#544), and the Sabertooth 2x32 in packet serial (#571). Below the UART row's send, the VESC UART link (src/drivers/vesc_uart_link.cpp) writes and reads through the VescUartPort function pointers the backend fills with uartPortWrite and uartPortRead (src/drivers/drive_backend_flipsky_vesc_uart.cpp), so those are stitched as callees of writeFrame() and vescUartLinkTick(), the link's callers through the port (#544).",
-          "chain_bytes": 4960,
+          "chain_bytes": 4992,
           "stack_bytes": 6656,
-          "note": "Deepest route: driveTask -> sabertoothBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1104 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The backends' begin calls, reached through the bound DriveBackend row since #543, are the deepest routes, and all open the drive UART through the same HardwareSerial::begin() tail; the Sabertooth's (#571) is 16 B deeper than the hoverboard's because its own frame also holds the command 14 frame it writes after the UART opens. Both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543), and the Sabertooth's 16 B stays inside it. It grew 1088 -> 1104 B with the Foot Kill Line's web-timeout rule (#599): the SyRen-on-the-wire flag read once at task start and the gate's state without WEB_TIMEOUT read each tick are held across the loop; still inside 6656 B by the rule.",
+          "note": "Deepest route: driveTask -> sabertoothBegin() -> HardwareSerial::begin() -> uartBegin -> uartSetPins -> hardware_serial_end -> HardwareSerial::end() -> uartEnd -> uart_driver_delete -> ... (26 more); widest frames _svfprintf_r 1152 B, driveTask 1136 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B. The backends' begin calls, reached through the bound DriveBackend row since #543, are the deepest routes, and all open the drive UART through the same HardwareSerial::begin() tail; the Sabertooth's (#571) is 16 B deeper than the hoverboard's because its own frame also holds the command 14 frame it writes after the UART opens. Both Flipsky Mini V6 MK5 rows (R/C PWM, VESC UART) are shallower. driveTask's own frame grew 1072 -> 1088 B with the runtime backend seam, which put the chain past a rule step; the stack was raised 6144 -> 6656 B by the rule on the operator's decision (2026-12-05, #543), and the Sabertooth's 16 B stays inside it. It grew 1088 -> 1104 B with the Foot Kill Line's web-timeout rule (#599): the SyRen-on-the-wire flag read once at task start and the gate's state without WEB_TIMEOUT read each tick are held across the loop; still inside 6656 B by the rule. The recorded 4960 B had fallen behind the image: the base #626 started from already walked 4976 B. Re-recorded with #626, whose Drive Shaper state and 8 B larger ConfigSnapshot sit in this frame (driveTask 1120 B); still inside 6656 B by the rule. It grew 4976 -> 4992 B when the Drive Shaper also kept the whole units it last sent, so the output never steps away from a target that changed side (#626): driveTask 1120 -> 1136 B, one 16-byte step; still inside 6656 B by the rule. It went back 4992 -> 4976 B with the steering limit and response curve (#627): driveTask 1136 -> 1120 B, one 16-byte step, walked off the image (the cause inside the frame not measured); still inside 6656 B by the rule. It grew 4976 -> 4992 B with #630: driveTask 1120 -> 1136 B, one 16-byte step, walked off the image; the change in this frame is the Foot Drive's held-feet answer, read before the Drive Shaper and kept for the mirror each tick (the cause inside the frame not measured); still inside 6656 B by the rule.",
           "created": "always"
         }
       }
@@ -247,9 +247,9 @@
             "domeRotationTask"
           ],
           "frames": [],
-          "chain_bytes": 3824,
+          "chain_bytes": 3840,
           "stack_bytes": 5120,
-          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> domeRotationBackendWrite() -> domeRcPwmWrite() -> ledcPwmSetPulseWidth() -> ledc_set_duty -> esp_log -> paLogIdfVprintf() -> paLogLine() -> ... (20 more); widest frames _svfprintf_r 1152 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B, paLogf() 336 B. The Dome Rotation backend seam (#504) put the backend write on this route, and the stack moved 4608 -> 5120 B then. The SyRen 10 (#572) makes domeRotationBackendWrite() the dispatch to the bound row, a frame of its own above the Dome ESC's domeRcPwmWrite(): the chain went 3760 -> 3824 B, inside the 5120 B step (3824 x 1.25 = 4780). The SyRen's write ends in the mailbox and logs nothing, so the Dome ESC's branch stays the deeper one.",
+          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> domeRotationBackendWrite() -> domeRcPwmWrite() -> ledcPwmSetPulseWidth() -> ledc_set_duty -> esp_log -> paLogIdfVprintf() -> paLogLine() -> ... (20 more); widest frames _svfprintf_r 1152 B, emitFramedLineCounted() 432 B, _dtoa_r 416 B, paLogf() 336 B. The Dome Rotation backend seam (#504) put the backend write on this route, and the stack moved 4608 -> 5120 B then. The SyRen 10 (#572) makes domeRotationBackendWrite() the dispatch to the bound row, a frame of its own above the Dome ESC's domeRcPwmWrite(): the chain went 3760 -> 3824 B, inside the 5120 B step (3824 x 1.25 = 4780). The SyRen's write ends in the mailbox and logs nothing, so the Dome ESC's branch stays the deeper one. It grew 3824 -> 3840 B with #630, walked off the image (the cause inside a frame not measured): domeRotationTask now reads the Foot Drive's held-back command into its DriveMotionReading each tick; the route is unchanged and still inside the 5120 B step (3840 x 1.25 = 4800).",
           "created": "only when bootCfg.system.enable_dome_esc: dome output is enabled at boot (ADR 0027)"
         }
       }
@@ -270,10 +270,10 @@
             "audioTask"
           ],
           "frames": [],
-          "chain_bytes": 4096,
+          "chain_bytes": 4112,
           "stack_bytes": 6144,
           "reason": "Sized when this chain was deeper, when #248 declined the rule here on its tight-heap reason. The chain has since fallen past a step and the stack was deliberately not lowered with it (#430); lowering it is a separate decision.",
-          "note": "Deepest route: audioTask -> audioStepCommand() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames audioTask 1264 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: audioTask -> audioStepCommand() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames audioTask 1280 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. audioTask holds a ConfigSnapshot in its own frame, and grew 16 B when it grew 944 -> 952 B (#626).",
           "created": "only when bootCfg.system.enable_audio: audio output is enabled at boot (ADR 0027)"
         },
         "esp32p4": {
@@ -507,9 +507,9 @@
             }
           ],
           "stitch_reason": "embedded-cli reaches the command callback through `cli->onCommand`, a call through a function pointer that the walker does not follow, so the chain has to be stitched from its two halves: onCliCommand's total plus the two frames above it. embeddedCliProcess's frame already contains parseCommand and onControlInput, which GCC inlines into it - both are ABSENT as symbols, which is what confirms it rather than a missing measurement. Below the root, consoleExecuteCommand runs a status or api op through `executor(request->requestId, sink)` (src/console/console_module.cpp), a pointer read from g_statusExecutors, so every row of that table is stitched as a callee (#429). A direct action and an audio config write are reached the same way, through a pointer found in one of the six g_*DirectActionExecutors tables or g_audioConfigExecutors, so those rows are stitched too (#428). A single-field Setting op and aux.config.led-count are direct calls since #431, which the walker follows without a stitch. Without it the recorded chain could not include an op's frame, which is how the ESP32-P4 overflow under consoleExecuteDomeApiGetSequenceLastRun (#427) stayed invisible.",
-          "chain_bytes": 8128,
+          "chain_bytes": 8144,
           "stack_bytes": 10240,
-          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> configPersist() -> ... (34 more); widest frames consoleExecuteCommand() 1888 B, consoleExecuteSoundVolumeConfig() 1088 B, audioSetVolumeCommitApplied() 992 B, saveConfigToNvs() 992 B.",
+          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> configPersist() -> ... (34 more); widest frames consoleExecuteCommand() 1904 B, consoleExecuteSoundVolumeConfig() 1088 B, audioSetVolumeCommitApplied() 992 B, saveConfigToNvs() 992 B. consoleExecuteCommand() holds ConfigSnapshot working copies, and grew 16 B when the snapshot grew 944 -> 952 B (#626).",
           "created": "always"
         },
         "esp32p4": {
@@ -556,9 +556,9 @@
             }
           ],
           "stitch_reason": "As on artoo-esp32: the command callback is reached through `cli->onCommand`, and a status, api, direct-action or audio-config op through a pointer read from g_statusExecutors, one of the six g_*DirectActionExecutors tables or g_audioConfigExecutors; the Setting ops are direct calls (#431).",
-          "chain_bytes": 10912,
+          "chain_bytes": 10928,
           "stack_bytes": 13824,
-          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1904 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1088 B. A volume write saved to NVS from the Console's command dispatch is the deepest op. It grew 10864 -> 10912 B when ConfigSnapshot grew 936 -> 940 B (#544, the Foot Drive protocol and ESC 2's CAN id): frames on this route that hold a snapshot each rounded up one 16-byte RISC-V stack step (consoleExecuteSoundVolumeConfig() 1072 -> 1088 B).",
+          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> ... (41 more); widest frames consoleExecuteCommand() 1920 B, _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, consoleExecuteSoundVolumeConfig() 1088 B. A volume write saved to NVS from the Console's command dispatch is the deepest op. It grew 10864 -> 10912 B when ConfigSnapshot grew 936 -> 940 B (#544, the Foot Drive protocol and ESC 2's CAN id): frames on this route that hold a snapshot each rounded up one 16-byte RISC-V stack step (consoleExecuteSoundVolumeConfig() 1072 -> 1088 B). It grew 10912 -> 10928 B when ConfigSnapshot grew 944 -> 952 B (#626, Smooth Drive's three Settings): consoleExecuteCommand(), which holds snapshot working copies, rounded up one 16-byte step (1904 -> 1920 B).",
           "created": "always"
         }
       }
@@ -589,9 +589,9 @@
             }
           ],
           "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer. Only that one member of each linked row is stitched as a callee, not the whole row: a 'tables' stitch would make begin, send and pollFeedback callees of this task too, which it never calls. This image links two rows, the hoverboard's and the Sabertooth 2x32's (#574).",
-          "chain_bytes": 3344,
+          "chain_bytes": 3360,
           "stack_bytes": 4608,
-          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. It grew 3344 -> 3360 B with #630, walked off the image (the cause inside a frame not measured): reactionTask's root frame now reads the Foot Drive's held-back command into ReactionInputs each tick; the route is unchanged and the chain is still on the rule for its 4608 B stack.",
           "created": "always"
         },
         "esp32p4": {
@@ -669,9 +669,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4832,
+          "chain_bytes": 4848,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1488 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1504 B, eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626).",
           "created": "always"
         },
         "esp32p4": {
@@ -689,9 +689,9 @@
             }
           ],
           "stitch_reason": "The status document asks the Foot Drive backend bound at boot for its link word, through linkWord in its DriveBackend row (include/drive_backend.h, #555), a call through a pointer. Only the VESC UART row sets it (the hoverboard's and the R/C PWM row's are null), so it is the one callee stitched, under buildStatusJson(), into which captureStatusJsonInputs() is inlined. artoo-esp32 links no row that sets it.",
-          "chain_bytes": 7152,
+          "chain_bytes": 7168,
           "stack_bytes": 9216,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1568 B (16 B wider since the frame gained the Foot Drive and kill-switch inputs, #545), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1584 B (16 B wider when the frame gained the Foot Drive and kill-switch inputs, #545, and 16 B more when the ConfigSnapshot captureStatusJsonInputs() holds grew 944 -> 952 B, #626), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
           "created": "always"
         }
       }

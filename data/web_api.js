@@ -406,6 +406,11 @@
     speedPresetNormal: { applies: "immediate", word: "normal preset", path: "drive.speedPresetNormal", clash: PRESET_CLASH },
     speedPresetTurbo: { applies: "immediate", word: "turbo preset", path: "drive.speedPresetTurbo", clash: PRESET_CLASH },
     webDriveTimeoutMs: { applies: "immediate", word: "web control timeout", unit: MS, path: "drive.webDriveTimeoutMs" },
+    timeToSpeedMs: { applies: "immediate", word: "time to speed", unit: MS, path: "drive.timeToSpeedMs" },
+    timeToStopMs: { applies: "immediate", word: "time to stop", unit: MS, path: "drive.timeToStopMs" },
+    timeToFullTurnMs: { applies: "immediate", word: "time to full turn", unit: MS, path: "drive.timeToFullTurnMs" },
+    steeringLimitPct: { applies: "immediate", word: "steering limit", unit: PCT, path: "drive.steeringLimitPct" },
+    responseCurvePct: { applies: "immediate", word: "response curve", unit: PCT, path: "drive.responseCurvePct" },
     footReverseLeft: { applies: "immediate", word: "reverse left foot", path: "drive.footReverseLeft" },
     footReverseRight: { applies: "immediate", word: "reverse right foot", path: "drive.footReverseRight" },
     footSwap: { applies: "immediate", word: "swap feet", path: "drive.footSwap" },
@@ -445,6 +450,7 @@
     },
     footDriveEsc2CanId: { applies: "at-reboot", word: "second ESC's CAN id", path: "components.footDrive.esc2CanId" },
     footDrivePolePairs: { applies: "immediate", word: "motor pole pairs", path: "components.footDrive.polePairs" },
+    footDriveMaxDutyPct: { applies: "immediate", word: "maximum duty", unit: PCT, path: "components.footDrive.maxDutyPct" },
     // The rates the droid takes, kSabertoothBauds (include/sabertooth_baud.h),
     // each said as its own digits; Configuration draws the choice from here.
     footDriveBaud: {

@@ -7,7 +7,9 @@
 // Reaction may not open a body Part.
 //
 // The droid is driving while any of these holds:
-//   - the resolved drive output is not zero. It is a command, not a
+//   - the resolved drive output is not zero, or a command the Foot Drive is
+//     holding back is (the feet held at zero while VESC UART waits for an
+//     ESC; it drives off when the hold ends, #630). It is a command, not a
 //     measurement, so there is no noise to set a threshold above. A turn on
 //     the spot is driving;
 //   - the drive reports back, the report is fresh, and either wheel is turning;
@@ -38,6 +40,9 @@ struct DriveMotionReading {
     bool feedbackValid;  // the drive reported back recently enough to be true
     int16_t wheelSpeedL;  // RPM
     int16_t wheelSpeedR;
+    // A command that is not zero is held back: the output reads zero while
+    // the Foot Drive holds the feet, and this counts as that command.
+    bool commandHeld;
 };
 
 // What one reader remembers between its ticks: when it last saw a command.
@@ -58,7 +63,7 @@ inline bool driveWheelTurning(int16_t rpm) {
 // measured from the last tick that saw a command.
 inline bool driveMotionIsDriving(DriveMotion* motion, const DriveMotionReading& reading,
                                  uint32_t nowMs) {
-    if (driveOutputCommanded(reading.driveSpeed, reading.driveSteer)) {
+    if (reading.commandHeld || driveOutputCommanded(reading.driveSpeed, reading.driveSteer)) {
         motion->commandSeen = true;
         motion->lastCommandMs = nowMs;
         return true;

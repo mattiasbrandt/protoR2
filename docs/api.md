@@ -360,7 +360,9 @@ curl -s -X POST http://artoo.local/api/estop/clear
 
 ### POST /api/web-control/enable
 
-Enables explicit web control mode.
+Enables explicit web control mode. With it on, a browser drive command moves
+the feet while the radio's sticks are centered, and a moved stick takes over at
+once ([docs/failsafe.md](failsafe.md), "Who drives the feet").
 
 - Body: none
 - Success: `200` `{"ok":true}`
@@ -379,7 +381,9 @@ curl -s -X POST http://artoo.local/api/web-control/enable
 
 ### POST /api/web-control/disable
 
-Disables explicit web control mode and pushes a zero internal drive command.
+Disables explicit web control mode and pushes a commanded stop: a browser drive
+command that stops the feet at once, as `stop=true` on `POST /api/drive` does.
+A radio stick that is moved keeps driving.
 
 - Body: none
 - Success: `200` `{"ok":true}`
@@ -460,13 +464,27 @@ Sends browser drive command.
 - Body fields:
 - `speed`: integer
 - `steer`: integer
+- `stop` (optional): `true`/`1` or `false`/`0`. `true` makes this a commanded
+  stop, one the droid applies at once and never eases to: speed and steer
+  are zero whatever the request carries. A moved radio stick still drives.
+  Absent or `false` is an ordinary command, and an ordinary zero is a stick
+  let go. `speed` and `steer` stay required with `stop`, so send both as
+  `0`: firmware without the field ignores it and still stops
 - Behavior:
 - clamps both values to `[-cfg_speedLimitMax, +cfg_speedLimitMax]`
-- blocked when `estop`, `stationary`, or SBUS unhealthy without web-control enable
+- blocked when `estop`, `stationary`, or SBUS unhealthy without web-control
+  enable, a stop included
+- with a radio live, a command drives the feet while its sticks are centered and
+  web control is on, and a moved stick wins at once. Moving a stick ends the
+  last command: only one sent after the stick last moved counts. With web
+  control off, a command holds the feet only until the radio's next frame. A
+  commanded stop holds over centered sticks either way. The rules are in
+  [docs/failsafe.md](failsafe.md), "Who drives the feet"
 - Success: `200` `{"ok":true}`
 - Errors:
 - `400` `{"ok":false,"error":"missing speed or steer"}`
 - `400` `{"ok":false,"error":"speed and steer must be integers"}`
+- `400` `{"ok":false,"error":"stop must be true or false"}`
 - `409` `{"ok":false,"error":"drive blocked by safety state"}`
 
 #### Example request
@@ -474,6 +492,13 @@ Sends browser drive command.
 ```bash
 curl -s -X POST http://artoo.local/api/drive \
   -d 'speed=260&steer=0'
+```
+
+A commanded stop:
+
+```bash
+curl -s -X POST http://artoo.local/api/drive \
+  -d 'speed=0&steer=0&stop=true'
 ```
 
 #### Example response
@@ -2058,7 +2083,7 @@ checked as it arrives and lands only whole.
 Returns current config snapshot.
 
 - Success: `200` JSON including:
-- `drive`: speed limits, presets, web timeout, the Foot Mixer settings (`footReverseLeft`, `footReverseRight`, `footSwap`, where a Foot Drive beside the hoverboard is built), stationary
+- `drive`: speed limits, presets, web timeout, Smooth Drive's Settings (`timeToSpeedMs`, `timeToStopMs`, `timeToFullTurnMs`, `steeringLimitPct`, `responseCurvePct`), the Foot Mixer settings (`footReverseLeft`, `footReverseRight`, `footSwap`, where a Foot Drive beside the hoverboard is built), stationary
 - `rc`: input mode, `member` (the RC Radio: a Radio Controller registry id, or
   `""` with none chosen), SBUS timeout, `sbus.recvCh2`, and `activeInputMode`, the
   input mode the droid started with (#371). A saved `inputMode` that differs
@@ -2085,11 +2110,12 @@ Returns current config snapshot.
   and `activeMember`, the one DriveTask has run since the last boot; and, for
   the Flipsky Mini V6 MK5 (#544), `protocol`, the wire it is driven over
   (`rc_pwm` or `vesc_uart`), `esc2CanId`, the second ESC's CAN id over
-  VESC UART as a number (255: found at start), and `polePairs`, the motors'
-  pole pairs that turn the ESCs' electrical RPM into wheel RPM; and, for the
+  VESC UART as a number (255: found at start), `polePairs`, the motors'
+  pole pairs that turn the ESCs' electrical RPM into wheel RPM, and
+  `maxDutyPct`, the Maximum duty over VESC UART in percent (#629); and, for the
   Sabertooth (#578), `baud`, the rate its UART opens at, as a word (`"9600"`).
-  `protocol`, `esc2CanId` and `polePairs` are absent on `artoo_esp32`, which
-  carries no Flipsky Mini V6 MK5.
+  `protocol`, `esc2CanId`, `polePairs` and `maxDutyPct` are absent on
+  `artoo_esp32`, which carries no Flipsky Mini V6 MK5.
 - `components.domeRotation.member` and `components.domeRotation.activeMember`:
   the Dome Rotation product (#572), on both boards - the saved choice
   (`isdt_esc70`, the default, or `syren10`) and the one the Dome Rotation task
@@ -2169,6 +2195,9 @@ Updates supported config fields and persists to NVS.
 
 - Supported form fields include:
 - drive: `speedLimitMax(0..600)`, `speedPresetSlow(0..600)`, `speedPresetNormal(0..600)`, `speedPresetTurbo(0..600)`, `webDriveTimeoutMs(100..5000)`, `stationary(bool)`
+- drive (Smooth Drive, ms, default `0`): `timeToSpeedMs(0..5000)` (from stop to the speed limit), `timeToStopMs(0..2000)` (from the speed limit to stop, once the stick or the browser asks for zero), `timeToFullTurnMs(0..3000)` (from straight ahead to full steering, either way). Speed's two times are a full sweep of the live speed limit and the time to full turn a full sweep of the steering range below, applied above every Foot Drive to radio and browser driving alike; 0 makes that move immediate, so with all three 0, and the steering limit and curve below at `100` and `0`, the feet are sent exactly what was asked for. A reversal slows to zero on the time to stop, then speeds up the other way on the time to speed. Never ramped: the estop, any failsafe, no valid drive source and every commanded stop, which give zero on that frame, after which driving starts from zero (`docs/failsafe.md`). A lowered speed limit applies on the next frame. Immediate; `driveSpeed` and `driveSteer` in `/api/status` report the ramped values.
+- drive (Smooth Drive, %): `steeringLimitPct(10..100)`, default `100`: full steering as a percentage of the live speed limit, rounded and never below 1; the steer command is scaled into that range, not cut off at it, so full stick gives the whole range, and speed is unchanged. `responseCurvePct(0..100)`, default `0` (linear): softens speed and steer around the stick's center, each over its own range, and still gives full output at full stick, the same both ways. The browser's direction buttons send a fixed command, which is part of the stick's range, so a softer curve makes them slower too. The order is the clamp to the speed limit, the steering limit, the curve, then the times above. At `100` and `0` the command is untouched; one set of values serves all three speed presets. Immediate.
+  The Console's `drive.config.time-to-speed`, `time-to-stop`, `time-to-full-turn`, `steering-limit` and `response-curve` set the same five values.
 - drive (Foot Mixer, bool, default `false`): `footReverseLeft`, `footReverseRight`, `footSwap`. For a Foot Drive that cannot mix speed and steer itself (Flipsky Mini V6 MK5, Sabertooth 2x32): the droid sends `speed + steer` to the left foot and `speed - steer` to the right, each held to the speed limit, then swaps the two when `footSwap` is set, then reverses the left and right outputs as set. Swap comes first, so `footReverseLeft` always acts on what ends up on the left. Present on every board that can carry a Flipsky Mini V6 MK5 or a Sabertooth (both boards today); elsewhere they would be absent from GET and a POST naming one refused. Those backends read them on every drive frame; a hoverboard mixes for itself and ignores all three.
 - servo: `cadenceFloorMs(50..5000)` — the Cadence Floor: the least time, in ms, between two body Outputs the droid starts itself (back to centre, the power-up pass, a pose, a Gesture, a flutter's legs). Steps an author wrote keep their own timing. The default, 450, is the dome's measured figure; nobody has measured the body's. Takes effect from the next move. The Console's `servo.config.cadence-floor` sets the same value. GET also reads `servo.cadenceFloorSource`: `dome` while the value is the dome's figure, `builder` once another has been set. It is a reading, ignored on POST.
 - system: `logLevel(1..4|error|warning|info|debug)` — 1 Error, 2 Warning, 3 Info, 4 Debug; the words are taken as well as the numbers, at every door (the Console's `system.config.log-level` takes the same), and GET always reads the number. Emission changes immediately; the log ring's depth follows the saved level at the next reboot.
@@ -2267,13 +2296,28 @@ Updates supported config fields and persists to NVS.
   here is the way past it. `0`..`254` uses
   that id without asking. Either way, both feet are held at zero until both
   ESCs answer the droid's telemetry reads, and again whenever either has not
-  answered for 600 ms; both ESCs answering, they drive again (#555). Declared
+  answered for 600 ms; both ESCs answering, they drive again (#555). While
+  held, `driveSpeed` and `driveSteer` in `/api/status` read 0, and Smooth
+  Drive ramps from zero once the hold ends (#630). Declared
   on `firebeetle2` only. Takes effect at the next reboot.
 - components: `footDrivePolePairs(1..64)` — the Flipsky Mini V6 MK5 motors'
   pole pairs over VESC UART (#547), default 15 (a hoverboard hub motor). The
   ESCs report electrical RPM; wheel RPM in the drive feedback is that divided
   by this number, so set it to the motor's own count, as in VESC Tool.
   Declared on `firebeetle2` only. Takes effect at once.
+- components: `footDriveMaxDutyPct(5..100)` — the Flipsky Mini V6 MK5's
+  Maximum duty over VESC UART, in percent (#629), default 100. Each foot's duty
+  is scaled by it after the Foot Mixer, both ESCs alike: a foot command of 600
+  at 40 goes out as 24 % duty. On R/C PWM the ESC stretches full input to its
+  own maximum duty (`l_max_duty`), while over VESC UART the duty sent is
+  absolute and `l_max_duty` only caps it; set this to the ESC's value and a
+  speed preset gives close to the same speed on either connection (the ESC's
+  input deadband takes a little more off on R/C PWM). It only lowers a duty: a
+  zero stays zero, and 100 sends the duty as before the Setting existed. The
+  speed cap and the Drive Shaper are not changed by it, and neither is the
+  wheel speed read back, which comes from the motors' RPM. Ignored on R/C PWM.
+  Declared on `firebeetle2` only. Takes effect at once. The Console's
+  `drive.config.maximum-duty` sets the same value.
 - components: `footDriveBaud(9600|19200|38400|115200)` — the rate the
   Sabertooth Foot Drive's UART opens at (#578), for a Sabertooth set to a rate
   other than its factory 9600, the default. `115200` exists only on a 2x32.
@@ -2574,7 +2618,7 @@ Returns channel-centric map.
 | `source` | Condition | `channel` | `threshold` |
 |---|---|---|---|
 | `speed` | drive speed at or over the threshold | `1` | drive units, `1..1000` |
-| `hstop` | a hard stop: the drive drops to zero from at least the threshold | `1` | drive units, `1..1000` |
+| `hstop` | a hard stop: the drive drops to zero from at least the threshold; with Smooth Drive on, a let-go stick eases to zero, so the last drop to zero is from a lower speed and the threshold may need lowering to still catch it. A zero from lost contact is not a stop, here or for `rest`: a lost radio, a browser gone quiet, the Foot Drive holding the feet | `1` | drive units, `1..1000` |
 | `rest` | the drive has been at rest this long | `1` | tenths of a second, `1..600` |
 | `track` | the sound module starts a track | `1` | none (`0`) |
 | `wspeed` | one wheel's reported speed at or over the threshold | `1` left, `2` right | RPM, `1..1000` |

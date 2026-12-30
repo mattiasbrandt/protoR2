@@ -1068,6 +1068,7 @@ void audioTask(void* pvParameters) {
         drive.feedbackValid = robotState.driveFeedbackValid;
         drive.wheelSpeedL = robotState.driveFeedbackSpeedL;
         drive.wheelSpeedR = robotState.driveFeedbackSpeedR;
+        drive.commandHeld = robotState.driveCommandHeld;
         taskEXIT_CRITICAL(&robotStateMux);
 
         AudioStepIdleInputs idleIn{};

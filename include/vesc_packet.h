@@ -11,6 +11,7 @@
 //   datatypes.h COMM_PACKET_ID                                 command ids
 //   comm/commands.c commands_process_packet()                  payloads
 //   confgenerator.c confgenerator_serialize_appconf()          appconf reply
+//     (its first fields are the same at release_7_00, #632)
 //   util/buffer.c                                              big-endian fields
 // The firmware is GPL-3; this module is written independently from the wire
 // format that source defines, and holds none of its code.
@@ -50,10 +51,13 @@ inline constexpr uint8_t kVescCommForwardCan            = 34;
 inline constexpr uint8_t kVescCommGetValuesSelective    = 50;
 inline constexpr uint8_t kVescCommPingCan               = 62;
 
-// APPCONF_SIGNATURE at release_6_02 (confgenerator.h). The app config layout
-// changes with the firmware, so only a reply carrying this signature is parsed
-// (#536); any other is reported as unreadable, never guessed.
-inline constexpr uint32_t kVescAppconfSignature = 486554156u;
+// APPCONF_SIGNATURE (confgenerator.h) at the two releases whose app config is
+// read. The layout changes with the firmware, so only a reply carrying one of
+// these is parsed (#536); any other is reported as unreadable, never guessed.
+// Both start the config with the same fields (#632), so one decoder reads
+// either.
+inline constexpr uint32_t kVescAppconfSignature602 = 486554156u;   // 0x1D003A2C, release_6_02
+inline constexpr uint32_t kVescAppconfSignature700 = 2384027283u;  // 0x8E195E93, release_7_00
 
 // -----------------------------------------------------------------------------
 // CRC-16 (util/crc.c crc16()): CCITT polynomial 0x1021, initial value 0,
@@ -182,13 +186,9 @@ struct VescAppconfTimeout {
     float    timeoutBrakeCurrent;  // A
 };
 
-// out must not be null; it is written only for Readable. signatureOut (may be
-// null) receives the reply's signature for Readable and Unreadable, so a
-// caller can report which configuration it could not read; for Malformed it
-// is left untouched.
+// out must not be null; it is written only for Readable.
 VescAppconfResult vescDecodeAppconfTimeout(const uint8_t* payload, size_t len,
-                                           VescAppconfTimeout* out,
-                                           uint32_t* signatureOut);
+                                           VescAppconfTimeout* out);
 
 // Decodes a value written by util/buffer.c buffer_append_float32_auto(). The
 // encoder flushes subnormals to zero and otherwise lays the fields out as

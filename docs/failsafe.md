@@ -20,6 +20,7 @@ also stand down: a lost or stale PWM signal zeroes the RC drive command
 - [Layer 3 - Web drive command timeout](#layer-3---web-drive-command-timeout)
 - [Layer 4 - Watchdog reset](#layer-4---watchdog-reset)
 - [Layer 5 - Latching estop](#layer-5---latching-estop)
+- [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)
 - [Foot Drive backstop - hoverboard UART timeout](#foot-drive-backstop---hoverboard-uart-timeout)
 - [Dome Rotation stop rules](#dome-rotation-stop-rules)
 - [Boot safety defaults](#boot-safety-defaults)
@@ -79,7 +80,9 @@ layer.
 - Cleared by: any newer drive command. A browser drive command renews it; an RC
   radio command ends it, so the radio drives again within one 50 Hz drive tick
   of sending a frame (the tick the frame arrives still reads the gate layer the
-  previous tick set). On a tie the radio counts as newer.
+  previous tick set). On a tie the radio counts as newer. With a live radio
+  this layer is not raised, since the radio's frames are newer; the feet still
+  stop as described under "Who drives the feet" below.
 - Foot Kill Line: this layer does not drop it while a SyRen 10 shares the
   Sabertooth's drive wire as the dome. The zero frames already stop the feet,
   and on that line the timeout would only hold the dome stopped until the
@@ -88,9 +91,50 @@ layer.
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
-command no longer stops the feet. Releasing the browser's drive button and
-turning browser control off both send a zero browser command, so each starts the
-timeout like any other.
+command no longer raises this layer. Releasing a pressed direction button sends an
+ordinary zero browser command; with Smooth Drive on, the Drive page goes on
+sending it for the longer of the Time to stop and the Time to full turn, so
+this timeout does not cut the slow-down short (see [Smooth Drive never eases a stop](#smooth-drive-never-eases-a-stop)). The pad's stop button, and turning browser
+control off from the page, the manual command or the Console, send a commanded
+stop instead: a zero marked to take effect at once, never eased. Either kind
+starts the timeout like any other browser command. A lost standard PWM signal
+and having no valid drive source at all are commanded stops too; the radio-loss
+layers, this timeout and the estop raise the failsafe flag, which is immediate
+already.
+
+### Who drives the feet
+
+A radio with its sticks centered still sends a zero drive command on every
+frame. "Centered" means the radio's speed and steer are both zero after the
+deadband, and the command is not a commanded stop. The first matching row
+decides:
+
+| Radio | Browser | The feet follow |
+|---|---|---|
+| A stick is moved | anything, a browser stop included | the radio, at once |
+| Lost: any failsafe layer, or the lost standard PWM signal | anything | nobody: zero |
+| Sticks centered | its last command came before a stick last moved | nobody: an ordinary zero |
+| Sticks centered | a commanded stop, web control on or off | nobody: zero, applied at once |
+| Sticks centered | web control on, command fresh | the browser |
+| Sticks centered | web control on, command timed out | nobody: zero, applied at once |
+| Sticks centered | web control off | the newest command |
+| None, or its last command is stale | command fresh | the browser |
+
+- A browser that goes quiet while it was driving stops the feet on the tick its
+  timeout expires, at once and never eased, though this layer is not raised:
+  the radio is live. That stop lasts until a stick moves, the browser drives
+  again, or web control is turned off; after that, centering the stick is an
+  ordinary zero again.
+- Moving a stick ends the browser's last command: over centered sticks only a
+  browser command sent after the stick last moved drives, or holds as a stop.
+  A browser that dies while driving cannot drive on once the operator has
+  moved and centered the stick. A pad button still held sends again within
+  50 ms.
+- A browser stop never stops the radio: turning web control off while a stick
+  is moved leaves the radio driving with no zero in between.
+- Turning web control off from a centered radio sends a commanded stop, and it
+  holds until the web timeout; the radio's centered frames do not turn it into
+  an ordinary zero.
 
 ## Layer 4 - Watchdog reset
 
@@ -128,6 +172,30 @@ something was wrong.
 Emergency stop is separate from the automatic timeouts above. `estop` does not
 auto-clear when RC or web input returns. This prevents accidental restart after
 a serious safety event.
+
+## Smooth Drive never eases a stop
+
+Smooth Drive ramps speed and steering between what the radio or the browser
+asks for and what the feet are sent (the Drive Shaper,
+`include/drive_shaper.h`). It ramps only ordinary driving: a stick let go, a
+direction button released, a stick moved further.
+
+- Never ramped: the estop, every failsafe layer, having no valid drive source,
+  a browser that went quiet with web control on, and every commanded stop (the pad's stop button,
+  web control turned off, the lost standard PWM signal). Each gives zero on the
+  same drive frame.
+- After any of those, driving starts again from zero, never from the speed the
+  droid had before the stop.
+- Over VESC UART, the feet held at zero while the droid looks for or waits for
+  an ESC restart the ramps from zero once the hold ends.
+- A lower speed limit, such as a slower preset picked while driving, applies on
+  the next frame; it is never ramped down to.
+- A drive frame still goes out every 20 ms, ramping or not, and the speed and
+  steer the Drive page and `/api/status` show are the ramped ones, the values
+  actually sent.
+- With all three Smooth Drive times at 0, the steering limit at 100 % and the
+  response curve at 0, which is how a droid comes after an update, the feet
+  are sent exactly what was asked for.
 
 ## Foot Drive backstop - hoverboard UART timeout
 

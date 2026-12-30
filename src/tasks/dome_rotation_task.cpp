@@ -646,6 +646,7 @@ void domeRotationTask(void* pvParameters) {
             drive.feedbackValid = robotState.driveFeedbackValid;
             drive.wheelSpeedL   = robotState.driveFeedbackSpeedL;
             drive.wheelSpeedR   = robotState.driveFeedbackSpeedR;
+            drive.commandHeld   = robotState.driveCommandHeld;
             taskEXIT_CRITICAL(&robotStateMux);
 
             // Resting Behaviour is held while the droid is driving (GLOSSARY.md,

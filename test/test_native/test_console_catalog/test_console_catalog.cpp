@@ -68,8 +68,13 @@ void test_catalog_parameter_descriptors() {
     TEST_ASSERT_EQUAL_STRING("int16", entry->params[1].type);
     TEST_ASSERT_TRUE(entry->params[1].required);
 
+    // Third parameter: stop, the optional commanded stop
+    TEST_ASSERT_EQUAL_STRING("stop", entry->params[2].name);
+    TEST_ASSERT_EQUAL_STRING("bool", entry->params[2].type);
+    TEST_ASSERT_FALSE(entry->params[2].required);
+
     // Terminator
-    TEST_ASSERT_NULL(entry->params[2].name);
+    TEST_ASSERT_NULL(entry->params[3].name);
 
     // Entry without parameters
     entry = consoleCatalogFindByName("drive.status.current");
@@ -99,13 +104,15 @@ void test_catalog_availability_flags() {
     TEST_ASSERT_FALSE(hostedReset->available_on_board);
 
     // ...and the off-board set in this build is exactly the PA_CAP_HOSTED_WIFI
-    // rows, named. A row that gains a board_capability without anyone noticing
+    // rows and the PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC row (also 0 on
+    // artoo-esp32), named. A row that gains a board_capability without anyone noticing
     // silently removes an operation from a board, so it fails here by name; a
     // row leaving the set fails here too. Update this list only together with
     // the row's board_capability in docs/action-registry.yaml.
     static const char* const kOffBoard[] = {
         "system.action.reboot-wifi-module",
         "system.status.hosted-link",
+        "drive.config.maximum-duty",
     };
     const size_t kOffBoardCount = sizeof(kOffBoard) / sizeof(kOffBoard[0]);
 

@@ -87,6 +87,18 @@ inline constexpr uint8_t kVescPolePairsMin = 1;
 inline constexpr uint8_t kVescPolePairsMax = 64;
 inline constexpr uint8_t kVescPolePairsDefault = 15;
 
+// The Maximum duty Setting's range and default (components.footDrive.maxDutyPct,
+// src/config_settings.cpp, #629), in percent. Over R/C PWM the ESC stretches
+// full input to its own maximum duty, l_max_duty; over VESC UART the duty
+// sent is absolute and l_max_duty only caps it (spec sheet 8.1, 8.2). The
+// builder sets this to the ESC's value, and each foot's duty is scaled by it,
+// so a preset gives close to the same speed on either connection. 100 is the
+// duty as sent before the Setting existed; the range holds 95, the ESC's own
+// default. The link holds it to 100, so it only ever lowers a duty.
+inline constexpr uint8_t kVescMaxDutyPctMin = 5;
+inline constexpr uint8_t kVescMaxDutyPctMax = 100;
+inline constexpr uint8_t kVescMaxDutyPctDefault = 100;
+
 // How long the link waits for the COMM_PING_CAN reply before resetting the
 // receiver and asking again. ESC 1 scans ids 0..254 and waits about 10 ms on
 // each that does not answer (include/vesc_packet.h, comm_can_ping()), so a
@@ -173,7 +185,7 @@ enum class VescAppconfVerdict : uint8_t {
     Ok,          // a brake current is set and the timeout is on: a starved ESC brakes
     Coasts,      // timeout_brake_current is 0 A (the default), so a starved ESC
                  // releases the motor, or timeout_msec is 0, so it never times out
-    Unreadable,  // the reply carries a signature other than firmware 6.02's
+    Unreadable,  // the reply carries a signature of a firmware whose config is not read
     NoAnswer,    // kVescAppconfAttempts requests and no usable reply
 };
 
@@ -182,7 +194,6 @@ struct VescUartEscReadback {
     VescAppconfVerdict appconf;
     uint8_t appconfAttempts;
     VescAppconfTimeout timeout;   // valid for Ok and Coasts
-    uint32_t appconfSignature;    // valid for Ok, Coasts and Unreadable
     VescSelectiveValues values;   // the last telemetry reply, raw wire units
     bool valuesSeen;              // a telemetry reply has arrived since begin
     bool valuesNew;               // one has arrived since the last feedback taken
@@ -258,12 +269,15 @@ void vescUartLinkBegin(VescUartLink* link, uint8_t esc2CanIdSetting);
 //      (ESC 1 first), then their telemetry in turn, no more often than
 //      kVescReadIntervalMs.
 // leftFoot and rightFoot are the Foot Mixer's commands (include/foot_mixer.h),
-// -1000..1000, sent as duty value / 1000 (#532). ESC 1 is the left foot and
-// ESC 2 the right. Outside Driving both are ignored and ESC 1 gets zero; in
-// Driving with waitingForBoth both are ignored and both ESCs get zero.
+// -1000..1000, sent as duty value / 1000 (#532) scaled by maxDutyPct, the
+// Maximum duty Setting in percent (#629): value / 1000 x maxDutyPct / 100.
+// maxDutyPct is held to 100, so no caller can raise a duty; both ESCs take
+// the same one. ESC 1 is the left foot and ESC 2 the right. Outside Driving
+// both are ignored and ESC 1 gets zero; in Driving with waitingForBoth both
+// are ignored and both ESCs get zero.
 // thread-safe: only from the task that owns the port and the link.
 void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t nowMs,
-                      int16_t leftFoot, int16_t rightFoot);
+                      int16_t leftFoot, int16_t rightFoot, uint8_t maxDutyPct);
 
 // The link's state as GET /api/status's footDrive.link word (#555):
 // "finding" while discovering; "driving", or "waiting_both" while the feet
@@ -273,12 +287,21 @@ void vescUartLinkTick(VescUartLink* link, const VescUartPort& port, uint32_t now
 // thread-safe: yes, as the backend's linkWord() is (include/drive_backend.h).
 const char* vescUartLinkWord(const VescUartLink& link);
 
-// Encodes one foot command as a COMM_SET_DUTY frame to ESC 1, or, with
-// forwardToCanId, as the same request forwarded to that CAN id. Returns the
-// frame length, or 0 when out is too small (nothing written). Pure.
-size_t vescUartLinkEncodeDuty(uint8_t* out, size_t outSize, int16_t footCommand);
+// Whether the last tick held both feet at zero whatever it was given: outside
+// Driving (ESC 1 at zero, ESC 2 not addressed), or in Driving while
+// waitingForBoth. False only on a tick that sent the commanded duty. DriveTask
+// resets the Drive Shaper on it (the backend's feetHeld(),
+// include/drive_backend.h), so when the hold ends the feet ramp from zero
+// rather than jump to the speed the shaper reached meanwhile. Reads state and
+// waitingForBoth only. Pure.
+bool vescUartLinkFeetHeld(const VescUartLink& link);
+
+// Encodes one foot command, scaled by maxDutyPct as the tick scales it, as a
+// COMM_SET_DUTY frame to ESC 1, or as the same request forwarded to canId.
+// Returns the frame length, or 0 when out is too small (nothing written). Pure.
+size_t vescUartLinkEncodeDuty(uint8_t* out, size_t outSize, int16_t footCommand, uint8_t maxDutyPct);
 size_t vescUartLinkEncodeForwardedDuty(uint8_t* out, size_t outSize, uint8_t canId,
-                                       int16_t footCommand);
+                                       int16_t footCommand, uint8_t maxDutyPct);
 
 // -----------------------------------------------------------------------------
 // Feedback: the two ESCs' telemetry as the drive seam's one DriveFeedback.

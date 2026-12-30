@@ -22,7 +22,7 @@
 #include "dome_math.h"            // kDomePulseSetting*Us, DOME_REVERSE_PAUSE_MAX_MS - Dome Rotation bounds
 #include "dome_rotation_member.h" // DomeRotationProtocol - the Dome Rotation wiring words
 #include "drive_foot_member.h"    // FootDriveProtocol - the Foot Drive's protocol words
-#include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs* - the VESC UART Settings' bounds
+#include "vesc_uart_link.h"       // kVescEsc2CanIdFind, kVescPolePairs*, kVescMaxDutyPct* - the VESC UART Settings' bounds
 #include "mood_sound_mapping.h"   // MOOD_CATEGORY_MASK_MAX - a mood mask's bits
 #include "pca9685.h"              // PCA9685_ADDRESS_* - where one expander board may answer
 #include "protocol_check.h"       // PC_SM_MOVE_MIN/MAX - what bounds the Cadence Floor
@@ -110,6 +110,27 @@ const ConfigSetting kConfigSettings[] = {
              speedPresetTurbo, 0, SPEED_LIMIT_MAX, SPEED_PRESET_TURBO),
     PA_RANGE("webDriveTimeoutMs", "drive.webDriveTimeoutMs", "web_tmo", Immediate, Drive, DriveConfig,
              webDriveTimeoutMs, 100, 5000, WEB_DRIVE_TIMEOUT_MS),
+    // Smooth Drive (include/drive_shaper.h): how long the Drive Shaper takes
+    // from stop to the limit, from the limit to stop, and from straight ahead
+    // to full steering. 0 is off, so a droid updated to them drives as it did
+    // before. Every Foot Drive takes them: the shaper sits above the backend.
+    // Time to stop has the shortest range on purpose: it is how long the droid
+    // rolls on after the stick is let go.
+    PA_RANGE("timeToSpeedMs", "drive.timeToSpeedMs", "time_to_speed", Immediate, Drive, DriveConfig,
+             timeToSpeedMs, 0, 5000, 0),
+    PA_RANGE("timeToStopMs", "drive.timeToStopMs", "time_to_stop", Immediate, Drive, DriveConfig,
+             timeToStopMs, 0, 2000, 0),
+    PA_RANGE("timeToFullTurnMs", "drive.timeToFullTurnMs", "time_to_turn", Immediate, Drive, DriveConfig,
+             timeToFullTurnMs, 0, 3000, 0),
+    // And how far it lets the droid steer, as a percentage of the live speed
+    // limit, and how soft it makes the stick around its centre. 100 and 0 are
+    // off, so a droid updated to them steers as it did before; a restore from
+    // a backup without them keeps the droid's values. The steering limit
+    // stops at 10 so a droid cannot be set to not steer at all.
+    PA_RANGE("steeringLimitPct", "drive.steeringLimitPct", "steer_limit", Immediate, Drive, DriveConfig,
+             steeringLimitPct, 10, 100, 100),
+    PA_RANGE("responseCurvePct", "drive.responseCurvePct", "resp_curve", Immediate, Drive, DriveConfig,
+             responseCurvePct, 0, 100, 0),
 #if PA_CAP_DRIVE_BACKEND_FLIPSKY_VESC || PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The Foot Mixer's Settings (include/foot_mixer.h): which way each foot
     // turns and which side is which, for a Foot Drive that cannot mix speed and
@@ -213,6 +234,13 @@ const ConfigSetting kConfigSettings[] = {
     // Immediate: the backend reads it with each telemetry reading.
     PA_RANGE("footDrivePolePairs", "components.footDrive.polePairs", "ftd_poles", Immediate, System,
              SystemConfig, vesc_pole_pairs, kVescPolePairsMin, kVescPolePairsMax, kVescPolePairsDefault),
+    // The Maximum duty over VESC UART (#629), the same number as the ESC's
+    // own in VESC Tool, which each foot's duty is scaled by. 100, the
+    // default, sends the duty as it was before the Setting existed.
+    // Immediate: the backend reads it every tick.
+    PA_RANGE("footDriveMaxDutyPct", "components.footDrive.maxDutyPct", "ftd_max_duty", Immediate, System,
+             SystemConfig, vesc_max_duty_pct, kVescMaxDutyPctMin, kVescMaxDutyPctMax,
+             kVescMaxDutyPctDefault),
 #endif
 #if PA_CAP_DRIVE_BACKEND_SABERTOOTH
     // The rate the Sabertooth's UART opens at (#578), for a builder whose

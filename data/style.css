@@ -1644,6 +1644,12 @@ body[data-page="firmware"] .card > * + * {
   margin-top: 2px;
 }
 
+/* The display above beats the browser's [hidden] default, and a row's hint is
+   hidden where it does not apply (the Drive page's ESC ramp hint). */
+.setting-name .hint[hidden] {
+  display: none;
+}
+
 .setting-value {
   color: var(--text);
   font-family: var(--font-mono);
@@ -2595,6 +2601,12 @@ body[data-page="firmware"] .form-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Smooth Drive's two acts on the Drive page, side by side in the fader's column. */
+.smooth-drive-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
 .dome-settings .setting-row {
   grid-template-columns: minmax(0, 1fr) max-content;
   justify-content: stretch;

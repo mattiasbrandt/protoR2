@@ -77,9 +77,9 @@ inline RcDispatchOutcome rcDispatchOutcomeForMarcduinoRoute(MarcduinoRouteOutcom
     return RcDispatchOutcome::kNotExecutable;
 }
 
-// Dispatch drive commands from RC backbone intent.
-// Logs queue-full conditions; returns true if dispatch succeeded.
-void rcDispatchDrive(int16_t driveSpeed, int16_t driveSteer, bool shouldStop);
+// Submit the sticks' drive command to the drive arbiter. A centred stick is an
+// ordinary zero, never a commanded stop (#625).
+void rcDispatchDrive(int16_t driveSpeed, int16_t driveSteer);
 
 // Dispatch dome commands from RC backbone intent.
 // Logs queue-full conditions.

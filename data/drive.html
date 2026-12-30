@@ -73,7 +73,7 @@
               type="button"><svg class="i pad-icon pad-up" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg>Forward</button>
             <button class="pad-key pad-lft" data-drive-speed="0" data-drive-steer="-220"
               type="button"><svg class="i pad-icon" aria-hidden="true" focusable="false"><use href="#i-arrow-left"/></svg>Left</button>
-            <button class="pad-key pad-stop" data-drive-speed="0" data-drive-steer="0"
+            <button class="pad-key pad-stop" data-drive-speed="0" data-drive-steer="0" data-drive-stop
               type="button">Stop</button>
             <button class="pad-key pad-rgt" data-drive-speed="0" data-drive-steer="220"
               type="button"><svg class="i pad-icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg>Right</button>
@@ -150,6 +150,7 @@
               <button class="preset-btn" data-speed-preset="normal" type="button" title="Everyday pace" aria-label="Apply normal speed preset" aria-pressed="false">Normal<span class="preset-limit-value" id="preset-value-normal"></span></button>
               <button class="preset-btn" data-speed-preset="turbo" type="button" title="Open floor only" aria-label="Apply turbo speed preset" aria-pressed="false">Turbo<span class="preset-limit-value" id="preset-value-turbo"></span></button>
             </div>
+            <p class="hint" id="smooth-drive-state" hidden>Smooth Drive on</p>
             <div id="preset-feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div>
           </div>
         </div>
@@ -180,13 +181,48 @@
           <input id="speed-preset-turbo" class="fader preset-input" name="speedPresetTurbo" aria-describedby="preset-distinct-hint" type="range" min="0" max="600" step="5">
           <span class="setting-value" id="speed-preset-turbo-readout">—</span>
         </label>
+        <p class="hint">Use three different numbers, or two presets look the same.</p>
+        <div id="preset-distinct-hint" class="feedback warning hidden" role="status" aria-live="polite" aria-atomic="true">Two presets share a number.</div>
         <label class="setting-row">
           <span class="setting-name">Web control timeout<span class="hint">How long the feet run on the last command heard.</span></span>
           <span class="setting-number"><input id="web-drive-timeout" name="webDriveTimeoutMs" class="number-cell" type="number" min="100" max="5000" step="50"><span class="setting-unit">ms</span></span>
           <span class="setting-value"></span>
         </label>
-        <p class="hint">Use three different numbers, or two presets look the same.</p>
-        <div id="preset-distinct-hint" class="feedback warning hidden" role="status" aria-live="polite" aria-atomic="true">Two presets share a number.</div>
+        <!-- Smooth Drive: how the droid eases speed and steering. Each
+             fader's readout says "off" at its neutral value (data/drive.js). -->
+        <div class="setting-row">
+          <span class="setting-name">Smooth Drive<span class="hint" id="smooth-drive-esc-hint" hidden>Set the ESC's own ramping times to 0.</span></span>
+          <span class="smooth-drive-acts">
+            <button id="smooth-drive-starting" class="btn btn-sm btn-quiet" type="button">Use starting values</button>
+            <button id="smooth-drive-off" class="btn btn-sm btn-quiet" type="button">Off</button>
+          </span>
+          <span class="setting-value"></span>
+        </div>
+        <label class="setting-row">
+          <span class="setting-name">Time to speed<span class="hint">From a stop to top speed.</span></span>
+          <input id="time-to-speed" class="fader" name="timeToSpeedMs" type="range" min="0" max="5000" step="50">
+          <span class="setting-value" id="time-to-speed-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Time to stop<span class="hint">From top speed to a stop, stick or button let go.</span></span>
+          <input id="time-to-stop" class="fader" name="timeToStopMs" type="range" min="0" max="2000" step="50">
+          <span class="setting-value" id="time-to-stop-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Time to full turn<span class="hint">From straight ahead to full steering.</span></span>
+          <input id="time-to-full-turn" class="fader" name="timeToFullTurnMs" type="range" min="0" max="3000" step="50">
+          <span class="setting-value" id="time-to-full-turn-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Steering limit<span class="hint">Turns less, at the same speed.</span></span>
+          <input id="steering-limit" class="fader" name="steeringLimitPct" type="range" min="10" max="100" step="1">
+          <span class="setting-value" id="steering-limit-readout">—</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-name">Response curve<span class="hint">Gentler for small stick moves.</span></span>
+          <input id="response-curve" class="fader" name="responseCurvePct" type="range" min="0" max="100" step="1">
+          <span class="setting-value" id="response-curve-readout">—</span>
+        </label>
       </form>
       <div id="config-feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true">Loading settings...</div>
     </div>

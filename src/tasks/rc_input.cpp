@@ -363,7 +363,7 @@ static void dispatchProcessorOutput(const RcProcessorOutput& output, const RcMap
             !output.stationaryLockedByTrigger) {
             commandedSetStationary(false, SRC_SBUS);
         }
-        rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer, false);
+        rcDispatchDrive(output.backbone.driveSpeed, output.backbone.driveSteer);
     }
     taskENTER_CRITICAL(&robotStateMux);
     robotState.rcDriveAwaitingCentre = output.driveAwaitingCentre;
@@ -520,8 +520,9 @@ static void dispatchStandardPwmInputs(const RcInputActiveConfig& active) {
     taskEXIT_CRITICAL(&robotStateMux);
 
     if (pwmSignalLost) {
-        // Skip drive command processing when PWM signal is lost or stale
-        driveArbiterSubmit(DriveSource::RC, 0, 0, pwmCheckMs);
+        // Skip drive command processing when PWM signal is lost or stale. A
+        // lost signal is a commanded stop: the feet stop at once (#625).
+        driveArbiterSubmitStop(DriveSource::RC, pwmCheckMs);
         return;
     }
 

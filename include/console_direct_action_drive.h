@@ -24,18 +24,19 @@
 #include "console_module.h"               // ConsoleCommandSource, ConsoleRecordSink
 #include "console_args.h"                 // ConsoleArgs, consoleArgsFind(), schema validation
 #include "console_catalog.h"              // ConsoleCatalogEntry, consoleCatalogFindByName()
-#include "api_drive.h"                    // driveMoveRequest()
+#include "api_drive.h"                    // driveMoveRequest(), driveStopRequest()
 #include "drive_speed_preset.h"           // SpeedPresetId, applySpeedPresetPersisted()
-#include "api_helpers.h"                  // parseDriveValue()
+#include "api_helpers.h"                  // parseDriveValue(), parseBoolValue()
 
-// drive.action.move: speed= steer=, the same two arguments POST /api/drive
-// reads (handleDrivePost, src/web/api_drive.cpp). Schema validation reuses
-// consoleValidateArgsAgainstSchema() against this operation's own catalog
-// params (int16, -1000..1000, both required - #221's shared argument
-// contract, the same helper consoleExecuteAction() (src/console/
-// console_module.cpp) already uses for ACTION_REGISTRY[]-resolved targets).
-// Consent, clamp and submit are driveMoveRequest() (include/api_drive.h), the same
-// Dispatch Core POST /api/drive calls.
+// drive.action.move: speed= steer= and an optional stop=, the same arguments
+// POST /api/drive reads (handleDrivePost, src/web/api_drive.cpp). Schema
+// validation reuses consoleValidateArgsAgainstSchema() against this
+// operation's own catalog params (speed and steer int16, -1000..1000, both
+// required, as over HTTP even for a stop - #221's shared argument contract,
+// the same helper consoleExecuteAction() (src/console/console_module.cpp)
+// already uses for ACTION_REGISTRY[]-resolved targets). Consent, clamp and
+// submit are driveMoveRequest(), or driveStopRequest() for stop=true
+// (include/api_drive.h), the same Dispatch Cores POST /api/drive calls.
 static void consoleExecuteDirectDriveMove(uint32_t requestId, const char* operationName,
                                           const ConsoleArgs& args, ConsoleCommandSource source,
                                           const ConsoleRecordSink* sink) {
@@ -69,7 +70,18 @@ static void consoleExecuteDirectDriveMove(uint32_t requestId, const char* operat
         return;
     }
 
-    if (driveMoveRequest(speed, steer) == DriveMoveOutcome::Blocked) {
+    // The schema check does not read a bool's words, so they are read here,
+    // with the parser POST /api/drive uses: true/1 and false/0, as
+    // system.action.set-identity reads its mdnsUseName.
+    bool stop = false;
+    const char* stopRaw = consoleArgsFind(args, "stop");
+    if (stopRaw != nullptr && !parseBoolValue(stopRaw, &stop)) {
+        consoleEmitArgFailure(requestId, operationName, "stop", CONSOLE_REASON_OUT_OF_RANGE, sink);
+        return;
+    }
+
+    const DriveMoveOutcome outcome = stop ? driveStopRequest() : driveMoveRequest(speed, steer);
+    if (outcome == DriveMoveOutcome::Blocked) {
         if (sink->onRecordResult) {
             sink->onRecordResult(requestId, CONSOLE_STATUS_ERR, CONSOLE_OUTCOME_BLOCKED,
                                 CONSOLE_REASON_BLOCKED_BY_STATE);

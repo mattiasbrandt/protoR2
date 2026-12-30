@@ -86,9 +86,9 @@
                                      // table (#226; see its own header for why this is
                                      // hand-written C++ rather than registry-generated)
 #include "drive_foot_member.h"  // driveActiveFootDriveMember() - the Foot Drive bound at boot
-#include "drive_arbiter.h"     // driveArbiterSubmit(), DriveSource - the zero-frame release
-                               // disable-web-control already submits (src/web/api_drive.cpp),
-                               // and (#222) drive.action.move's own submission
+#include "drive_arbiter.h"     // driveArbiterSubmitStop(), DriveSource - the commanded stop
+                               // disable-web-control submits, as src/web/api_drive.cpp
+                               // does (#625)
 #include "drive_speed_preset.h"  // SpeedPresetId, applySpeedPresetPersisted() - #222's
                                   // drive.action.speed-preset-{slow,normal,turbo} executors
                                   // reuse this verbatim, the same function
@@ -2274,6 +2274,15 @@ struct ConsoleSettingOp {
 static const ConsoleSettingOp g_settingOps[] = {
     {"dome.config.stand-down", "standDownSequence"},
     {"drive.config.speed-limit", "speedLimitMax"},
+    {"drive.config.time-to-speed", "timeToSpeedMs"},
+    {"drive.config.time-to-stop", "timeToStopMs"},
+    {"drive.config.time-to-full-turn", "timeToFullTurnMs"},
+    {"drive.config.steering-limit", "steeringLimitPct"},
+    {"drive.config.response-curve", "responseCurvePct"},
+    // Declared only where a Flipsky Mini V6 MK5 is built. Elsewhere its row is
+    // off-board in the catalog, answered before this table is read, and
+    // configSettingByForm() would find no Setting by this name anyway.
+    {"drive.config.maximum-duty", "footDriveMaxDutyPct"},
     {"rc.config.mode", "rcInputMode"},
     {"servo.config.cadence-floor", "cadenceFloorMs"},
     {"system.config.log-level", "logLevel"},

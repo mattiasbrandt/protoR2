@@ -62,6 +62,16 @@ struct DriveConfig {
     bool footSwap;
     uint32_t sbusTimeoutMs;
     uint32_t webDriveTimeoutMs;
+    // Smooth Drive's Settings, the Drive Shaper's times (include/drive_shaper.h,
+    // #626), in milliseconds; 0 is off.
+    uint16_t timeToSpeedMs;
+    uint16_t timeToStopMs;
+    uint16_t timeToFullTurnMs;
+    // And its steering limit and response curve (#627), in percent; 100 and 0
+    // are off. Placed in the two bytes of padding after timeToFullTurnMs, so
+    // DriveConfig and the ConfigSnapshot size asserted below do not grow.
+    uint8_t steeringLimitPct;
+    uint8_t responseCurvePct;
 };
 
 struct AudioConfig {
@@ -329,6 +339,14 @@ struct SystemConfig {
     // member, once at start. It sits in the byte of padding #578 left after
     // sabertooth_baud, so neither struct grows.
     uint8_t dome_rotation_protocol;
+    // The Flipsky Mini V6 MK5's Maximum duty over VESC UART (#629), in
+    // percent: each foot's duty is scaled by it, so a preset gives close to
+    // the same speed as on R/C PWM, where the ESC stretches full input to its
+    // own maximum duty (include/vesc_uart_link.h, kVescMaxDutyPct*). The
+    // builder sets it to the ESC's value in VESC Tool. Read every tick. Here,
+    // not beside vesc_pole_pairs, because the byte after that is taken; it
+    // leaves one byte of padding before cadence_floor_ms.
+    uint8_t vesc_max_duty_pct;
     // The Cadence Floor (GLOSSARY.md): the least time, in ms, the Sequence
     // Coordinator leaves between two body Outputs it starts itself. Its
     // default is the dome's measured figure, standing in for the body's, which
@@ -485,9 +503,26 @@ struct ConfigSnapshot {
 // #607 added SystemConfig.dome_rotation_protocol in the one-byte hole #578
 // left after sabertooth_baud: SystemConfig stayed 562 B and ConfigSnapshot
 // 944. Measured off a host build of this header.
-static_assert(sizeof(ConfigSnapshot) == 944,
-              "ConfigSnapshot changed size - re-derive the Console task stack from a fresh "
-              "chain measurement before moving this number");
+//
+// #626 grew it to 952 B: DriveConfig's timeToSpeedMs, timeToStopMs and
+// timeToFullTurnMs, Smooth Drive's three uint16_t. DriveConfig had no hole
+// left (the Foot Mixer's bools took the last), so it grew 20 -> 28 B, its six
+// bytes padded to eight by its 4-byte alignment. Measured off a host build of
+// this header. The firmware does not build until this number moves, so every
+// chain was re-walked with tools/check_task_stack_chains.py on both chips right
+// after it moved, before the slice merged.
+//
+// #627 added DriveConfig's steeringLimitPct and responseCurvePct, two uint8_t,
+// in the two bytes of padding #626 left after timeToFullTurnMs: DriveConfig
+// stayed 28 B and ConfigSnapshot 952. Measured off a host build of this header.
+//
+// #629 added SystemConfig.vesc_max_duty_pct: SystemConfig had no hole left
+// (dome_rotation_protocol took the last), so it grew 562 -> 564 B, and
+// ConfigSnapshot's own two bytes of tail padding took them, so it stayed at
+// 952. Measured off a host build of this header.
+static_assert(sizeof(ConfigSnapshot) == 952,
+              "ConfigSnapshot changed size - move this number, then walk the task stack "
+              "chains with tools/check_task_stack_chains.py on both chips before merging");
 
 // =============================================================================
 // Public API
