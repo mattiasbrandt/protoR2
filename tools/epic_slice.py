@@ -40,6 +40,8 @@ Before anything changes, it refuses (exit 2, nothing changed) when:
     without a "### Attempt log" heading;
   - that attempt log has no review result for the branch tip, or its last one
     for that tip is a REJECT (REVIEW below writes them);
+  - a line of that attempt log names a review ("review round", "no pane
+    review") but does not read as one the REVIEW command writes;
   - a --tabs label does not name exactly one tab in the caller's own Herdr
     workspace, or names the caller's own tab.
 
@@ -100,12 +102,15 @@ review round <r>: APPROVE" (or REJECT). The head and the verdict come from the
 review file, whose last three lines are `HEAD: <full sha>`, `VERDICT: APPROVE`
 or `VERDICT: REJECT`, and `REVIEW_DONE` (reviewer-brief.md); a file that does
 not end so is refused. The round is one more than the reviews already in the
-log. Run again on the same review it writes nothing.
+log. Run again straight after the same review, it writes nothing (only the
+last pane round is compared).
 
 `review <n> --slug <s> --none "<reason>" --head <branch or sha>` is the way
 through for a head no pane reviewed, such as a fold-in of nits the coordinator
 read: "- <date> <head> no pane review: <reason>". It is refused for a head a
-pane did review. Why: #628 was rejected twice and its log said only "ACCEPT
+pane did review, and while the last pane round is a REJECT on any head (a
+rework of a REJECT goes back to a pane review). It is also refused when a
+log line names a review but does not read as one. Why: #628 was rejected twice and its log said only "ACCEPT
 5/5" (#634). Exit 0 written or already there, 1 the write failed or is
 unconfirmed, 2 refused with nothing written.
 

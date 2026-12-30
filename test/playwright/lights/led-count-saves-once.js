@@ -35,6 +35,7 @@
 // on a number box across Enter, blur and the redraw a save answer causes.
 //
 // RUN: make pw-fixture DIR=lights
+// By hand against a droid: BASE_URL=http://<board> node test/playwright/lights/led-count-saves-once.js
 // Self-test: SELFTEST=double fires a second `change` with another number right
 // after Enter; both a rows must FAIL.
 const lib = require('../_lib/checks.js');
