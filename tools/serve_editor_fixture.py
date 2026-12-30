@@ -112,7 +112,7 @@ FIXTURE_CONSOLE_OPERATIONS = (
 # that rule exists for, so that path is drivable here too.
 FIXTURE_CONSOLE_PARAMS = {
     "dome.action.marcduino-sequence": "value:int:required",
-    "drive.action.move": "speed:int:required,steer:int:optional",
+    "drive.action.move": "speed:int16:required,steer:int16:required,stop:bool:optional",
     "drive.config.speed-limit": "value:int:required",
     "system.config.log-level": "value:int:required",
     "wifi.config.settings": "ssid:string:required,password:string:write-excluded",

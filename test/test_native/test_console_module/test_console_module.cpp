@@ -3592,6 +3592,39 @@ void test_drive_move_rejects_an_unknown_argument() {
     TEST_ASSERT_EQUAL_STRING("turbo", capturedValue("argument"));
 }
 
+// stop=true is the commanded stop POST /api/drive takes (#625): it resolves as
+// stopNow, the browser's own command, whatever speed and steer carried. Each
+// half drives first, so the zero that resolves is the move's and not the empty
+// arbiter's no-valid-source stop, which is stopNow too.
+void test_drive_move_with_stop_submits_a_commanded_stop() {
+    robotState.webControlEnabled = true;
+
+    runQuery("drive.action.move speed=150 steer=0");
+    runQuery("drive.action.move speed=120 steer=40 stop=true");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    DriveOutput out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_EQUAL_INT16(0, out.steer);
+    TEST_ASSERT_TRUE(out.stopNow);
+
+    runQuery("drive.action.move speed=150 steer=0");
+    runQuery("drive.action.move speed=0 steer=0");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_APPLIED, g_cap.outcome);
+    out = resolvedDriveOutput();
+    TEST_ASSERT_EQUAL_INT((int)DriveSource::WEB_API, (int)out.activeSource);
+    TEST_ASSERT_EQUAL_INT16(0, out.speed);
+    TEST_ASSERT_FALSE(out.stopNow);
+
+    runQuery("drive.action.move speed=0 steer=0 stop=maybe");
+
+    TEST_ASSERT_EQUAL(CONSOLE_OUTCOME_INVALID, g_cap.outcome);
+    TEST_ASSERT_EQUAL(CONSOLE_REASON_OUT_OF_RANGE, g_cap.reason);
+    TEST_ASSERT_EQUAL_STRING("stop", capturedValue("argument"));
+}
+
 // Consent depends on RobotState, never on which adapter asked - the serial
 // terminal is "a trusted local source" for the SAME reason the web adapter
 // is: neither is the RC link (docs/console-protocol.md section 5).
@@ -5898,6 +5931,7 @@ int main(int, char**) {
     RUN_TEST(test_drive_move_rejects_a_missing_argument);
     RUN_TEST(test_drive_move_rejects_an_out_of_range_argument);
     RUN_TEST(test_drive_move_rejects_an_unknown_argument);
+    RUN_TEST(test_drive_move_with_stop_submits_a_commanded_stop);
     RUN_TEST(test_drive_move_consent_is_identical_from_both_adapters);
 
     RUN_TEST(test_speed_preset_slow_applies_the_persisted_preset);

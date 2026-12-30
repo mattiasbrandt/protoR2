@@ -1,4 +1,4 @@
-drive.action.move|Move|Drive the feet. Speed and steer each run -1000 to 1000.|driveArbiterSubmit|speed:int16:1|steer:int16:1
+drive.action.move|Move|Drive the feet. Speed and steer each run -1000 to 1000.|driveArbiterSubmit|speed:int16:1|steer:int16:1|stop:bool:0
 drive.action.speed|Speed|Forward and back on the feet. Bind it to a stick.|driveArbiterSubmit|value:float:1
 drive.action.steer|Steer|Left and right on the feet. Bind it to a stick.|driveArbiterSubmit|value:float:1
 drive.action.speed-preset-slow|Speed Preset Slow|Cap the feet at the Slow preset.|applySpeedPresetRuntime|preset:string:1

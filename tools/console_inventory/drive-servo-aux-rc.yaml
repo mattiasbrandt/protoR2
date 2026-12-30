@@ -64,7 +64,8 @@ rows:
   - include/api_drive.h - `void handleDrivePost(WebRequest& req)`
   - src/web/api_drive.cpp - `void handleDrivePost(WebRequest& req)`
   - src/web/api_drive.cpp - `driveArbiterSubmit(DriveSource::WEB_API, clampedSpeed, clampedSteer, millis())`
-  notes: 'Guard at api_drive.cpp:329-330: blocked if estop OR stationary OR (!sbusHealthy AND !webControlEnabled). Speed cap enforced. Queue guarded.'
+  - "src/web/api_drive.cpp - `stop ? driveStopRequest() : driveMoveRequest(speed, steer)`, the optional commanded stop (#625)"
+  notes: 'Guard in driveMoveBlocked(), a stop included: blocked if estop OR stationary OR (!sbusHealthy AND !webControlEnabled). Speed cap enforced. stop=true submits a commanded stop, applied at once and never eased.'
 - name: drive.action.speed
   anchor_kind: rc_internal
   evidence:
