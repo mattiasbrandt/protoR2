@@ -181,18 +181,20 @@ FireBeetle 2's Foot Drive kill line, to each ESC's ADC2.
 
 ## Builder notes: hub motors on Flipsky VESCs
 
-**This is builder experience, not protocol truth.** The spec sheet wins on any
-conflict. Nothing here has been run on a protoR2 droid.
-
-**Source:** ["Drinks and Droids" tech talk](https://www.youtube.com/watch?v=4MVSbpHbn5E),
+**Source:** a YouTube video of other builders,
+["Drinks and Droids"](https://www.youtube.com/watch?v=4MVSbpHbn5E), on
 MrBaddeley's channel, November 2025, with Trevor Zaharichuk, Steve Sloan, Steve
-Baudains and Stephane Beaulieu. Taken from auto-captions, so check the
-timestamp before relying on a number. They use Flipsky 4.20 and 6.7 ESCs over
-R/C PWM, **not the Mini V6 MK5**. Their Padawan360 and Arduino material is left
-out on purpose.
+Baudains and Stephane Beaulieu. A time in brackets, such as (13:47), is the
+place in that video. Taken from auto-captions, so check the time in the video
+before relying on a number.
+
+**This is builder experience, not protocol truth.** The spec sheet wins on any
+conflict. Nothing here has been run on a protoR2 droid. The builders use
+Flipsky 4.20 and 6.7 ESCs over R/C PWM, **not the Mini V6 MK5**. Their
+Padawan360 and Arduino material is left out on purpose.
 
 Lines marked **[protoR2]** come from the spec sheet or the VESC source, not from
-the talk.
+the video.
 
 ### Aim
 
@@ -237,7 +239,7 @@ Smooth, slow and steady acceleration and steering. Not speed.
    the same order, and reverse the foot in protoR2's Foot Drive Settings
    instead (Copying ESC 1 to ESC 2, above).
 
-### Smooth driving, from the talk
+### Smooth driving: what the builders found
 
 - **Ramp time about 0.5-0.6 s.** Longer makes the droid hard to drive, and it
   keeps moving after the stick is released. (1:23:56)
@@ -249,13 +251,13 @@ Smooth, slow and steady acceleration and steering. Not speed.
 - **At rest the motors brake lightly.** They do not hold the droid on a slope.
   (1:06:03, 1:30:36)
 
-### Where protoR2 differs from the talk
+### Where protoR2 differs from the video
 
-- **We update the firmware;** the talk's advice not to (1:01:07) was for their
-  ESCs.
+- **Update the firmware.** The video says not to (1:01:07); for protoR2, do
+  update it.
 - **Pulses stay at 1.0 / 1.5 / 2.0 ms.** Do not copy the false maximum pulse
   used to limit speed. (1:19:28)
-- **The "500 ms failsafe" in the talk is not the signal timeout.** That is
+- **The "500 ms failsafe" in the video is not the signal timeout.** That is
   `timeout_msec`: 1000 ms by default, with 0 A of brake, so the droid
   **coasts** (spec sheet 7.1).
 - **The ESC's ramp works on PPM input only.** Duty sent over VESC UART gets no
