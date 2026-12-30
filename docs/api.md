@@ -360,7 +360,9 @@ curl -s -X POST http://artoo.local/api/estop/clear
 
 ### POST /api/web-control/enable
 
-Enables explicit web control mode.
+Enables explicit web control mode. With it on, a browser drive command moves
+the feet while the radio's sticks are centred, and a moved stick takes over at
+once ([docs/failsafe.md](failsafe.md), "Who drives the feet").
 
 - Body: none
 - Success: `200` `{"ok":true}`
@@ -471,6 +473,11 @@ Sends browser drive command.
 - clamps both values to `[-cfg_speedLimitMax, +cfg_speedLimitMax]`
 - blocked when `estop`, `stationary`, or SBUS unhealthy without web-control
   enable, a stop included
+- with a radio live, a command drives the feet while its sticks are centred and
+  web control is on, and a moved stick wins at once. With web control off, a
+  command holds the feet only until the radio's next frame. A commanded stop
+  holds over centred sticks either way. The rules are in
+  [docs/failsafe.md](failsafe.md), "Who drives the feet"
 - Success: `200` `{"ok":true}`
 - Errors:
 - `400` `{"ok":false,"error":"missing speed or steer"}`
