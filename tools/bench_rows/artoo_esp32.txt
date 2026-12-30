@@ -841,3 +841,156 @@ http GET /api/status > st-back-to-hoverboard-status.json
 http GET /api/config > short-body-before-config.json
 pause Run python3 -c "import socket;s=socket.create_connection(('<droid>',80),timeout=10);s.sendall(b'POST /api/config HTTP/1.1\r\nHost: droid\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 50\r\n\r\ndomeRotationRndSpeedPct=17');s.shutdown(socket.SHUT_WR);print(s.recv(4096).decode())" and keep what it prints. Press Enter.
 http GET /api/config > short-body-after-config.json
+
+# =============================================================================
+# Epic #624 Smooth Drive (#630 Closing Ticket, 2026-12-30)
+#
+# The Drive Shaper (include/drive_shaper.h) eases speed and steer in DriveTask
+# between the drive arbiter and the Foot Drive, and the status frame's
+# driveSpeed and driveSteer are what it sent (robotState.driveOutputSpeed,
+# src/tasks/drive.cpp). No ESC, motor or radio is on the bench: these rows
+# read the sent numbers, never a wheel. How it feels on a droid is #554's.
+# The shaper's arithmetic, the safety stops it never eases and every refusal
+# of the five Settings out of range are native tests (test_drive_shaper,
+# test_drive_arbiter, and test_config_settings' every-Setting refusal), so no
+# row repeats them.
+#
+# THE STATE THE ROWS NEED, read from the code. The receiver set to none
+# (rcInputMode=not_fitted): with a receiver mode set and no radio heard, the
+# lost-radio rule holds the feet at zero (the SBUS watchdog from boot,
+# src/main.cpp; the lost PWM signal's stop, src/tasks/rc_input.cpp), so no
+# ramp would show. Web control on, as the Drive page's pad needs it: it is off
+# after every boot (robotState zero-initialised), though with no receiver a
+# move is not refused without it (driveMoveRequest, src/web/api_drive.cpp,
+# refuses only a lost radio), and turning it off is one of the stops below.
+# The Foot Drive on (enableDrive), the estop clear and the droid not
+# Stationary, or the move is refused. And a Foot Drive other than VESC UART:
+# with no ESC answering, VESC UART holds the feet at zero
+# (DriveBackend::feetHeld) and driveSpeed reads 0. The hoverboard is the one
+# every board has; with nothing on its wire it holds nothing.
+# The first row sets the two that wait for a restart, the receiver and the
+# Foot Drive. Every unattended row below sets the rest itself, so it runs under
+# --skip-manual, and its first status read shows the state it found:
+# footDrive.protocol, sbusSignalLost, webControlEnabled, estop, stationary.
+#
+# Rows end with Smooth Drive off (times 0, steering limit 100, response curve
+# 0), the web control timeout at its default 500 ms and the estop clear. The
+# speed preset is left on Normal. The receiver stays none and the Foot Drive
+# the hoverboard, switched on, as the first row left them.
+# =============================================================================
+
+# #626 #627 - Smooth Drive is off on a controller updated from the
+# previous release: its Settings have no key in NVS yet, so they read their
+# defaults (src/config_settings.cpp): drive.timeToSpeedMs 0, timeToStopMs 0,
+# timeToFullTurnMs 0, steeringLimitPct 100, responseCurvePct 0.
+# No Maximum duty here: artoo_esp32 carries no Flipsky Mini V6 MK5.
+# Run it straight after the flash, before any row below writes them. A board
+# that already ran this epic's firmware has its own values and answers
+# nothing about an update.
+@row 630 smooth-drive-is-off-after-the-update-on-the-artoo
+pause Flash this image, firmware AND filesystem, over the previous release (not over an epic/smooth-drive build), let it boot, re-attach, then press Enter
+send system.status.health
+http GET /api/status > smooth-after-update-artoo-status.json
+http GET /api/config > smooth-after-update-artoo-config.json
+
+# #630 - the two preconditions that wait for a restart: the receiver set to
+# none and the hoverboard as the Foot Drive, switched on. After the restart
+# the kept config reads rc.activeInputMode not_fitted and
+# components.footDrive.activeMember hoverboard, and the kept status frame
+# footDrive.protocol hoverboard_gen2x, webControlEnabled true, estop false,
+# stationary false and sbusSignalLost false. Setting no receiver also clears
+# the radio and the RC channels (src/web/api_config_apply.cpp).
+@row 630 smooth-drive-bench-setup-on-the-artoo
+http GET /api/config > smooth-setup-before-artoo-config.json
+http POST /api/config rcInputMode=not_fitted footDriveMember=hoverboard enableDrive=true
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+http GET /api/config > smooth-setup-after-artoo-config.json
+http GET /api/status > smooth-setup-after-artoo-status.json
+
+# #626 #627 - the Settings cross a real restart: saved, restarted, read
+# back. The values are none of the page's starting values (800, 400, 500, 50,
+# 30), so a kept answer cannot be mistaken for them: 1250, 650, 900, 60, 25.
+# The after-restart config must equal the saved one; then all go back off.
+@row 630 smooth-drive-settings-survive-a-restart-on-the-artoo
+http POST /api/config timeToSpeedMs=1250 timeToStopMs=650 timeToFullTurnMs=900 steeringLimitPct=60 responseCurvePct=25
+http GET /api/config > smooth-saved-artoo-config.json
+send system.action.reboot
+pause Wait for the board to come back, re-attach, then press Enter
+http GET /api/config > smooth-after-restart-artoo-config.json
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0
+http GET /api/config > smooth-back-off-artoo-config.json
+
+# THE TIMING THE NEXT ROWS ARE SHAPED BY. Each status read is one http step,
+# and tools/console_client.py opens connections at least 0.15 s apart
+# (HTTP_MIN_GAP_SECONDS), so a read takes 0.15 s plus the answer; a GET
+# that is reset is sent again after 0.5 s (HTTP_RESET_BACKOFF_SECONDS).
+# Speed and steer are asked for at 600, which the Normal preset's limit L
+# clamps (350 from the factory; every read carries speedLimitMax). Time to
+# speed 5000 ms takes speed from 0 to L in 5 s, L/250 a 20 ms tick (70 a
+# second at 350), and Time to full turn 2000 ms takes steer to L in 2 s.
+# The move is sent three times, six reads apart: a command stays valid for
+# the web control timeout, set to 5000 ms here, and six reads take well under
+# that (3.6 s at 0.6 s a read), while the same command again changes no
+# target, so the ramp goes on. Eighteen reads take at least 2.7 s, so speed
+# is at 0.54 L or more when the row acts, and steer at L.
+
+# #626 - a ramp up and down in the real 50 Hz loop. Speed climbs over the
+# reads after each move, about 70 a second at L 350 (the reads' uptimeMs
+# says how far apart they are), and steer 2.5 times as fast, to L. Then an
+# ordinary zero, a stick let go: with Time to stop 2000 ms speed falls L in
+# 2 s (v/L x 2000 ms from v, so 1.1 s or more from 0.54 L) and steer falls
+# over Time to full turn, 2000 ms from L; at 0.15 s or more a read, the
+# sixteen reads after it take 2.4 s or more, and the last ones read 0, 0.
+# Reads that climb, then fall, then 0: the ramp ran on the droid.
+@row 630 smooth-drive-ramps-up-and-down-on-the-artoo
+send system.action.enable-web-control
+send system.action.estop-clear
+send system.action.set-mode mode=driving
+send drive.action.speed-preset-normal preset=normal
+http POST /api/config timeToSpeedMs=5000 timeToStopMs=2000 timeToFullTurnMs=2000 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=5000
+http GET /api/status
+send drive.action.move speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+send drive.action.move speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+send drive.action.move speed=600 steer=600
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+send drive.action.move speed=0 steer=0
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http GET /api/status
+http POST /api/config timeToSpeedMs=0 timeToStopMs=0 timeToFullTurnMs=0 steeringLimitPct=100 responseCurvePct=0 webDriveTimeoutMs=500
+http GET /api/status
+
