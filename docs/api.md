@@ -383,6 +383,7 @@ curl -s -X POST http://artoo.local/api/web-control/enable
 
 Disables explicit web control mode and pushes a commanded stop: a browser drive
 command that stops the feet at once, as `stop=true` on `POST /api/drive` does.
+A radio stick that is moved keeps driving.
 
 - Body: none
 - Success: `200` `{"ok":true}`
@@ -465,7 +466,7 @@ Sends browser drive command.
 - `steer`: integer
 - `stop` (optional): `true`/`1` or `false`/`0`. `true` makes this a commanded
   stop, one the droid applies at once and never eases to: speed and steer
-  are zero whatever the request carries. Absent or `false` is an ordinary
+  are zero whatever the request carries. A moved radio stick still drives. Absent or `false` is an ordinary
   command, and an ordinary zero is a stick let go. `speed` and `steer` stay
   required with `stop`, so send both as `0`: firmware without the field
   ignores it and still stops
