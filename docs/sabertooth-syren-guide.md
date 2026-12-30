@@ -1,37 +1,35 @@
 # Sabertooth and SyRen Guide
 
 How to set up and wire a **Sabertooth 2x32** (or a 2x25 V2) on the feet and a
-**SyRen 10** on the dome for protoR2. Both are Supported, not Tested: built from
-Dimension Engineering's manuals, not yet run on a droid. Every line here about
-what a Sabertooth or a SyRen itself does is *expected, unverified*.
-
-The facts and their sources are in the
-[Sabertooth and SyRen spec sheet](spec-sheets/sabertooth-syren-packet-serial.md).
+**SyRen 10** on the dome for protoR2. Both are Supported, not Tested: nobody has
+run them on a droid yet. The facts and their sources are in the
+[Sabertooth and SyRen spec sheet](spec-sheets/sabertooth-syren-packet-serial.md),
+which wins if the two disagree.
 
 ## How they connect
 
 - Pick the SyRen 10 in Configuration, then how it is wired: on the dome pin, or
-  sharing the Sabertooth's wire. Sharing is offered only with a Sabertooth as
-  the Foot Drive. The droid boots the way you pick (#607).
-- Shared, both listen on one wire from the board, in packet serial. The board
-  only sends, so nothing comes back: a fault shows on the controller's own LED.
-- The Sabertooth is the Foot Drive. A SyRen sharing its wire needs the Foot
-  Drive switched on and set to the Sabertooth; with the Foot Drive off, the
-  dome stays still.
+  sharing the Sabertooth's serial wire. Sharing is offered only with a
+  Sabertooth as the Foot Drive. Your choice applies from the droid's next start.
+- Shared, both listen in packet serial: short commands on one serial wire, each
+  addressed to one controller. Nothing comes back; a fault shows only on the
+  controller's own LED.
+- A SyRen sharing the wire needs the Foot Drive on and set to the Sabertooth;
+  with it off, the dome stays still.
 - Move the Foot Drive off the Sabertooth and a sharing SyRen moves to the dome
   pin. Rewire it there and set its switches for that.
 
 ## DIP switches
 
 - Set each controller's switches from its card on the Wiring page. The Artoo
-  PCB's image carries no wiring cards, so there use the spec sheet's Sections
-  4.5 (2x32), and 4.4 and 5 (SyRen).
+  PCB's image has no wiring cards: there, use the spec sheet's Sections 4.5
+  (2x32), and 4.4 and 5 (SyRen).
 - A 2x25 V2 has no card of its own, on either board: set it from the spec
   sheet's Sections 4.4 and 5. The 2x32 card's switches mean other things on a
   2x25, DIP 3 above all.
-- Do not copy the recipe found across ShadowMD and SHADOW, *"1 and 2 Down, All
-  Others Up"*: it turns lithium protection off. A 2x32's switches differ again
-  (spec sheet 4.5), so a 2x25 recipe is wrong there too.
+- Do not copy the switch settings ShadowMD and SHADOW give, *"1 and 2 Down, All
+  Others Up"*: on a 2x25 they turn off the lithium low-battery cutoff. A 2x32's
+  switches differ again (spec sheet 4.5), so they are wrong there too.
 
 ## Addresses
 
@@ -43,96 +41,102 @@ The facts and their sources are in the
 
 DEScribe is Dimension Engineering's PC tool for the 2x32, over USB.
 
-- Set the Serial Timeout to a time, never Infinity: *"A setting of Infinity
-  means the motors will run at the last commanded speed forever"*. The droid
-  also re-sends a timeout once a second; whether a 2x32 takes it is expected,
-  unverified.
-- Leave the baud at 9600, the factory default, or set the droid to match. The
-  droid's baud setting offers 9600, 19200, 38400 and 115200, never 2400, which
-  cannot keep up with the droid's 50 updates a second. With a SyRen on the
-  wire, use 38400 or slower: a SyRen cannot hear 115200, and the droid
-  refuses that pair. A droid that already stored it at 115200 starts the SyRen
-  on the dome pin instead, and the log says why: rewire the SyRen to the dome
-  pin in R/C mode and choose "On the dome pin" in Configuration, or set the
-  Sabertooth and the droid to 38400 or slower.
-- The droid never changes the controller's own baud. Change it in DEScribe,
-  then set the same rate on the droid.
+- **Serial Timeout**, how long the 2x32 waits for the droid before stopping the
+  motors: a time, never Infinity. *"A setting of Infinity means the motors will
+  run at the last commanded speed forever"*. The droid also re-sends a timeout
+  once a second; whether a 2x32 takes it is unproven.
+- **Baud:** leave 9600, the factory default, or set the droid to match. The
+  droid offers 9600, 19200, 38400 and 115200. Never 2400, too slow for the
+  droid's 50 updates a second.
+- **With a SyRen on the serial wire,** use 38400 or slower: a SyRen cannot hear
+  115200, and the droid refuses it then.
+- **If the droid already stored 115200** with a sharing SyRen, it starts the
+  SyRen on the dome pin and logs why. Either rewire the SyRen to the dome pin in
+  R/C mode and choose the dome pin in Configuration, or set the Sabertooth and
+  the droid to 38400 or slower.
+- The droid never changes the controller's baud: change it in DEScribe, then
+  match it on the droid.
 - Set the battery type to the battery you run. DIP 3 OFF protects it from
   running flat.
-- On a power supply, set DIP 3 ON and set at least one power output as a
-  voltage clamp. The 2x32 manual asks for it (p. 12, "Power Supply").
+- On a power supply, set DIP 3 ON and at least one power output as a voltage
+  clamp (2x32 manual, p. 12, "Power Supply").
 
 ## Power and start-up
 
-- Power the SyRen together with the Body Controller. A SyRen powered up on its own
-  stays deaf until the droid restarts, because it learns the wire's speed once,
-  at start.
-- A TX line that toggles at power-up can set a controller that learns the
-  wire's speed at start (the SyRen 10, a 2x25 V1) to the wrong speed until it is
-  power-cycled.
-- Fit a 10k resistor from S1 to 0V. Printed Droid, ShadowMD and Padawan360 all
-  give it for a dome that moves by itself after power-up; treat it as required
-  wiring.
-- The feet's packets and the dome's stops reach the SyRen before its wake byte,
-  the byte it learns the wire's speed from. That it still learns the speed after
-  a cold power-up is *expected, unverified*.
+- Power the SyRen together with the Body Controller. A SyRen 10 or a 2x25 V1
+  sets its serial speed once, from the first signal it hears after power-up, so
+  a SyRen powered up on its own ignores the droid until the droid restarts.
+- The board's serial output can flicker while it starts; the controller can take
+  that as its speed signal and ignore the droid until you power it off and on.
+- Fit a 10k resistor from S1, the serial input, to 0V, the controller's ground.
+  Printed Droid, ShadowMD and Padawan360 all give it, for a dome that moves by
+  itself after power-up: treat it as required.
+- The SyRen hears the feet's commands and the dome's stops before the byte it
+  sets its speed from. Unproven that it still picks the right speed: after a
+  cold power-up, check that the dome turns.
 - Never power the board from the SyRen's 5V terminal. It gives 100 mA, and only
   10 mA above 12.6 V.
 
 ## Stopping
 
-- Whether a controller coasts or brakes when its timeout stops it is unknown
-  (#563). It matters on a slope.
-- The SyRen 10 documents no serial timeout, and the droid arms none. The dome
-  relies on the droid sending it a stop.
-- A restart stops a turning dome as soon as the drive task runs, not 2 s later.
-- With the dome or the Foot Drive switched off, the droid keeps sending the
-  SyRen stops, so a restart in the middle of a dome turn still stops the dome.
-- On either board, if the drive task freezes, a packet-serial SyRen keeps the
-  dome turning at its last speed until the watchdog restarts the Body Controller, a
-  few seconds. The feet stop on the Sabertooth's own timeout. On FireBeetle 2 the
-  stop wire holds too (see The optional stop wire).
 - For a hard dome stop on either board, wire the SyRen in R/C mode to the dome
-  pin instead (DOME on the Artoo PCB, GPIO 48 on FireBeetle 2; below).
+  pin (DOME on the Artoo PCB, GPIO 48 on FireBeetle 2;
+  [No Sabertooth?](#no-sabertooth)). On FireBeetle 2, also fit the
+  [stop wire](#the-optional-stop-wire).
+- Whether a timeout brakes the motors or lets them run free is unknown (spec
+  sheet [Open Item 3](spec-sheets/sabertooth-syren-packet-serial.md#12-open-items)).
+  It matters on a slope.
+- The SyRen 10 documents no serial timeout, and the droid sets none: the dome
+  relies on the droid's stop.
+- After a restart the droid stops a turning dome as soon as its drive software
+  (the part driving feet and dome) runs, not 2 s later.
+- With the dome or the Foot Drive switched off, the droid still sends the SyRen
+  stops, so a restart mid-turn stops the dome.
+- If the drive software freezes, on either board, a packet-serial SyRen keeps
+  the dome turning at its last speed until the watchdog restarts the frozen Body
+  Controller, a few seconds later. The feet stop on the Sabertooth's own
+  timeout.
 
 ### The optional stop wire
 
-FireBeetle 2 only: the Artoo PCB has no stop line.
+FireBeetle 2 only. It carries the board's Foot Drive kill line to each
+controller's stop input, separate from the serial wire.
 
-- Run the board's Foot Drive kill line to each controller's stop input: a 2x25's
-  S2 or a 2x32's A1 and A2 (DIP 6 OFF), and the SyRen's S2. Low means stop, so
-  a controller stops even when no packet reaches it.
-- One stop for both: with the SyRen's S2 on the line, any drive stop also stops
-  the dome. That covers boot until driving is allowed, the Latching Estop, a
+- Run it to a 2x25's S2, or a 2x32's A1 and A2 (DIP 6 OFF), and the SyRen's S2.
+  While it is low, at 0V, the controller stops, even when no command reaches it.
+- One stop for both: with the SyRen's S2 on it, any drive stop also stops the
+  dome. That covers start-up until driving is allowed, the Latching Estop, a
   lost radio, and any other drive failsafe.
 - With the SyRen as the dome on the Sabertooth's wire, a lost radio also stops
-  the dome in the droid, as the estop does, wire or no wire, and forgets which
-  way it points: turn it to front and say so again before sending it home.
-- A web drive timeout is the exception. With the SyRen chosen as the dome on
-  the Sabertooth's wire, it stops the feet through their packets and leaves the
-  line, and so the dome, alone: otherwise the dome could not turn once the
-  browser stopped driving. The droid cannot tell whether the SyRen's S2 is
-  really on the line, so choosing the SyRen is what decides it.
-- If the drive task freezes, the line stays where it was until the watchdog
-  restarts the board; an estop or a lost radio still drops it.
-- Fit a pull-down from the kill wire to 0V at the far end, so a Body Controller
-  in reset reads as stop ([pin map](pin_map.md)).
-- On a 2x25 or SyRen it has to outweigh S2's own pull-up: expected, unverified.
-  Check it with the board held in reset.
-- The manuals give neither the rail nor the strength of S2's pull-up. If it
-  pulls up to 5 V, some of that reaches a 3.3 V-only pin.
-- Whether that is safe for the board is expected, unverified (spec sheet Open
-  Item 9).
-- Its manual ties a 2x32's A1 and A2 to 5 V to run. With the stop wire, the
-  kill line takes the place of that 5 V: never both.
-- Whether a 2x32 reads the board's 3.3 V as run is expected, unverified.
-- A 2x32's S2 is its own serial output. Never tie it to the kill line or to a
+  the dome, as the estop does, with or without the stop wire. The droid then
+  forgets where the dome points: turn it to the front and tell the droid again
+  before sending it home.
+- A web drive timeout is the exception. With the SyRen chosen as the dome on the
+  Sabertooth's wire, it stops the feet by command and leaves the stop wire
+  alone, so the dome can still turn after the browser stops driving. The droid
+  cannot tell whether the SyRen's S2 is on the stop wire; choosing the SyRen
+  decides it.
+- If the drive software freezes, the stop wire stays as it was until the
+  watchdog restarts the board. An estop or a lost radio still takes it low.
+- Fit a pull-down, a resistor from the stop wire to 0V, at the controllers' end,
+  so they stop while the board's reset button is held ([pin map](pin_map.md)).
+  A 2x25 or SyRen holds S2 high inside, and the pull-down must outweigh that.
+  Unproven: hold the board's reset button and check that the controller stops.
+- The manuals say neither how strongly S2 is held high nor to what voltage. At
+  5 V, some reaches a board pin that takes only 3.3 V; whether that is safe is
+  unproven (spec sheet
+  [Open Item 9](spec-sheets/sabertooth-syren-packet-serial.md#12-open-items)).
+- A 2x32's manual ties A1 and A2 to 5 V for its motors to run. The stop wire
+  takes the place of that 5 V: never both.
+- Whether a 2x32 runs on the board's 3.3 V is unproven: check that the feet run
+  with the stop wire high.
+- A 2x32's S2 is its own serial output. Never tie it to the stop wire or to a
   SyRen's S2.
 
 ## No Sabertooth?
 
 - Pick the SyRen 10 on the dome pin, set it to R/C mode (DIP 1 down, 2 up) and
   wire it to the dome pin. The droid then turns it as a Dome ESC, calibrated
-  like the ISDT ESC70, with any Foot Drive (#565, #607).
-- R/C mode has not been tried on this project's hardware, and the SyRen has no
-  stop input on S2 in R/C mode.
+  like the ISDT ESC70, with any Foot Drive.
+- R/C mode is untried on this project's hardware, and in R/C mode the SyRen's
+  S2 is not a stop input.
