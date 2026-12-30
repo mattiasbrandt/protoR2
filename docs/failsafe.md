@@ -79,7 +79,9 @@ layer.
 - Cleared by: any newer drive command. A browser drive command renews it; an RC
   radio command ends it, so the radio drives again within one 50 Hz drive tick
   of sending a frame (the tick the frame arrives still reads the gate layer the
-  previous tick set). On a tie the radio counts as newer.
+  previous tick set). On a tie the radio counts as newer. With a live radio
+  this layer is not raised, since the radio's frames are newer; the feet still
+  stop as described under "Who drives the feet" below.
 - Foot Kill Line: this layer does not drop it while a SyRen 10 shares the
   Sabertooth's drive wire as the dome. The zero frames already stop the feet,
   and on that line the timeout would only hold the dome stopped until the
@@ -88,7 +90,7 @@ layer.
 Web control is intentionally dead-man style. A client must keep refreshing the
 command; silence is treated as a stop condition. The hold belongs to the
 browser's own command: once the RC radio has sent anything newer, a stale browser
-command no longer stops the feet. Releasing a pressed direction button sends an
+command no longer raises this layer. Releasing a pressed direction button sends an
 ordinary zero browser command. The pad's stop button, and turning browser
 control off from the page, the manual command or the Console, send a commanded
 stop instead: a zero marked to take effect at once, never eased. Either kind
@@ -96,6 +98,39 @@ starts the timeout like any other browser command. A lost standard PWM signal
 and having no valid drive source at all are commanded stops too; the radio-loss
 layers, this timeout and the estop raise the failsafe flag, which is immediate
 already.
+
+### Who drives the feet
+
+A radio with its sticks centred still sends a zero drive command on every
+frame. "Centred" means the radio's speed and steer are both zero after the
+deadband, and the command is not a commanded stop. The first matching row
+decides:
+
+| Radio | Browser | The feet follow |
+|---|---|---|
+| A stick is moved | anything, a browser stop included | the radio, at once |
+| Lost: any failsafe layer, or the lost standard PWM signal | anything | nobody: zero |
+| Sticks centred | its last command came before a stick last moved | nobody: an ordinary zero |
+| Sticks centred | a commanded stop, web control on or off | nobody: zero, applied at once |
+| Sticks centred | web control on, command fresh | the browser |
+| Sticks centred | web control on, command timed out | nobody: zero, applied at once |
+| Sticks centred | web control off | the newest command |
+| None, or its last command is stale | command fresh | the browser |
+
+- A browser that goes quiet while it was driving stops the feet on the tick its
+  timeout expires, at once and never eased, though this layer is not raised:
+  the radio is live. That stop lasts until a stick moves; after that, centring
+  the stick is an ordinary zero again.
+- Moving a stick ends the browser's last command: over centred sticks only a
+  browser command sent after the stick last moved drives, or holds as a stop.
+  A browser that dies while driving cannot drive on once the operator has
+  moved and centred the stick. A pad button still held sends again within
+  50 ms.
+- A browser stop never stops the radio: turning web control off while a stick
+  is moved leaves the radio driving with no zero in between.
+- Turning web control off from a centred radio sends a commanded stop, and it
+  holds until the web timeout; the radio's centred frames do not turn it into
+  an ordinary zero.
 
 ## Layer 4 - Watchdog reset
 

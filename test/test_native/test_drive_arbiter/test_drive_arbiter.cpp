@@ -93,8 +93,9 @@ void test_rc_overrides_stale_web() {
 }
 
 void test_web_overrides_stale_rc() {
-    // Web more recent than RC - web should win
-    driveArbiterSubmit(DriveSource::RC, 100, 50, 1000);
+    // Web more recent than a centred RC, web control off - web should win.
+    // A moved stick wins whichever is newer (#631).
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
     driveArbiterSubmit(DriveSource::WEB_API, 200, 100, 1100);  // Web is more recent
 
     DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
@@ -350,9 +351,9 @@ void test_active_timestamp_follows_winning_source() {
     assertDriveOutput(out, 300, 0, false, DriveSource::RC);
     TEST_ASSERT_EQUAL_UINT32(2000, out.activeTimestampMs);
 
-    // Now web submits more recently — web wins.
+    // Now web submits more recently than a centred RC — web wins.
     driveArbiterReset();
-    driveArbiterSubmit(DriveSource::RC, 300, 0, 3000);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 3000);
     driveArbiterSubmit(DriveSource::WEB_API, 500, 0, 3100);  // Web more recent
 
     DriveOutput out2 = driveArbiterResolve(cfg, 3110);
@@ -547,6 +548,279 @@ void test_only_the_winning_sources_stop_counts() {
     TEST_ASSERT_FALSE(out.stopNow);
 }
 
+// -----------------------------------------------------------------------------
+// Who drives the feet with a radio live (#631): the web pad drives while the
+// sticks are centred, and a moved stick takes over at once.
+// -----------------------------------------------------------------------------
+
+static DriveArbiterConfig centredRadioCfg(bool webControlEnabled) {
+    DriveArbiterConfig cfg = {.speedLimitMax = 600, .webDriveTimeoutMs = 500, .rcDriveTimeoutMs = 5000};
+    cfg.webControlEnabled = webControlEnabled;
+    return cfg;
+}
+
+void test_moved_stick_drives_over_a_newer_web_command() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+    driveArbiterSubmit(DriveSource::RC, 100, 50, 1000);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, -100, 1010);
+
+    DriveOutput out = driveArbiterResolve(cfg, 1015);
+    assertDriveOutput(out, 100, 50, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(out.stopNow);
+    TEST_ASSERT_EQUAL_UINT32(1000, out.activeTimestampMs);
+}
+
+void test_web_stop_while_stick_moved_leaves_the_radio_driving() {
+    // Web control turned off while a stick is moved: the switch sends a web
+    // stop, and the radio's speed and steer go on with no zero in between.
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::RC, 100, 50, 1000);
+        driveArbiterSubmitStop(DriveSource::WEB_API, 1010);
+
+        DriveOutput out = driveArbiterResolve(centredRadioCfg(webOn != 0), 1015);
+        assertDriveOutput(out, 100, 50, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+
+        driveArbiterSubmit(DriveSource::RC, 100, 50, 1020);
+        DriveOutput next = driveArbiterResolve(centredRadioCfg(webOn != 0), 1025);
+        assertDriveOutput(next, 100, 50, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(next.stopNow);
+    }
+}
+
+void test_web_stop_over_centred_radio_is_stop_now_until_web_timeout() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+        driveArbiterSubmitStop(DriveSource::WEB_API, 1010);
+
+        DriveOutput out = driveArbiterResolve(cfg, 1015);
+        assertDriveOutput(out, 0, 0, false, DriveSource::WEB_API);
+        TEST_ASSERT_TRUE(out.stopNow);
+
+        // The centred radio's next frame does not turn it into an ordinary zero.
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1020);
+        out = driveArbiterResolve(cfg, 1025);
+        assertDriveOutput(out, 0, 0, false, DriveSource::WEB_API);
+        TEST_ASSERT_TRUE(out.stopNow);
+
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1500);
+        out = driveArbiterResolve(cfg, 1510);
+        TEST_ASSERT_TRUE(out.stopNow);
+    }
+
+    // Past the web timeout, with web control off, it is an ordinary zero again.
+    const DriveArbiterConfig off = centredRadioCfg(false);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1520);
+    DriveOutput after = driveArbiterResolve(off, 1525);
+    assertDriveOutput(after, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(after.stopNow);
+}
+
+void test_centred_radio_web_control_on_fresh_web_drives() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, -100, 1000);
+    // The radio's centred frames keep coming, newer than the browser's command.
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1020);
+
+    DriveOutput out = driveArbiterResolve(cfg, 1025);
+    assertDriveOutput(out, 200, -100, false, DriveSource::WEB_API);
+    TEST_ASSERT_FALSE(out.stopNow);
+    TEST_ASSERT_EQUAL_UINT32(1000, out.activeTimestampMs);
+
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1040);
+    out = driveArbiterResolve(cfg, 1045);
+    assertDriveOutput(out, 200, -100, false, DriveSource::WEB_API);
+
+    // A released pad button is an ordinary zero from the browser.
+    driveArbiterSubmit(DriveSource::WEB_API, 0, 0, 1050);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1060);
+    out = driveArbiterResolve(cfg, 1065);
+    assertDriveOutput(out, 0, 0, false, DriveSource::WEB_API);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_quiet_browser_over_centred_radio_stops_now_without_failsafe() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 990);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1490);
+    DriveOutput driving = driveTaskTick(cfg, 1500);
+    assertDriveOutput(driving, 200, 0, false, DriveSource::WEB_API);
+
+    // The tick the browser's command expires (age 501 ms > 500 ms).
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1500);
+    DriveOutput stopped = driveTaskTick(cfg, 1501);
+    assertDriveOutput(stopped, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_TRUE(stopped.stopNow);
+    TEST_ASSERT_EQUAL_UINT32(1500, stopped.activeTimestampMs);
+    TEST_ASSERT_FALSE(failsafeIsActive());
+    TEST_ASSERT_FALSE(robotState.webDriveExpired);
+
+    // It stays a stop for as long as the sticks stay centred.
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 3000);
+    DriveOutput later = driveTaskTick(cfg, 3005);
+    assertDriveOutput(later, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_TRUE(later.stopNow);
+    TEST_ASSERT_FALSE(failsafeIsActive());
+}
+
+void test_centring_a_stick_moved_since_the_browser_is_an_ordinary_zero() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+    driveArbiterSubmit(DriveSource::RC, 80, 0, 1100);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1200);
+
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1600);
+    DriveOutput out = driveTaskTick(cfg, 1601);
+    assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_web_command_older_than_moved_stick_does_not_drive_until_the_next() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+
+        // The browser drives Forward and dies; the operator moves the stick
+        // inside the web timeout and centres it.
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 1100);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1200);
+        DriveOutput out = driveArbiterResolve(cfg, 1210);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+
+        // The next browser command drives.
+        driveArbiterSubmit(DriveSource::WEB_API, 150, 0, 1250);
+        out = driveArbiterResolve(cfg, 1255);
+        assertDriveOutput(out, 150, 0, false, DriveSource::WEB_API);
+
+        // A tie between the browser's command and the moved stick goes to
+        // the radio.
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 2000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 2000);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 2020);
+        out = driveArbiterResolve(cfg, 2025);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+    }
+}
+
+void test_web_stop_older_than_moved_stick_is_an_ordinary_zero() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+        driveArbiterReset();
+        driveArbiterSubmitStop(DriveSource::WEB_API, 1000);
+        driveArbiterSubmit(DriveSource::RC, 80, 0, 1100);
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1200);
+
+        DriveOutput out = driveArbiterResolve(cfg, 1210);
+        assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+        TEST_ASSERT_FALSE(out.stopNow);
+    }
+}
+
+void test_stick_centred_again_while_pad_held_web_drives_again() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+    // The pad button is held: the browser posts every 50 ms.
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1010);
+    assertDriveOutput(driveArbiterResolve(cfg, 1015), 200, 0, false, DriveSource::WEB_API);
+
+    // A stick moves: the radio takes over at once.
+    driveArbiterSubmit(DriveSource::RC, 90, 30, 1030);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1050);
+    assertDriveOutput(driveArbiterResolve(cfg, 1055), 90, 30, false, DriveSource::RC);
+
+    // The stick is centred again, the button still held.
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1070);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1100);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1110);
+    DriveOutput out = driveArbiterResolve(cfg, 1115);
+    assertDriveOutput(out, 200, 0, false, DriveSource::WEB_API);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_centred_radio_web_control_off_newest_command_wins() {
+    const DriveArbiterConfig cfg = centredRadioCfg(false);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1010);
+    assertDriveOutput(driveArbiterResolve(cfg, 1015), 200, 0, false, DriveSource::WEB_API);
+
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1020);
+    DriveOutput out = driveArbiterResolve(cfg, 1025);
+    assertDriveOutput(out, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(out.stopNow);
+}
+
+void test_lost_radio_zeroes_whatever_the_web_sends() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+
+    // A failsafe layer: the receiver's own failsafe, with its zero frame.
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+    failsafeTrigger(FailsafeLayer::SBUS_HW);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1010);
+    DriveOutput layer = driveArbiterResolve(cfg, 1015);
+    TEST_ASSERT_TRUE(layer.failsafeActive);
+    TEST_ASSERT_EQUAL_INT16(0, layer.speed);
+    TEST_ASSERT_EQUAL_INT16(0, layer.steer);
+    failsafeClear(FailsafeLayer::SBUS_HW);
+
+    // The lost standard PWM signal: a radio commanded stop, older than the
+    // browser's command and still the one that holds.
+    driveArbiterReset();
+    driveArbiterSubmitStop(DriveSource::RC, 1000);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1010);
+    DriveOutput pwm = driveArbiterResolve(cfg, 1015);
+    assertDriveOutput(pwm, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_TRUE(pwm.stopNow);
+    TEST_ASSERT_EQUAL_UINT32(1000, pwm.activeTimestampMs);
+}
+
+void test_no_radio_or_stale_radio_fresh_web_drives() {
+    for (int webOn = 0; webOn <= 1; ++webOn) {
+        const DriveArbiterConfig cfg = centredRadioCfg(webOn != 0);
+
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 1000);
+        assertDriveOutput(driveArbiterResolve(cfg, 1010), 200, 0, false, DriveSource::WEB_API);
+
+        // The radio's last command, centred, has gone stale.
+        driveArbiterReset();
+        driveArbiterSubmit(DriveSource::RC, 0, 0, 1000);
+        driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 6000);
+        DriveOutput out = driveArbiterResolve(cfg, 6010);
+        assertDriveOutput(out, 200, 0, false, DriveSource::WEB_API, false, true);
+    }
+}
+
+void test_last_moved_stick_comparison_survives_millis_wrap() {
+    const DriveArbiterConfig cfg = centredRadioCfg(true);
+
+    // The stick moved after the browser's command, across the wrap.
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 0xFFFFFFF0u);
+    driveArbiterSubmit(DriveSource::RC, 80, 0, 0x10u);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 0x300u);
+    DriveOutput moved = driveArbiterResolve(cfg, 0x305u);
+    assertDriveOutput(moved, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_FALSE(moved.stopNow);
+
+    // The browser's command came after the stick, across the wrap.
+    driveArbiterReset();
+    driveArbiterSubmit(DriveSource::RC, 80, 0, 0xFFFFFF00u);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 0xFFFFFF10u);
+    driveArbiterSubmit(DriveSource::WEB_API, 200, 0, 0x20u);
+    driveArbiterSubmit(DriveSource::RC, 0, 0, 0x300u);
+    DriveOutput quiet = driveArbiterResolve(cfg, 0x305u);
+    assertDriveOutput(quiet, 0, 0, false, DriveSource::RC);
+    TEST_ASSERT_TRUE(quiet.stopNow);
+}
+
 // =============================================================================
 // Test runner
 // =============================================================================
@@ -586,6 +860,19 @@ int main() {
     RUN_TEST(test_centred_stick_and_released_button_are_ordinary_zeros);
     RUN_TEST(test_drive_command_after_a_stop_drives_normally);
     RUN_TEST(test_only_the_winning_sources_stop_counts);
+    RUN_TEST(test_moved_stick_drives_over_a_newer_web_command);
+    RUN_TEST(test_web_stop_while_stick_moved_leaves_the_radio_driving);
+    RUN_TEST(test_web_stop_over_centred_radio_is_stop_now_until_web_timeout);
+    RUN_TEST(test_centred_radio_web_control_on_fresh_web_drives);
+    RUN_TEST(test_quiet_browser_over_centred_radio_stops_now_without_failsafe);
+    RUN_TEST(test_centring_a_stick_moved_since_the_browser_is_an_ordinary_zero);
+    RUN_TEST(test_web_command_older_than_moved_stick_does_not_drive_until_the_next);
+    RUN_TEST(test_web_stop_older_than_moved_stick_is_an_ordinary_zero);
+    RUN_TEST(test_stick_centred_again_while_pad_held_web_drives_again);
+    RUN_TEST(test_centred_radio_web_control_off_newest_command_wins);
+    RUN_TEST(test_lost_radio_zeroes_whatever_the_web_sends);
+    RUN_TEST(test_no_radio_or_stale_radio_fresh_web_drives);
+    RUN_TEST(test_last_moved_stick_comparison_survives_millis_wrap);
 
     return UNITY_END();
 }
