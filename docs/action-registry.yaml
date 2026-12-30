@@ -111,7 +111,7 @@ entries:
     - 1000
     required: true
   - name: stop
-    explanation: true stops the droid, whatever speed and steer say. The feet stop at once, never eased.
+    explanation: true stops the feet at once, never eased, whatever speed and steer say. A moved radio stick still drives.
     type: bool
     required: false
   executor: driveArbiterSubmit
@@ -359,7 +359,7 @@ entries:
   executor: configApply
 - name: drive.config.response-curve
   display_name: Response Curve
-  description: How gentle small stick moves are, in percent. 0 is straight; full stick still gives full speed.
+  description: How gentle small stick moves are, in percent. 0 is off; full stick still gives full speed.
   domain: drive
   type: config
   marcduino_cmd: null
@@ -374,7 +374,7 @@ entries:
   executor: configApply
 - name: drive.config.maximum-duty
   display_name: Maximum Duty
-  description: The ESC's own maximum duty, in percent. Lower and the feet run slower. Only used over VESC UART.
+  description: Set it to the ESC's own maximum duty, in percent. Lower and the feet run slower. Only used over VESC UART.
   domain: drive
   type: config
   # The Setting footDriveMaxDutyPct (#629), declared only where a Flipsky
