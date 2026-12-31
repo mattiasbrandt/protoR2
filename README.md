@@ -17,14 +17,18 @@
   <sub>Press the picture for the full video, two minutes at 1080p.</sub>
 </p>
 
-**Open-source ESP32 body-controller firmware for R2D2 (astromech) droids: build
+**Open-source ESP32 control system for R2D2 (astromech) droids: build
 sequences on a timeline, wire and set up your droid from the browser, and drive
 it by RC or web. Pluggable drive, sound, radio, dome and servo hardware.**
 
-protoR2 runs on the Body Controller in your droid's body: the board that
-owns the Foot Drive, the body servos and lights, the sound module, Dome
-Rotation and the link to the Dome Controller. You set it up, wire it and run
-it from any web browser, with no app and no rebuild. Every source line is open.
+protoR2 runs on the Body Controller in your droid's body. That board leads the
+droid: it owns the Foot Drive, the body servos and lights, the sound module,
+Dome Rotation and the link to the Dome Controller, which runs the dome's own
+panels, holos and lights. You set it up, wire it and run it from any web
+browser, with no app and no rebuild. Every source line is open.
+
+protoR2astropixels, our own Dome Controller firmware for the AstroPixels board,
+is in development. It is optional: every droid starts with the Body Controller.
 
 [Get started](#get-started) | [Features](#features) | [What it supports](#what-it-supports) | [Safety](#safety)
 
