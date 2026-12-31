@@ -22,8 +22,8 @@ docs, and protoR2's ADRs describe that dome from outside:
   resyncs with a close on estop clear and on reconnect.
 - **The old firmware returned the dome's WiFi password from a route.**
 
-Epic #636 retires AstroPixelsPlus and ReelTwo and replaces them with our own dome
-firmware, built here. That changes each of the points above, so the decisions are
+Epic #636 retires AstroPixelsPlus and ReelTwo and replaces them with protoR2astropixels, our own Dome
+Controller firmware, built here. That changes each of the points above, so the decisions are
 recorded once, here, before any dome code lands.
 
 AstroPixels is Darren Poulson's hardware. protoR2astropixels is independent
@@ -210,7 +210,7 @@ Dome Controller and never degrades a droid function.
   move nothing, and the body closes only what its own sequences left open, from the
   Dome Report.
 - **Pages that post command text.** Rejected by the operator, 2026-12-31.
-- **Full dome pages built into the dome firmware.** Rejected for flash and RAM
+- **Full dome pages built into protoR2astropixels.** Rejected for flash and RAM
   headroom on a 4 MB ESP32 without PSRAM.
 - **The body web's dome sections in the body's filesystem image.** Rejected: the
   artoo-esp32 image had 8 free blocks of 128 at `b0930315`, kept for Learned
