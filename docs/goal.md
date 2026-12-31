@@ -19,7 +19,7 @@ This document defines the durable technical direction for protoR2.
 
 ## Objective
 
-protoR2 targets a complete open-source ESP32 body-controller firmware stack for R2D2 (astromech) droids, with predictable control behavior, explicit subsystem ownership, and maintainable long-term operation. Each subsystem is a Component Family whose products are peers: the builder fits the one they own, and the firmware supports it through one interface rather than through a board- or vendor-specific build.
+protoR2 targets a complete open-source ESP32 control system for R2D2 (astromech) droids, with predictable control behavior, explicit subsystem ownership, and maintainable long-term operation. It is two firmwares from one repository: protoR2 on the Body Controller, which every droid starts with and which leads the droid, and protoR2astropixels on the Dome Controller, optional and in development, which runs the dome's own panels, holos and lights. Each subsystem is a Component Family whose products are peers: the builder fits the one they own, and the firmware supports it through one interface rather than through a board- or vendor-specific build.
 
 The Component Registry (`docs/products.yaml`) is the source for each product's state, in three words: **Supported** (it is in the project and works), **Tested** (it has run on a real droid), and **Roadmap** (planned).
 
@@ -29,7 +29,7 @@ It also explicitly targets builders whose droids are primarily static display pi
 
 | Scope boundary | Included | Excluded |
 |---|---|---|
-| Firmware ownership | body controller responsibilities: drive, RC input, safety, web API/UI, audio ownership, body actuators | replacing all community dome firmware ecosystems |
+| Firmware ownership | body controller responsibilities: drive, RC input, safety, web API/UI, audio ownership, body actuators, Dome Rotation, `DM:` sequences and the estop for the whole droid; dome controller responsibilities (protoR2astropixels, in development): the dome's own panels, holos, lights and `:SE` sequences, and how the body's requests to them are carried out | dome firmware for dome boards other than AstroPixels |
 | Integration contract | body-dome interoperability for coordinated behavior | one-vendor lock to a single transmitter/receiver family |
 | Operations | operator-facing configuration and diagnostics surfaces | proprietary app-only control requirement |
 | Engineering workflow | reproducible build, test, verification, and support practices | undocumented ad-hoc operation paths |
@@ -43,7 +43,7 @@ It also explicitly targets builders whose droids are primarily static display pi
 | Body servo controller | Body controller board GPIO (Tested); PCA9685 | Roadmap: Pololu Maestro |
 | Foot Drive | Hoverboard, hacked firmware; Flipsky Mini V6 MK5 (FireBeetle 2 only); Sabertooth 2x32 | protocol-contract compatibility over vendor lock |
 | Dome Rotation | ISDT ESC70 RC ESC (Tested); SyRen 10 | a SyRen 10 in R/C mode is meant to run as a Dome ESC on the dome pin, not yet tried |
-| Dome Controller | AstroPixels Plus over protoR2link (Tested) | Roadmap: Teeces; explicit command/status ownership boundaries |
+| Dome Controller | AstroPixels Plus over protoR2link (Tested) | protoR2astropixels, our own firmware for the AstroPixels board, in development, designed to report what the dome plays, with the body's web as its main web. Roadmap: Teeces; explicit command/status ownership boundaries |
 | Sound | body-side ownership; DY-SV5W (Tested), MP3 Trigger and CHIRP Audio Trigger (Tested) behind one interface, picked at runtime | Roadmap: DFPlayer Mini |
 | Actuators | the board's Outputs (each a servo or an LED strip, named by what the board prints) | servo/LED role flexibility without architecture fork |
 
