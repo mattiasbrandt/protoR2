@@ -3,8 +3,12 @@
 # CONFIG_LIBC_NEWLIB_NANO_FORMAT=y ([artoo_envelope] in platformio.ini) builds the
 # ESP-IDF libs against newlib nano's printf/scanf, and ESP-IDF itself adds the
 # matching `--specs=nano.specs` to its own link
-# (framework-espidf/components/newlib/CMakeLists.txt, under
-# `if(CONFIG_LIBC_NEWLIB_NANO_FORMAT)`). pioarduino's final Arduino link does not
+# (framework-espidf/components/newlib/project_include.cmake, under
+# `if(CONFIG_LIBC_NEWLIB_NANO_FORMAT)`). Since ESP-IDF v5.5.4 that option goes
+# into the toolchain's link option file, which the link reads as
+# `@<build>/toolchain/ldflags` (tools/cmake/toolchain_flags.cmake, absent at
+# v5.5.3; checked against the v5.5.6 of platform 55.03.313, #696), so the flag
+# is looked for inside each @file as well. pioarduino's final Arduino link does not
 # carry that flag, and the two failure modes, both measured on #430, are why this
 # script is shaped the way it is:
 #
@@ -12,8 +16,9 @@
 #      _printf_float` from libnewlib.a(newlib_init.c.o)'s s_stub_table, which
 #      was compiled for nano and names nano's float hook.
 #   2. Appending the flag unconditionally fails the framework-library rebuild,
-#      whose link already carries it from ESP-IDF: `attempt to rename spec
-#      'link' to already defined spec 'nano_link'`.
+#      whose link already carries it from ESP-IDF, on the command line or in
+#      the option file: `attempt to rename spec 'link' to already defined spec
+#      'nano_link'`.
 #
 # So the flag is appended only when it is not already there. It is also appended
 # only when THIS env's custom_sdkconfig turns nano on: every firebeetle2 env
@@ -44,8 +49,20 @@ def _sdkconfig_wants_nano() -> bool:
     return any(line.split(";", 1)[0].strip() == NANO_KCONFIG for line in lines)
 
 
+def _expanded_linkflags() -> list[str]:
+    """LINKFLAGS, with each @file option file replaced by its contents."""
+    out = []
+    for flag in env.Flatten(env.get("LINKFLAGS", [])):  # noqa: F821
+        text = env.subst(str(flag))  # noqa: F821
+        if text.startswith("@"):
+            with open(text[1:].strip('"')) as fh:
+                text = fh.read()
+        out.append(text)
+    return out
+
+
 if _sdkconfig_wants_nano():
-    flags = " ".join(str(f) for f in env.get("LINKFLAGS", []))  # noqa: F821
+    flags = " ".join(_expanded_linkflags())
     if "nano.specs" not in flags:
         env.Append(LINKFLAGS=["--specs=nano.specs"])  # noqa: F821
     if ROM_LIBC_SCRIPT not in flags:
