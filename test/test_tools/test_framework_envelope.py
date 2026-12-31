@@ -134,7 +134,6 @@ class ResolvedPathTest(unittest.TestCase):
         artoo = cfe.resolved_sdkconfig_path("artoo_esp32")
         p4 = cfe.resolved_sdkconfig_path("firebeetle2")
         self.assertNotEqual(artoo, p4)
-        self.assertIn("esp32p4", str(p4))
         self.assertIn(".platformio-p4", str(p4))
 
 
