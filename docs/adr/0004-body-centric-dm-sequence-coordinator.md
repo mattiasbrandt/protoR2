@@ -117,3 +117,37 @@ pulse commands.
   (`TARGET_DOME_CMD` vs `TARGET_BODY_SERVO`).
 - A max sequence-duration safety bound (cursor must complete or be abortable; longest known
   sequence ~47 s) should be an acceptance criterion.
+
+## Amended 2026-12-31: the dome runs protoR2astropixels (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+replaces AstroPixelsPlus with protoR2astropixels, our own Dome Controller firmware,
+built in this repository. Not built yet; until it is, everything above stands.
+
+**The dome no longer carries its own `DM:` sequences.** The opening's "the dome
+already runs all 17 `DM:*` sequences" and the Consequences line "The dome retains its
+`DM:*` implementation as the fallback target and for autonomy" describe
+AstroPixelsPlus, and are history for a dome that runs protoR2astropixels. The body
+is the only owner of `DM:`, as catalog authority and as executor of the timeline;
+the dome runs its own `:SE` sequences and the calibrated execution of panel intent,
+and keeps its autonomy through those. Decision 10's fall-through to the dome is a
+fallback only while the dome still runs AstroPixelsPlus.
+
+**For a dome that reports its panels** (protoR2astropixels, through the **Dome
+Report**), decisions 8 and 9 change:
+
+- **Decision 8, toggles.** `DM:PIES`, `DM:LOW` and `DM:OPENALL` read "open" from the
+  Dome Report while it is fresh, and from the body's own latched state otherwise.
+  "The dome has no panel-state query" is no longer true for that dome.
+- **Decision 9, the resync.** The body closes only what its own sequences left open:
+  panels a body sequence opened whose closing step or clean-up could not run, or
+  could not be delivered, because an estop, Sleep Mode or a link gap ended it. It
+  acts after an estop clear, after waking when Sleep Mode ended a sequence, and after
+  a link gap, and closes only panels a fresh Dome Report shows open and not busy,
+  with one `:CL$<mask>` request. It resets no light. A group the builder opened on purpose with a
+  finished toggle stays open.
+- **Nothing closes on its own.** A reconnect with nothing left open closes nothing,
+  and neither does power-up or a restart of either board. A returning link moves
+  nothing.
+
+With AstroPixelsPlus in the dome, decisions 8 and 9 stand as written.

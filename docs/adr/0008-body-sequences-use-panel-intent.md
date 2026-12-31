@@ -139,3 +139,22 @@ branch" is withdrawn. A flutter ends closed on the dome - the pinned Reeltwo
 demanded closes a panel that is already closed. Protocol Check stops requiring
 it when #453 lands, together with the same rule for body and Gesture flutters.
 Terminal and abort cleanup are unchanged.
+
+## Amended 2026-12-31: the dome runs protoR2astropixels (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+replaces AstroPixelsPlus with protoR2astropixels, our own Dome Controller firmware,
+built in this repository. Not built yet; until it is, everything above stands.
+
+- **The dome no longer carries its own `DM:` sequences.** A dome that runs
+  protoR2astropixels has no `DM:` copy to forward to, so the forwarding idea this
+  ADR superseded has no target there at all. The body owns the `DM:` timelines; the
+  dome owns calibrated panel execution and its own `:SE` sequences, as above.
+- **Toggle state, for a dome that reports its panels.** The latches stay the body's
+  record of what it sent, but a toggle reads "open" from the **Dome Report** while it
+  is fresh, and from the latches otherwise. Body boot, a restart of either board and
+  a dome reconnect close nothing. After an estop clear, a wake from Sleep Mode or a
+  link gap, the body closes only what its own sequences left open, from a fresh Dome
+  Report, as the ADR 0004 amendment of this date sets out.
+
+With AstroPixelsPlus in the dome, *Toggle state* stands as written.
