@@ -24,4 +24,5 @@ void domeHandleFirmwareUploadDone(WebRequest& req);
 void domeHandleWifiGet(WebRequest& req);
 void domeHandleWifiPost(WebRequest& req);
 void domeHandleWifiScanGet(WebRequest& req);
+void domeHandleCmdPost(WebRequest& req);
 void domeHandleNotFound(WebRequest& req);

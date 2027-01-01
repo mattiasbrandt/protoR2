@@ -16,6 +16,7 @@
 //   GET  /api/wifi          the saved network, never a password (net/wifi_routes.h)
 //   POST /api/wifi          save the network: mode, ssid, password, apPassword, bodyIp
 //   GET  /api/wifi/scan     the networks the dome can see
+//   POST /api/cmd           one MarcDuino line, field `cmd` (link/cmd_route.h)
 //   GET  /, the pages, /body/...   the embedded web (dome_pages.h)
 //
 // No route returns a password (ADR 0072 point 13).
@@ -28,6 +29,8 @@
 #include <esp_system.h>
 #include <stdio.h>
 
+#include "../link/cmd_route.h"
+#include "../link/dome_link.h"
 #include "../net/dome_net.h"
 #include "../net/wifi_routes.h"
 #include "../owner_loop.h"
@@ -98,6 +101,19 @@ const DomeNetPort kDomeNetPort = {domeNetViewRead, domeNetScanRead, domeNetScanR
 
 void wifiPostAct(WebRequest& req) {
     domeWifiPost(req, kDomeNetPort);
+}
+
+// The request seam carries no sender address (include/web_request.h), so no
+// POST /api/cmd line counts as from the linked body: the safe side of
+// domeLineFromBody(), never an assumed yes.
+uint32_t cmdSenderUnknown(WebRequest&) {
+    return 0;
+}
+
+const DomeCmdPort kDomeCmdPort = {cmdSenderUnknown, domeLinkSubmitFromWeb, domeLinkCountBadCmd};
+
+void cmdPostAct(WebRequest& req) {
+    domeCmdPost(req, kDomeCmdPort);
 }
 
 bool originAllowed(WebRequest& req) {
@@ -177,6 +193,7 @@ void domeStatusInputsRead(DomeStatusInputs* out) {
     in.loopMaxMs = loop.loopMaxMs;
     in.loopOverruns = loop.loopOverruns;
     domeNetStatusRead(&in.wifi);
+    domeLinkStatusRead(&in.link);
 }
 
 void domeHandleStatusGet(WebRequest& req) {
@@ -284,6 +301,14 @@ void domeHandleWifiScanGet(WebRequest& req) {
     domeWifiScanGet(req, kDomeNetPort);
 }
 
+// The body sends no Origin (an HTTPClient, not a browser), so its lines pass
+// the rule, and every answer is status 200 but the rule's own 403.
+void domeHandleCmdPost(WebRequest& req) {
+    char ip[kDomeIpTextMax];
+    domeNetworkCurrentIp(ip, sizeof(ip));
+    domePostGuarded(req, ip, cmdPostAct);
+}
+
 void domeHandleNotFound(WebRequest& req) {
     domePageAnswer(req, kDomePages, kDomePageCount);
 }
@@ -298,6 +323,7 @@ void webRegisterSeamRoutes() {
     webRegisterRoute("/api/wifi", WebMethod::kGet, domeHandleWifiGet);
     webRegisterRoute("/api/wifi", WebMethod::kPost, domeHandleWifiPost);
     webRegisterRoute("/api/wifi/scan", WebMethod::kGet, domeHandleWifiScanGet);
+    webRegisterRoute("/api/cmd", WebMethod::kPost, domeHandleCmdPost);
     webRegisterUploadRoute("/upload/firmware", domeHandleFirmwareUploadChunk,
                            domeHandleFirmwareUploadDone);
     // Last: the embedded web and every miss.
