@@ -119,7 +119,7 @@ firmwares.
 | `wifi.ssid` | The network joined, or the one hosted (`AstroPixels`). |
 | `wifi.ip` | The dome's address now; `""` while it has none. |
 | `wifi.rssi`, `wifiRssi` | The signal from the network joined, in dBm; 0 when not joined. |
-| `wifi.lastError` | Why the last join failed: `none`, `wrong_password`, `not_found`, `no_address` (joined, but no address within 15 s), or the ESP-IDF disconnect reason's number as text. |
+| `wifi.lastError` | Why the last join failed: `none`, `wrong_password`, `not_found`, `no_address` (joined, but no address within 15 s), `not_started` (the radio refused the join three times in a row; the dome keeps asking every second, and a join that starts clears it), or the ESP-IDF disconnect reason's number as text. |
 | `wifi.apPasswordIsDefault` | The dome's own network still has the passphrase `Astromech`. |
 | `wifi.reconnects` | Times the dome got its address back after losing the network. |
 | `wifiConnected` | On a network, or hosting one. The body's meaning. |
@@ -285,8 +285,9 @@ the Origin rule. Answers in the shared table.
 | `busy` | The settings could not be written; try again. A write cut short never leaves a new network name beside the old network's password. |
 
 In recovery, a save that names the network (`mode`, `ssid` or `password`)
-leaves recovery. One that only sets `bodyIp` or `apPassword` stays in it, so
-the page it came from stays reachable.
+leaves recovery. One that only sets `bodyIp` or `apPassword` stays in it. The
+dome's own WiFi page always sends `mode`, so a save from it always leaves
+recovery, and a new `apPassword` is used at once.
 
 ### `GET /api/wifi/scan`
 
