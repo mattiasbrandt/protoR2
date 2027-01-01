@@ -287,15 +287,18 @@ SLICE WORKFLOW (AGENTS.md, binding)
 - Never leave a green slice uncommitted.
 
 VERIFICATION (software-verified cap)
+- Builds, `pio test` and the gate go through the `heavy` queue:
+  `heavy make build`, `heavy python3 tools/slice_verify.py ...`. It waits its
+  turn, so run it in the background or with a long timeout.
 - One PlatformIO build runs on this machine at a time, and the tooling takes
-  the lock for you: run `make build` plainly. `make test` is off (#464)
+  that lock for you. `make test` is off (#464)
   and returns without running; do not follow it with `pio test`.
   A build that exits 5 is the toolchain, not your code: the lock found a
   PlatformIO penv past 6.1.19 and printed one fix line
   (`<core>/penv/bin/uv pip install --python <core>/penv/bin/python
   --reinstall-package pioarduino pioarduino==6.1.19`). Run that
   line and nothing else, re-run the build, and say so in your report.
-  Do NOT put `flock` in front - that nests two locks on one file and is
+  Do NOT put `flock` between `heavy` and the command - that nests two locks on one file and is
   refused (AGENTS.md "The build lock"). Other agents are building here at the
   same time; the lock serialises you, so do not wait for a window. Keep this
   worktree on one chip target unless the ticket demands both: alternating
@@ -322,7 +325,7 @@ VERIFICATION (software-verified cap)
   run the gate.
 - Run the gate once, as your last step, on every slice, docs and CI-only
   slices included:
-  `python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its
+  `heavy python3 tools/slice_verify.py --base {BASE} --json {GATE_JSON}{FENCED}`. Its
   self-tests row runs `make test-tools`, which nothing else here runs. The
   native, web, and mutation rows skip themselves (#464) and that
   skip is a pass of the gate, not of the suite. The coordinator accepts the
@@ -347,6 +350,10 @@ and its run at your head, passing. No other suite block.
 There is no suite block and no red-run block, only the one summary line the
 banner asks for.
 {END_IF}
+The `Cleanup:` line (user-level AGENTS.md "Temporary files and heavy jobs")
+goes directly above the `WORKER_DONE:` line. Keep {GATE_JSON} and this brief:
+the coordinator still reads them. Your scratch folder is
+`/home/mattias/.cache/agent-scratch/{ISSUE}/`.
 Keep the comment to the frontier, under about 20 KB. When it would pass
 that, post the current text as a new history comment and reset the marked one.
 
