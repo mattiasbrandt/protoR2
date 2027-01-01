@@ -45,9 +45,12 @@ static_assert(kDomeWifiReasonNoApFoundRssiThreshold == WIFI_REASON_NO_AP_FOUND_I
 
 namespace {
 
-// Not measured yet: an NVS write, WiFi.begin() with its blocking disconnect,
-// MDNS.begin() and a scan copy, which the body runs on loopTask's 8,192 B. The
-// test session reads its high-water mark.
+// Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
+// start, WiFi.begin() with its blocking disconnect, WiFi.softAP(),
+// MDNS.begin(), an NVS read and write, and a scan copy (about 420 B of locals).
+// The body calls WiFi.begin() and its NVS reads from setup() on loopTask
+// (src/main.cpp webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The
+// test session reads this task's high-water mark.
 constexpr uint32_t kDomeNetTaskStackBytes = 5120;
 constexpr uint32_t kDomeNetTickMs = 50;
 // A save is answered before the radio changes, so the page learns it worked
@@ -213,7 +216,12 @@ bool readSettings(DomeNetSettings* out) {
 void joinSaved(uint32_t nowMs) {
     DomeNetSettings settings;
     if (!readSettings(&settings)) {
-        // The store is busy with a save, which asks for its own join.
+        // A save holds the store. Ask again on the next pass: that save need
+        // not change the network, and so need not ask for a join of its own.
+        taskENTER_CRITICAL(&s_mux);
+        s_joinRequested = true;
+        s_joinAtMs = nowMs + kDomeNetTickMs;
+        taskEXIT_CRITICAL(&s_mux);
         return;
     }
     const DomeWifiPosture posture = domeWifiDecidePosture(settings, false);
