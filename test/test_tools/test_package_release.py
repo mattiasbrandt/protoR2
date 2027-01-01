@@ -174,6 +174,16 @@ class BodyEnvTest(PackagerTest):
             sorted([entry["file"] for entry in manifest["flash"]] + ["artoo_esp32-manifest.json"]),
         )
 
+    def test_a_budget_row_with_half_the_filesystem_pair_is_refused(self):
+        # A hand-editing slip in tools/build_budgets.json: check_build_budgets.py
+        # quietly skips buildfs for such a row, so staging it as "no filesystem"
+        # would publish a body set without its pages image.
+        half = {"envs": {"artoo_esp32": {"flash_budget_bytes": 1, "flash_ceiling_bytes": 2,
+                                         "fs_budget_bytes": 3}}}
+        self.build("artoo_esp32", app_image(identity.PROTOR2))
+        with mock.patch.object(check_build_budgets, "load_budgets", lambda: half):
+            self.assert_refused("artoo_esp32", "artoo_esp32", "fs_ceiling_bytes")
+
     def test_a_missing_bootloader_is_refused(self):
         self.build("artoo_esp32", app_image(identity.PROTOR2))
         (self.build_root / "artoo_esp32" / "bootloader.bin").unlink()
@@ -241,6 +251,10 @@ class FirmwareFieldTest(PackagerTest):
     def test_a_body_env_with_the_dome_image_is_refused(self):
         self.build("artoo_esp32", app_image(identity.PROTOR2ASTROPIXELS))
         self.assert_refused("artoo_esp32", "protor2astropixels", "expected protor2")
+
+    def test_an_image_of_another_version_is_refused(self):
+        self.build("artoo_esp32", app_image(identity.PROTOR2, version="v0.0.0-other"))
+        self.assert_refused("artoo_esp32", "v0.0.0-other", FW_VERSION)
 
     def test_an_image_with_no_marker_is_refused(self):
         self.build("artoo_esp32", app_image(None))

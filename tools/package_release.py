@@ -180,12 +180,25 @@ def builds_filesystem(env_name):
     tools/check_build_budgets.py images a filesystem for an env only when its
     row carries both fs_budget_bytes and fs_ceiling_bytes. That rule is
     written inline in its main(), so it is repeated here as the same two-key
-    test, on the same row.
+    test, on the same row: both keys, a filesystem; neither, none.
+
+    A row with only one of the two is refused. The budget script skips
+    buildfs for it without a word, so staging it as an env without a
+    filesystem would publish a body set with no pages image, and a manifest
+    saying the body has none.
     """
     row = check_build_budgets.load_budgets()["envs"].get(env_name)
     if row is None:
         raise PackagingError(f"tools/build_budgets.json has no row for {env_name}")
-    return row.get("fs_budget_bytes") is not None and row.get("fs_ceiling_bytes") is not None
+    keys = ("fs_budget_bytes", "fs_ceiling_bytes")
+    present = [key for key in keys if row.get(key) is not None]
+    if len(present) == 1:
+        (missing,) = set(keys) - set(present)
+        raise PackagingError(
+            f"tools/build_budgets.json's {env_name} row has {present[0]} but no {missing}: "
+            "give it both or neither"
+        )
+    return len(present) == 2
 
 
 def one_partition(table, ptype, subtype):
