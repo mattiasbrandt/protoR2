@@ -120,8 +120,10 @@ system for body and dome. Not built yet.
   estop the body tells a dome that runs protoR2astropixels to release, through a new
   protoR2link message (#644). The dome ends all its motion and takes the pulse off
   every panel and holo servo; its lights stay on. A dome `:SE` cut off this way
-  leaves its panels where they stopped, and the estop clear moves nothing. With
-  AstroPixelsPlus in the dome, the dome side is unchanged.
+  leaves its panels where they stopped, and the estop clear moves none of them; the
+  body's own tidy-up of what its sequences left open is the ADR 0004 amendment's.
+  Anyone may switch the dome's estop on; only the body the dome is linked to can
+  clear it. With AstroPixelsPlus in the dome, the dome side is unchanged.
 - **A bus drop is reported, not escalated**, and one line is added to it: **a servo
   board that answers again is brought up again from the start and returns limp**
   (#652).

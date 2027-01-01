@@ -139,7 +139,9 @@ Report**), decisions 8 and 9 change:
 - **Decision 8, toggles.** `DM:PIES`, `DM:LOW` and `DM:OPENALL` read "open" from the
   Dome Report while it is fresh, and from the body's own latched state otherwise.
   "The dome has no panel-state query" is no longer true for that dome.
-- **Decision 9, the resync.** The body closes only what its own sequences left open:
+- **Decisions 8 and 9, the resync** (decision 8's close on body boot and dome
+  reconnect, and decision 9's on estop clear). The body closes only what its own
+  sequences left open:
   panels a body sequence opened whose closing step or clean-up could not run, or
   could not be delivered, because an estop, Sleep Mode or a link gap ended it. It
   acts after an estop clear, after waking when Sleep Mode ended a sequence, and after

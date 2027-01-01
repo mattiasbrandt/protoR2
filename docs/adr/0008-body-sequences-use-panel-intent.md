@@ -152,8 +152,9 @@ built in this repository. Not built yet; until it is, everything above stands.
   dome owns calibrated panel execution and its own `:SE` sequences, as above.
 - **Toggle state, for a dome that reports its panels.** The latches stay the body's
   record of what it sent, but a toggle reads "open" from the **Dome Report** while it
-  is fresh, and from the latches otherwise. Body boot, a restart of either board and
-  a dome reconnect close nothing. After an estop clear, a wake from Sleep Mode or a
+  is fresh, and from the latches otherwise. Body boot and a restart of either board
+  close nothing, and a dome reconnect closes nothing unless a body sequence left
+  something open. After an estop clear, a wake from Sleep Mode or a
   link gap, the body closes only what its own sequences left open, from a fresh Dome
   Report, as the ADR 0004 amendment of this date sets out.
 

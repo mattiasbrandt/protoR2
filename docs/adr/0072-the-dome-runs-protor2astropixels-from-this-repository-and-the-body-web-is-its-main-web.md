@@ -18,8 +18,9 @@ docs, and protoR2's ADRs describe that dome from outside:
 - **The dome carries a second copy of the sequences.** ADR 0004 moved the `DM:`
   sequences to the body and kept the dome's own as a fallback.
 - **The body guesses the dome's panels.** ADR 0004 decision 8 tracks toggles from
-  the body's own sends because the dome has no panel-state query, and decision 9
-  resyncs with a close on estop clear and on reconnect.
+  the body's own sends because the dome has no panel-state query, and closes the
+  latched groups on body boot and on a dome reconnect; decision 9 resyncs with a
+  close on estop clear.
 - **The old firmware returned the dome's WiFi password from a route.**
 
 Epic #636 retires AstroPixelsPlus and ReelTwo and replaces them with protoR2astropixels, our own Dome
@@ -47,6 +48,14 @@ where one says otherwise.
 
 3. **Body estop** ends all dome motion and takes the pulse off every panel and holo
    servo. Lights stay on.
+   - **Anyone may switch the dome's estop on. Only the body the dome is linked to
+     can clear it,** never another device on the network: latching only stops
+     things, clearing allows movement.
+   - **Stop on the dome also ends the body's running sequence.** Without a body,
+     **Stop and hold** blocks all dome movement until it is released, also across a
+     restart of the dome.
+   - Stop, Sleep Mode and estop end every light show, and each display returns to
+     its resting look. No light goes dark on Stop or estop.
 
 4. **Losing protoR2link is not an estop.** `:SE` finishes, lights continue, panels
    stay put. For a dome that reports its panels (protoR2astropixels) the rules
@@ -233,9 +242,11 @@ Dome Controller and never degrades a droid function.
   dome's servos, and a servo board that answers again comes back limp), and ADRs
   0045, 0063 and 0067 (a reporting dome is shown as the Dome Report). Each carries a
   dated section of its own; its original decision text stands as history.
-- **Every rule here is conditional on the dome reporting.** With AstroPixelsPlus in
-  the dome nothing the body does changes: commanded intent, the body's own toggle
-  state and today's resync.
+- **The rules on what the body shows, how toggles read and what the body tidies up
+  are conditional on the dome reporting.** With AstroPixelsPlus in the dome those
+  stay as today: commanded intent, the body's own toggle state and today's resync.
+  Points 1, 11, 12, 13 and 14 hold whatever runs in the dome, among them the body's
+  own servo work (#664) and that no body route returns a password.
 - **The glossary gains protoR2astropixels and Dome Report,** and **Dome Controller**
   stays the role: the board is AstroPixels, the firmware is protoR2astropixels or
   AstroPixelsPlus.
