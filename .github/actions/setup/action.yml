@@ -20,9 +20,10 @@ inputs:
     default: ''
   board:
     description: >-
-      An env this job builds firmware for (`artoo_esp32`, `firebeetle2`), in
-      `pool`. Its platform's penv is created and pinned before the build.
-      Empty for a job that builds no board firmware.
+      An env whose platform this job loads (`artoo_esp32`, `firebeetle2`), in
+      `pool`: a firmware build, or `pio check`, which loads the platform too.
+      Its platform's penv is created and pinned first. Empty for a job that
+      loads no ESP32 platform.
     required: false
     default: ''
   cache-name:

@@ -397,6 +397,10 @@ jobs:
           # through PlatformIO's own config parser (test_asset_sets.py,
           # test_build_budgets.py), skipping those cases when it is missing.
           pool: ${{ (needs.changes.outputs.native == 'true' || needs.changes.outputs.analysis == 'true' || needs.changes.outputs.tools == 'true') && 'classic' || '' }}
+          # The static analysis runs `pio check -e artoo_esp32`, which loads
+          # the ESP32 platform and so creates its penv: pinned like a board
+          # job's, though nothing here builds firmware (#696).
+          board: ${{ needs.changes.outputs.analysis == 'true' && 'artoo_esp32' || '' }}
           cache-name: checks
 
       - name: 🔧 Install cppcheck
