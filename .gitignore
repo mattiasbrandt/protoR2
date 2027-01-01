@@ -97,6 +97,7 @@ user.mk
 sdkconfig.defaults
 sdkconfig.artoo_esp32*
 sdkconfig.firebeetle2*
+sdkconfig.astropixels*
 src/idf_component.yml
 managed_components/
 .dummy/
