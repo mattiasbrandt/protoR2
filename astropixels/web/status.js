@@ -35,6 +35,19 @@
     const update = s.update || {};
     el("status-update").textContent = UPDATE_STATE[update.state] || "-";
     el("status-update-detail").textContent = update.previousVersion ? `previous ${update.previousVersion}` : "";
+    // The network: its name, then the address, or why the join failed.
+    const wifi = s.wifi || {};
+    const trouble = window.PADomeWords.wifiError(wifi.lastError);
+    el("status-wifi").textContent = wifi.ssid || "-";
+    el("status-wifi").title = wifi.ssid || "";
+    el("status-wifi-detail").textContent = !wifi.mode
+      ? ""
+      : wifi.mode === "station"
+        ? wifi.ip
+          ? `${wifi.ip} \u00b7 ${s.wifiRssi} dBm`
+          : trouble || "joining"
+        : `hosting${wifi.mode === "recovery" ? " \u00b7 recovery" : ""}`;
+    el("status-default-pw").hidden = !wifi.apPasswordIsDefault;
     el("status-uptime").textContent = uptime(s.uptimeMs);
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);

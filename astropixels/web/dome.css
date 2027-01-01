@@ -256,3 +256,141 @@ main {
 .feedback.done {
   color: var(--success);
 }
+
+/* A small set of peers: one joined bar, the chosen one lit. */
+.seg {
+  display: inline-flex;
+  margin: 0 0 var(--space-lg);
+  padding: var(--space-3xs);
+  background: var(--well);
+  border-radius: var(--radius-pill);
+}
+
+.seg label {
+  position: relative;
+}
+
+.seg input {
+  position: absolute;
+  opacity: 0;
+}
+
+.seg span {
+  display: block;
+  padding: var(--space-2xs) var(--space-lg);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+  font-size: var(--fs-cell);
+  cursor: pointer;
+}
+
+.seg input:checked + span {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.seg input:focus-visible + span {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.field {
+  display: block;
+  margin: 0 0 var(--space-md);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: var(--space-3xs);
+  color: var(--text-dim);
+  font-size: var(--fs-hint);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.field input {
+  width: 100%;
+  max-width: 320px;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+
+.field-hint {
+  display: block;
+  margin-top: var(--space-3xs);
+  color: var(--text-faint);
+  font-size: var(--fs-hint);
+}
+
+.nets-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-md);
+}
+
+.nets-head .field-label,
+.nets-head .field-hint {
+  display: inline;
+  margin: 0;
+}
+
+/* The networks the dome can see: rows on one surface, seams between. */
+.nets {
+  max-width: 420px;
+  margin: var(--space-2xs) 0 var(--space-md);
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border-radius: var(--radius-plate);
+}
+
+.nets:empty {
+  display: none;
+}
+
+.nets li + li {
+  border-top: 1px solid var(--border);
+}
+
+.nets label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
+  cursor: pointer;
+}
+
+.net-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.net-signal {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-cell);
+}
+
+.warn {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-sm);
+  color: var(--warning);
+}
+
+.next {
+  max-width: var(--measure);
+  min-height: 1.4em;
+  margin: 0 0 var(--space-md);
+  color: var(--text-dim);
+}
