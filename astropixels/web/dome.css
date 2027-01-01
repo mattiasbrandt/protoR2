@@ -115,6 +115,16 @@ main {
   font-size: var(--fs-readout);
 }
 
+/* A reading that is a name, not a number: at readout size a version wraps
+   mid-name, so it sits at the heading size on one line. */
+.reading-text {
+  font-size: var(--fs-h2);
+  line-height: calc(var(--fs-readout) * 1.4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .reading-detail {
   color: var(--text-faint);
   font-family: var(--font-mono);

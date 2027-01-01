@@ -30,7 +30,7 @@
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);
     el("status-heap-detail").textContent =
-      `lowest ${kb(s.heapMin)} \u00b7 largest block ${kb(s.heapLargestBlock)} \u00b7 buffer ${kb(s.heapLargest8bit)}`;
+      `lowest ${kb(s.heapMin)} \u00b7 largest block ${kb(s.heapLargestBlock)}`;
   };
 
   const refresh = async () => {
