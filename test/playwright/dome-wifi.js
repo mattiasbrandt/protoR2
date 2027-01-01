@@ -26,6 +26,8 @@
 //      dome, and after such a Save the page stops showing the old network as
 //      the current one.
 //   j  A failed scan is not shown as an empty list, and is not asked again.
+//   k  When a Save that should move the dome leaves it answering where it
+//      was, the page reads it again after about 3 s and shows where it is.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
@@ -207,6 +209,13 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     const nowAfterMove = await page.getAttribute('#wifi-now', 'data-state');
     await page.screenshot({ path: path.join(ARTIFACTS, 'wifi-saved.png'), fullPage: true });
     const cleanAfterSave = await noPasswordShown();
+    // k: the stub dome has not moved yet, and still answers.
+    await page.waitForFunction(() => document.getElementById('wifi-now').dataset.state === undefined, null, { timeout: 6000 }).catch(() => {});
+    const nowAfterRecheck = await page.getAttribute('#wifi-now', 'data-state');
+    const recheckText = await page.textContent('#wifi-now-text');
+    add('k', 'a dome still answering after a moving Save is read again and shown where it is',
+      nowAfterMove === 'changing' && nowAfterRecheck === null && recheckText.includes('AstroPixels'),
+      `after Save ${nowAfterMove}, 3 s later ${nowAfterRecheck} "${recheckText}"`);
     // The dome joined Workshop.
     Object.assign(radio, { posture: 'station', ip: '10.0.0.30', lastError: 'none' });
     await wifiPage();

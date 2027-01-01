@@ -44,6 +44,7 @@
     wrong_password: "wrong password",
     not_found: "network not found",
     no_address: "joined, but got no address",
+    not_started: "the join would not start",
   };
 
   const wifiError = (lastError) => {

@@ -12,6 +12,9 @@
 // =============================================================================
 (() => {
   const SCAN_RETRY_MS = 3000;
+  // After a Save that should move the dome, when to look once more: a dome
+  // still answering did not move, and shows where it is.
+  const RECHECK_MS = 3000;
   const SCAN_TRIES = 10;
   const el = (id) => document.getElementById(id);
   const words = window.PADomeWords;
@@ -134,6 +137,7 @@
   const renderNow = (status) => {
     const wifi = status && status.wifi;
     live = wifi || null;
+    delete el("wifi-now").dataset.state;
     const dot = el("wifi-dot");
     const text = el("wifi-now-text");
     if (!wifi) {
@@ -161,8 +165,10 @@
     el("password-hint").textContent = wifi.staPasswordSet ? "saved; blank keeps it" : "";
     // The dome's own network keeps the password it started with until it
     // next starts it (GET /api/wifi, apPassword).
+    // In recovery a Save from this page leaves it, so a new one is used at once.
+    const when = live && live.mode === "recovery" ? "used as soon as you save" : "used the next time the dome hosts it";
     el("ap-password-hint").textContent =
-      `${wifi.apPasswordSet ? "saved; blank keeps it" : "8 to 63 characters"} \u00b7 used the next time the dome hosts it`;
+      `${wifi.apPasswordSet ? "saved; blank keeps it" : "8 to 63 characters"} \u00b7 ${when}`;
     el("wifi-default-pw").hidden = !wifi.apPasswordIsDefault;
     for (const radio of nets.querySelectorAll("input")) radio.checked = radio.value === wifi.ssid;
     showMode();
@@ -217,6 +223,14 @@
           el("wifi-dot").className = "dot";
           el("wifi-now-text").textContent = "changing network";
           el("wifi-now").dataset.state = "changing";
+          window.setTimeout(() => {
+            fetch("/api/status", { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+              .then((status) => {
+                if (status) load();
+              });
+          }, RECHECK_MS);
           return;
         }
         load();
