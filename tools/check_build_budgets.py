@@ -276,6 +276,53 @@ def check_one(kind, env_name, actual, budget, ceiling, results):
     return ok
 
 
+# The two embedded-web lines of the dome firmware's row (ADR 0072), as
+# tools/embed_dome_pages.py measured them in this build. That script already
+# fails the build over either line; this reports them beside flash.
+EMBEDDED_LINES = (
+    ("dome_pages", "embedded_pages_budget_bytes", "pages"),
+    ("body_sections", "body_sections_budget_bytes", "body sections"),
+)
+
+
+def check_embedded_web(env_name, env_budget, results):
+    """Report the embedded web's two lines. Returns True if ok."""
+    path = ROOT / ".pio" / "build" / env_name / "dome_generated" / "embedded_sizes.json"
+    try:
+        sizes = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"\u2717 {env_name}: no embedded web sizes at {path} ({error})", file=sys.stderr)
+        results.append(summary_row(f"{env_name} embedded web", False, "not measured"))
+        return False
+    ok = True
+    for key, budget_key, label in EMBEDDED_LINES:
+        budget = env_budget[budget_key]
+        actual = sizes.get(key)
+        line_ok = isinstance(actual, int) and actual <= budget
+        ok = ok and line_ok
+        status = "\u2713" if line_ok else "\u2717"
+        measured = _bytes(actual) if isinstance(actual, int) else "not measured"
+        headroom = f"{budget - actual:,} B" if isinstance(actual, int) else ""
+        results.append(summary_row(f"{env_name} {label}", line_ok, measured, _bytes(budget), headroom))
+        print(f"{status} {env_name} {label}: {measured} gzipped of {budget} bytes", file=sys.stderr)
+    return ok
+
+
+def report_fs_reference(env_name, env_budget, actual):
+    """Print the filesystem's written blocks against the row's reference.
+
+    Informational: the budget is what fails. The reference is where a run of
+    work started from, so the blocks it has taken stay visible on every run
+    (the artoo-esp32 image's 8 free blocks are the body's scarcest resource).
+    """
+    reference = env_budget.get("fs_reference_blocks")
+    if reference is None or actual is None:
+        return
+    blocks = actual // LITTLEFS_BLOCK_SIZE
+    print(f"  {env_name} fs: {blocks} written blocks, against {reference} at "
+          f"{env_budget.get('fs_reference_at', '?')} ({blocks - reference:+d})", file=sys.stderr)
+
+
 def check_envelope(env_name, after, results):
     """Check the env's framework envelope held after `after`. Returns True if ok.
 
@@ -412,6 +459,10 @@ def main(argv=None):
             if actual_size is not None and not check_envelope(env_name, "firmware", results):
                 all_ok = False
 
+            if "embedded_pages_budget_bytes" in env_budget:
+                if actual_size is None or not check_embedded_web(env_name, env_budget, results):
+                    all_ok = False
+
             if "boot_heap_baseline_bytes" in env_budget:
                 figure = boot_heap_figure(env_name, budgets) if actual_size is not None else None
                 if not check_boot_heap(env_name, env_budget, figure, results):
@@ -427,9 +478,10 @@ def main(argv=None):
 
             # Measured even when the firmware build failed: the two artifacts are
             # independent, and a broken build must not hide a filesystem regression.
-            if not check_one("fs", env_name, filesystem_image_bytes(env_name, budgets),
-                             fs_budget_bytes, fs_ceiling_bytes, results):
+            fs_bytes = filesystem_image_bytes(env_name, budgets)
+            if not check_one("fs", env_name, fs_bytes, fs_budget_bytes, fs_ceiling_bytes, results):
                 all_ok = False
+            report_fs_reference(env_name, env_budget, fs_bytes)
 
             # Whatever buildfs returned: a half-run rebuild of the pool exits 0,
             # and one that failed may still have reinstalled the pristine libs.

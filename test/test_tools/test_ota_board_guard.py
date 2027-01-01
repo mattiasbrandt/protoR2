@@ -112,6 +112,36 @@ class EnvToBoardMappingTest(unittest.TestCase):
         )
 
 
+class DomeFirmwareBoardTest(unittest.TestCase):
+    """A dome env is refused against either body board, a body env against the
+    dome, and a match proceeds (ADR 0072)."""
+
+    def enforce(self, env_name, reported_board):
+        body = json.dumps({"board": reported_board}).encode("utf-8")
+        original = GUARD.urllib.request.urlopen
+        GUARD.urllib.request.urlopen = fake_urlopen_returning(200, body)
+        try:
+            return GUARD.enforce_board_match(env_name, "10.0.0.60", timeout_seconds=1.0)
+        finally:
+            GUARD.urllib.request.urlopen = original
+
+    def test_a_dome_env_is_refused_against_either_body_board(self):
+        for body_board in (GUARD.BOARD_ARTOO_ESP32, GUARD.BOARD_FIREBEETLE2):
+            with self.subTest(board=body_board):
+                with self.assertRaises(GUARD.OtaBoardGuardError):
+                    self.enforce("astropixels", body_board)
+
+    def test_a_body_env_is_refused_against_the_dome(self):
+        for body_env in ("artoo_esp32", "artoo_esp32_ota", "firebeetle2_ota"):
+            with self.subTest(env=body_env):
+                with self.assertRaises(GUARD.OtaBoardGuardError):
+                    self.enforce(body_env, GUARD.BOARD_ASTROPIXELS)
+
+    def test_a_match_proceeds(self):
+        self.assertEqual(GUARD.BOARD_ASTROPIXELS, self.enforce("astropixels", "astropixels"))
+        self.assertEqual(GUARD.BOARD_ARTOO_ESP32, self.enforce("artoo_esp32_ota", "artoo_esp32"))
+
+
 class FetchReportedBoardTest(unittest.TestCase):
     """Every non-answer refuses; only a clean 200 with a string board proceeds."""
 
