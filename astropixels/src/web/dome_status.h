@@ -20,7 +20,7 @@
 #include "version_stamp.h"
 
 // What the last firmware upload came to, as `uploadOutcome` names it.
-enum class DomeUploadOutcome : uint8_t { kNone, kComplete, kOversize, kFailed, kNoImage };
+enum class DomeUploadOutcome : uint8_t { kNone, kComplete, kOversize, kFailed, kNoImage, kWrongFirmware };
 
 const char* domeUploadOutcomeWord(DomeUploadOutcome outcome);
 

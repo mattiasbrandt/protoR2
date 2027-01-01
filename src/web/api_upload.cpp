@@ -5,6 +5,10 @@
 //   POST /upload/firmware    - firmware image (U_FLASH)
 //   POST /upload/filesystem  - LittleFS image (U_SPIFFS)
 //
+// Both firmwares build this file (ADR 0072). A firmware image's identity is
+// read at its first chunk, before Update begins, and one that
+// uploadFirmwareAllowed() turns away never reaches the flash.
+//
 // Split out of api_system.cpp when ported. These land early in the migration
 // on purpose: without a working HTTP upload path, later work needs a physical
 // serial reflash rather than an over-the-air one.
@@ -45,11 +49,18 @@ struct UploadSession {
     // parser abandoned leaves every one of them untouched, which is also what
     // an empty POST leaves. Kept separately so the two can be told apart.
     bool sawChunk;
+    ImageFirmware file;  // what a kWrongFirmware image read as
 };
 
 UploadSession s_firmwareSession = {};
 UploadOutcome s_lastFirmwareOutcome = UploadOutcome::kInProgress;
 UploadSession s_filesystemSession = {};
+
+// Which firmware this image is, from its own marker: the rule in
+// uploadFirmwareAllowed() depends on it.
+ImageFirmware selfFirmware() {
+    return imageMarkerRead(kImageMarker.text, sizeof(kImageMarker.text)).firmware;
+}
 
 size_t firmwarePartitionSize() {
     const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
@@ -67,6 +78,7 @@ void beginSession(UploadSession& session) {
     session.bytesWritten = 0;
     session.minHeapFree = heapReadInternalDataFree();
     session.startMs = millis();
+    session.file = ImageFirmware::kUnknown;
 }
 
 void observeHeap(UploadSession& session) {
@@ -94,6 +106,17 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
                          (unsigned)contentLength, (unsigned)partitionSize);
             session.outcome = UploadOutcome::kRejectedOversize;
             return;
+        }
+
+        if (target == UploadTarget::kFirmware) {
+            const ImageFirmware file = imageIdentityRead(data, len).firmware;
+            if (!uploadFirmwareAllowed(selfFirmware(), file)) {
+                PA_LOG_WARN(TAG, "firmware upload refused: the file is %s, this controller runs %s",
+                            imageFirmwareName(file), imageFirmwareName(selfFirmware()));
+                session.outcome = UploadOutcome::kWrongFirmware;
+                session.file = file;
+                return;
+            }
         }
 
         PA_LOG_INFO(TAG, "OTA %s upload started: %s (%u bytes incl. multipart framing)", label,
@@ -187,7 +210,9 @@ UploadOutcome handleUploadDone(UploadSession& session, UploadTarget target, cons
     }
 
     if (effective != UploadOutcome::kComplete) {
-        const UploadResponse response = uploadFailureResponse(target, effective);
+        const UploadResponse response = effective == UploadOutcome::kWrongFirmware
+                                            ? uploadWrongFirmwareResponse(session.file)
+                                            : uploadFailureResponse(target, effective);
         PA_LOG_ERROR(TAG, "POST /upload/%s failed with %d", label, response.code);
         req.send(response.code, "application/json", response.body);
         return effective;

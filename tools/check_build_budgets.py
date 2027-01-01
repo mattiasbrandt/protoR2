@@ -26,6 +26,11 @@ lines and the log's path. The script used to discard that output, so CI said
 only "pio run exited with code 1" for weeks while the firebeetle2 build was
 red on main (#473).
 
+After each env's firmware build its image is read with
+tools/check_image_identity.py and must name the firmware the env builds
+(protor2astropixels for the dome's env, protor2 for every other), so a build
+that lost its image marker fails here.
+
 After each env's firmware build, and again after its `buildfs`, the env's
 framework envelope is checked (tools/check_framework_envelope.py): a `buildfs`
 can half-run the shared pool's rebuild and exit 0 with the budget still
@@ -47,6 +52,8 @@ import sys
 from pathlib import Path
 
 import check_framework_envelope  # tools/, beside this script
+import check_image_identity  # tools/, beside this script
+import ota_board_guard  # tools/, beside this script: which firmware an env builds
 import pio_lock  # tools/, beside this script
 import slice_verify  # tools/, beside this script: the boot heap arithmetic
 
@@ -172,6 +179,23 @@ def build_environment(env_name, budgets):
         if not bin_file.exists():
             print(f"  FAILED: No firmware.bin found at {bin_file}", file=sys.stderr)
             return None
+
+        # Read here, straight after the env's own build: building the next env
+        # deletes this one's build directory, so no later step sees both images.
+        expected = (
+            check_image_identity.PROTOR2ASTROPIXELS
+            if ota_board_guard.env_builds_dome_firmware(env_name)
+            else check_image_identity.PROTOR2
+        )
+        firmware, version = check_image_identity.read_file_identity(bin_file)
+        if firmware != expected:
+            print(
+                f"  FAILED: {bin_file} reads as {firmware}, expected {expected} "
+                "(tools/check_image_identity.py)",
+                file=sys.stderr,
+            )
+            return None
+        print(f"  image identity: {firmware} {version}", file=sys.stderr)
 
         size = bin_file.stat().st_size
         print(f"  OK: {size} bytes", file=sys.stderr)

@@ -19,6 +19,8 @@ const char* domeUploadOutcomeWord(DomeUploadOutcome outcome) {
             return "failed";
         case DomeUploadOutcome::kNoImage:
             return "no image";
+        case DomeUploadOutcome::kWrongFirmware:
+            return "wrong firmware";
         case DomeUploadOutcome::kNone:
         default:
             return "none";

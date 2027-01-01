@@ -17,6 +17,7 @@
 #include <stdio.h>
 
 #include "dome_result.h"
+#include "image_identity.h"
 #include "web_request.h"
 
 // Which flash partition an upload is destined for.
@@ -30,6 +31,7 @@ enum class UploadOutcome : uint8_t {
     kFailed,           // Update refused to begin, write, or finalize
     kNoImage,          // the request carried no image to write
     kBodyNotParsed,    // a body arrived, and none of it reached the updater
+    kWrongFirmware,    // the image is the other controller's firmware, or not known here
     kComplete,         // written and finalized
 };
 
@@ -114,6 +116,7 @@ inline UploadOutcome uploadEffectiveOutcome(UploadOutcome recorded, bool sawChun
 #define PA_UPLOAD_RESULT_TOO_LONG "too long"
 #define PA_UPLOAD_RESULT_BLOCKED "blocked"
 #define PA_UPLOAD_WHY_MEMORY "memory"
+#define PA_UPLOAD_WHY_WRONG_FIRMWARE "wrong firmware"
 static_assert(domeWordEquals(PA_UPLOAD_RESULT_OK, kDomeResultWords[(size_t)DomeResult::kOk]),
               "spelt as dome_result.h");
 static_assert(domeWordEquals(PA_UPLOAD_RESULT_BAD_VALUE, kDomeResultWords[(size_t)DomeResult::kBadValue]),
@@ -124,6 +127,24 @@ static_assert(domeWordEquals(PA_UPLOAD_RESULT_BLOCKED, kDomeResultWords[(size_t)
               "spelt as dome_result.h");
 static_assert(domeWordEquals(PA_UPLOAD_WHY_MEMORY, kDomeWhyWords[(size_t)DomeWhy::kMemory]),
               "spelt as dome_result.h");
+static_assert(domeWordEquals(PA_UPLOAD_WHY_WRONG_FIRMWARE,
+                             kDomeWhyWords[(size_t)DomeWhy::kWrongFirmware]),
+              "spelt as dome_result.h");
+
+// Whether a firmware upload may go on, from the image's own identity
+// (include/image_identity.h) read at its first chunk, before Update begins.
+//
+//   - protoR2astropixels takes only protoR2astropixels: a body image would
+//     drive the dome's pins with the body's pin map.
+//   - protoR2 refuses only protoR2astropixels. Its own images install as
+//     before, and so does an unknown one, so a body build from before the
+//     marker still installs.
+inline bool uploadFirmwareAllowed(ImageFirmware self, ImageFirmware file) {
+    if (self == ImageFirmware::kProtor2Astropixels) {
+        return file == ImageFirmware::kProtor2Astropixels;
+    }
+    return file != ImageFirmware::kProtor2Astropixels;
+}
 
 // The response a failed upload earns. Bodies are JSON because
 // data/firmware.js reads its operator-facing message out of the "error" field,
@@ -135,7 +156,34 @@ struct UploadResponse {
     const char* body;
 };
 
+// The refusal of a firmware image uploadFirmwareAllowed() turned away, with
+// what the file is in `is`. 400: the file is the builder's to change.
+inline UploadResponse uploadWrongFirmwareResponse(ImageFirmware file) {
+    if (file == ImageFirmware::kProtor2Astropixels) {
+        return UploadResponse{400,
+                              "{\"ok\":false,\"error\":\"this is the dome's firmware, not the "
+                              "body's\",\"result\":\"" PA_UPLOAD_RESULT_BLOCKED
+                              "\",\"why\":\"" PA_UPLOAD_WHY_WRONG_FIRMWARE
+                              "\",\"is\":\"protor2astropixels\"}"};
+    }
+    if (file == ImageFirmware::kProtor2) {
+        return UploadResponse{400,
+                              "{\"ok\":false,\"error\":\"this is the body's firmware, not "
+                              "protoR2astropixels\",\"result\":\"" PA_UPLOAD_RESULT_BLOCKED
+                              "\",\"why\":\"" PA_UPLOAD_WHY_WRONG_FIRMWARE "\",\"is\":\"protor2\"}"};
+    }
+    return UploadResponse{400,
+                          "{\"ok\":false,\"error\":\"this is not protoR2astropixels "
+                          "firmware\",\"result\":\"" PA_UPLOAD_RESULT_BLOCKED
+                          "\",\"why\":\"" PA_UPLOAD_WHY_WRONG_FIRMWARE "\",\"is\":\"unknown\"}"};
+}
+
 inline UploadResponse uploadFailureResponse(UploadTarget target, UploadOutcome outcome) {
+    if (outcome == UploadOutcome::kWrongFirmware) {
+        // The handler answers with the file it read (uploadWrongFirmwareResponse);
+        // without it, the file is unknown.
+        return uploadWrongFirmwareResponse(ImageFirmware::kUnknown);
+    }
     if (outcome == UploadOutcome::kNoImage) {
         // A POST that delivered no image must not read as a successful flash.
         // It reached this endpoint, so answering 200 would reboot the

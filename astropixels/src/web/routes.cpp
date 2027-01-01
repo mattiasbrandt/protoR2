@@ -65,6 +65,8 @@ DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
             return DomeUploadOutcome::kOversize;
         case UploadOutcome::kNoImage:
             return DomeUploadOutcome::kNoImage;
+        case UploadOutcome::kWrongFirmware:
+            return DomeUploadOutcome::kWrongFirmware;
         case UploadOutcome::kFailed:
         case UploadOutcome::kBodyNotParsed:
             return DomeUploadOutcome::kFailed;
