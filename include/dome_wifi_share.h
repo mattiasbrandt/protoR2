@@ -70,6 +70,10 @@ bool domeWifiShareLineDue(const DomeWifiShare& share);
 // is on the wire.
 size_t domeWifiShareNextLine(DomeWifiShare& share, char* out, size_t outSize, uint32_t nowMs);
 
+// Clears a buffer that held a share line or a credential, in a way the
+// compiler keeps.
+void domeWifiShareWipe(void* buffer, size_t size);
+
 // The share could not go on: the link left the slip ring.
 void domeWifiShareGiveUp(DomeWifiShare& share, uint32_t nowMs);
 

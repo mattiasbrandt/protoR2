@@ -128,6 +128,96 @@ void captureStatusHeapReadings(StatusJsonInputs* in) {
     in->heapLargest8bit = heapReadBufferLargest();
 }
 
+namespace {
+
+// A small writer for formatDomePeerStatus(): no printf and no buffer of its
+// own, so the chunk adds no frame to the status builder's measured chain
+// (WebEvents, tools/task_stack_recipes.json) beyond its own few words.
+struct ChunkWriter {
+    char* out;
+    size_t size;
+    size_t used;
+    bool fits;
+
+    void text(const char* s) {
+        while (*s != '\0') {
+            if (used + 1 >= size) {
+                fits = false;
+                return;
+            }
+            out[used++] = *s++;
+        }
+        out[used] = '\0';
+    }
+
+    void number(uint32_t value) {
+        char digits[10];
+        size_t n = 0;
+        do {
+            digits[n++] = (char)('0' + value % 10);
+            value /= 10;
+        } while (value != 0);
+        while (n > 0) {
+            const char one[2] = {digits[--n], '\0'};
+            text(one);
+        }
+    }
+};
+
+}  // namespace
+
+size_t __attribute__((noinline)) formatDomePeerStatus(char* out, size_t outSize, const DomePeerView& peer,
+                                                      const DomeWifiShareView& share) {
+    if (out == nullptr || outSize == 0) {
+        return 0;
+    }
+    ChunkWriter w = {out, outSize, 0, true};
+    out[0] = '\0';
+    if (peer.seen && peer.firmware != nullptr) {
+        w.text(",\"firmware\":\"");
+        w.text(peer.firmware);
+        w.text("\"");
+    }
+    w.text(",\"serves_sections\":");
+    w.text(peer.servesSections ? "true" : "false");
+    // The version holds a version word's characters only, and the WiFi word
+    // is one of dome_link_lines.h's (include/dome_peer.h): nothing to escape.
+    w.text(",\"version\":\"");
+    w.text(peer.seen ? peer.version : "");
+    w.text("\",\"wifi\":\"");
+    w.text(peer.seen ? domeLinkWifiWord(peer.wifi) : "");
+    w.text("\",\"address\":\"");
+    if (peer.addressKnown) {
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            w.number((peer.address >> shift) & 0xFFu);
+            if (shift > 0) {
+                w.text(".");
+            }
+        }
+    }
+    // Each age -1 while there is nothing to be old.
+    w.text("\",\"address_age_ms\":");
+    if (peer.addressKnown) {
+        w.number(peer.addressAgeMs);
+    } else {
+        w.text("-1");
+    }
+    w.text(",\"wifiShare\":\"");
+    w.text(share.word != nullptr ? share.word : "idle");
+    w.text("\",\"wifi_share_age_ms\":");
+    if (share.hasAge) {
+        w.number(share.ageMs);
+    } else {
+        w.text("-1");
+    }
+    w.text("}");
+    if (!w.fits) {
+        out[0] = '\0';
+        return 0;
+    }
+    return w.used;
+}
+
 bool formatStatusJson(char* buffer, size_t bufferSize, const StatusJsonInputs& in) {
     if (buffer == nullptr || bufferSize == 0) {
         return false;
@@ -556,14 +646,20 @@ bool formatStatusJson(char* buffer, size_t bufferSize, const StatusJsonInputs& i
             }
             snprintf(dlDetail, sizeof(dlDetail), "transport=%s, uart_owned=%s", dlTransport,
                      in.domeUartOwner == DOME_UART_DOME ? "true" : "false");
+            // Left open: the dome peer's keys follow in this same buffer,
+            // with the closing brace (#639). 384 B holds either chunk at its
+            // widest (STATUS_JSON_DOME_PEER_MAX).
             char dlBuf[384];
+            static_assert(sizeof(dlBuf) >= STATUS_JSON_DOME_PEER_MAX, "dlBuf holds the dome peer's keys");
             snprintf(dlBuf, sizeof(dlBuf),
                      ",\"dome_link\":{\"state\":\"%s\",\"transport\":\"%s\",\"detail\":\"%s\",\"hb_tx\":%lu,\"hb_rx\":%lu"
-                     ",\"rx_overflow\":%lu,\"rx_unknown\":%lu,\"last_rx_ms\":%ld,\"uart_owner\":\"%s\",\"uart_owned_by_dome\":%s}",
+                     ",\"rx_overflow\":%lu,\"rx_unknown\":%lu,\"last_rx_ms\":%ld,\"uart_owner\":\"%s\",\"uart_owned_by_dome\":%s",
                      dlState, dlTransport, dlDetail, (unsigned long)in.bodyHbTx,
                      (unsigned long)in.domeHbRx, (unsigned long)in.domeRxOverflowCount,
                      (unsigned long)in.domeRxUnknownCount, (long)lastRxMs, dlUartOwner,
                      in.domeUartOwner == DOME_UART_DOME ? "true" : "false");
+            ok = appendJsonChunk(pos, remaining, dlBuf) && ok;
+            ok = formatDomePeerStatus(dlBuf, sizeof(dlBuf), in.domePeer, in.domeWifiShare) > 0 && ok;
             ok = appendJsonChunk(pos, remaining, dlBuf) && ok;
         }
 

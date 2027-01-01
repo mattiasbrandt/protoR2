@@ -30,6 +30,7 @@
 #include "../../include/reset_reason.h"
 #include "../../include/config.h"
 #include "../../include/config_cache.h"
+#include "../../include/dome_link.h"  // domeLinkPeerRead(), domeLinkWifiShareRead()
 #include "../../include/failed_alloc_tracker.h"
 #include "../../include/heap_reading.h"
 #include "../../include/api_aux_led.h"  // LitWireReading, formatLitWiresJson()
@@ -279,7 +280,13 @@ static void captureStatusJsonInputs(StatusJsonInputs* in) {
         ++in->litWireCount;
     }
     taskEXIT_CRITICAL(&robotStateMux);
+    // What the dome says it is, under DomeLinkTask's own lock, not the one
+    // above (include/dome_link.h).
+    domeLinkPeerRead(&in->domePeer);
+    DomeWifiShare share = {};
+    domeLinkWifiShareRead(&share);
     in->uptimeMs = millis();
+    domeWifiShareViewOf(share, in->uptimeMs, &in->domeWifiShare);
     // Which reading each heap key is, and why each of the next two is
     // published, is said where they are written (src/web/status_json.cpp).
     captureStatusHeapReadings(in);

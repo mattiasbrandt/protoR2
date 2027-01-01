@@ -94,9 +94,12 @@ bool domeConnected() { return g_test_dome_connected; }
 // sibling audio command queue stubs, #258 - it used to be this unconditional
 // no-op, which left g_test_audio_dollar_calls/g_test_audio_last_dollar
 // declared but never written by anything.
+#include "dome_link_lines.h"  // domeLinkQueueRefuses()
 #include "dome_tx_halt.h"
+// The refusal is the firmware's own rule (include/dome_link_lines.h), so a
+// test drives the rule src/tasks/dome_link.cpp runs.
 static bool domeQueueTxAs(const char* cmd, uint8_t origin) {
-    if (!g_test_dome_tx_ok) {
+    if (!g_test_dome_tx_ok || domeLinkQueueRefuses(cmd)) {
         return false;
     }
     g_test_dome_tx_calls++;

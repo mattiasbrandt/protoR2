@@ -35,6 +35,7 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
+#include <WiFi.h>
 #include <WiFiUdp.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -46,7 +47,11 @@
 #include "dome_cue_handler.h"
 #include "dome_link_arbiter.h"
 #include "dome_link_encoding.h"
+#include "dome_link_lines.h"
+#include "dome_link_rx.h"
+#include "dome_peer.h"
 #include "dome_rx_parser.h"
+#include "dome_wifi_share.h"
 #include "logging.h"
 #include "marcduino.h"
 #include "mood.h"
@@ -79,11 +84,6 @@ constexpr uint8_t     kRxBufLen         = 64;
 #endif
 constexpr size_t      kDomeLayoutCacheCapacity = PA_DOME_LAYOUT_CACHE_BYTES;
 constexpr uint32_t    kDomeLayoutRefreshMinIntervalMs = 30000;  // Don't refresh more than every 30s
-
-enum DomeRxSource : uint8_t {
-    DOME_RX_UART = 0,
-    DOME_RX_WIFI = 1,
-};
 
 // Dome layout cache: stores the JSON response from /api/dome/layout.
 // Thread-safe access protected by cacheMux.
@@ -150,18 +150,6 @@ static void incrementDomeRxUnknown() {
     taskEXIT_CRITICAL(&robotStateMux);
 }
 
-static void recordHeartbeatRx(uint32_t nowMs, DomeRxSource source) {
-    taskENTER_CRITICAL(&robotStateMux);
-    robotState.domeLastSeenMs = nowMs;
-    if (source == DOME_RX_UART) {
-        robotState.domeLastSeenUartMs = nowMs;
-    } else {
-        robotState.domeLastSeenWifiMs = nowMs;
-    }
-    robotState.domeHbRx++;
-    taskEXIT_CRITICAL(&robotStateMux);
-}
-
 static bool acquireDomeUart() {
     if (s_uartOwned) {
         return true;
@@ -201,6 +189,31 @@ static void releaseUartToAudioRx() {
                  PIN_AUDIO_RX);
 }
 #endif  // !PA_CAP_DEDICATED_AUDIO_UART
+
+// The slip ring's one estimate of when its wire is idle (domeUartBusyUntilMs()).
+static volatile uint32_t s_uartBusyUntilMs = 0;
+
+// The one function that writes the slip ring: the probe, sleep sync, queued
+// commands, the heartbeat, #PAID and the WiFi share's lines. line comes
+// without its CR, which this adds, and it logs nothing: a share line carries
+// a credential, so each caller says what it sent. False, and nothing
+// written, while the dome link does not own the UART.
+static bool domeUartWrite(const char* line) {
+    if (!s_uartOwned || line == nullptr) {
+        return false;
+    }
+    const size_t len = strlen(line);
+    s_domeSerial.write(reinterpret_cast<const uint8_t*>(line), len);
+    s_domeSerial.write('\r');
+    s_uartBusyUntilMs = domeLinkWireBusyUntil(s_uartBusyUntilMs, millis(), len);
+    return true;
+}
+
+// An address as include/dome_link_lines.h packs it, a << 24 | b << 16 |
+// c << 8 | d; IPAddress's own uint32_t is in network byte order.
+static uint32_t packedIpOf(const IPAddress& ip) {
+    return (uint32_t)ip[0] << 24 | (uint32_t)ip[1] << 16 | (uint32_t)ip[2] << 8 | (uint32_t)ip[3];
+}
 
 static bool readConfiguredPeerIp(IPAddress* out) {
     if (out == nullptr) {
@@ -307,8 +320,14 @@ static bool sendHeartbeatOverUdp(const IPAddress& peerIp) {
     return s_domeUdp.endPacket() == 1;
 }
 
-static bool parseDomeRxLine(const char* line, DomeRxSource source, uint32_t nowMs,
-                            bool* heartbeatSeenOut) {
+// What the dome is, and the WiFi share, as DomeLinkTask keeps them: only this
+// task writes them, and publishDomeFacts() copies them out once a pass.
+static DomePeer s_peer;
+static DomeWifiShare s_share;
+
+// Out of line, so the dome line's context stays off the task's root frame.
+static __attribute__((noinline)) bool parseDomeRxLine(const char* line, DomePeerSource source, uint32_t senderIp,
+                                                      uint32_t foundPeerIp, uint32_t nowMs, bool* heartbeatSeenOut) {
     if (heartbeatSeenOut != nullptr) {
         *heartbeatSeenOut = false;
     }
@@ -317,11 +336,16 @@ static bool parseDomeRxLine(const char* line, DomeRxSource source, uint32_t nowM
         return false;
     }
 
-    if (strncmp(line, MD_DOME_HB, 5) == 0) {
-        recordHeartbeatRx(nowMs, source);
-        if (heartbeatSeenOut != nullptr) {
-            *heartbeatSeenOut = true;
-        }
+    // The dome's own link lines first: the heartbeat, its Stop, the share's
+    // answer. None of them is a line the body does not know.
+    DomeLinkRx rx = {};
+    rx.peer = &s_peer;
+    rx.share = &s_share;
+    rx.source = source;
+    rx.senderIp = senderIp;
+    rx.foundPeerIp = foundPeerIp;
+    rx.nowMs = nowMs;
+    if (domeLinkRxLine(rx, line, heartbeatSeenOut)) {
         return true;
     }
 
@@ -398,7 +422,7 @@ static void processUartRx(uint32_t nowMs, uint32_t* inOutLastUartHeartbeatMs) {
             }
             rxBuf[rxLen] = '\0';
             bool heartbeatSeen = false;
-            parseDomeRxLine(rxBuf, DOME_RX_UART, nowMs, &heartbeatSeen);
+            parseDomeRxLine(rxBuf, DomePeerSource::kUart, 0, 0, nowMs, &heartbeatSeen);
             if (heartbeatSeen && inOutLastUartHeartbeatMs != nullptr) {
                 *inOutLastUartHeartbeatMs = nowMs;
             }
@@ -454,10 +478,15 @@ static void processUdpRx(uint32_t nowMs, DomeLinkPeerCache* peerCache) {
             --n;
         }
 
+        // The dome's facts come only from the peer this body found or was
+        // given (include/dome_peer.h): any host on the LAN can send here.
+        const IPAddress sender = s_domeUdp.remoteIP();
+        const uint32_t foundPeer =
+            peerCache != nullptr && peerCache->known ? packedIpOf(IPAddress(peerCache->ipV4)) : 0;
         bool heartbeatSeen = false;
-        parseDomeRxLine(lineBuf, DOME_RX_WIFI, nowMs, &heartbeatSeen);
+        parseDomeRxLine(lineBuf, DomePeerSource::kUdp, packedIpOf(sender), foundPeer, nowMs, &heartbeatSeen);
         if (heartbeatSeen && peerCache != nullptr) {
-            domeLinkPeerCacheHeartbeat(*peerCache, (uint32_t)s_domeUdp.remoteIP(), nowMs);
+            domeLinkPeerCacheHeartbeat(*peerCache, (uint32_t)sender, nowMs);
         }
 
         packetLen = s_domeUdp.parsePacket();
@@ -534,7 +563,11 @@ bool domeUartOwnedBy(DomeUartOwner owner) {
 // chains, under sequenceStart() (ADR 0040).
 static inline __attribute__((always_inline)) bool domeQueueTxAs(const char* cmd,
                                                                 DomeTxOrigin origin) {
-    if (!cmd || !*cmd) {
+    // The body's own link lines go past this queue, from this task alone
+    // (domeLinkQueueRefuses(), include/dome_link_lines.h). Refused without a
+    // log line: each caller reports its own outcome, and this frame stays
+    // what its measured chains allow.
+    if (!cmd || !*cmd || domeLinkQueueRefuses(cmd)) {
         return false;
     }
 
@@ -562,6 +595,68 @@ bool domeConnected() {
     uint32_t lastSeen = robotState.domeLastSeenMs;
     taskEXIT_CRITICAL(&robotStateMux);
     return lastSeen > 0 && (millis() - lastSeen) < kDomeLinkHeartbeatTimeoutMs;
+}
+
+// The copies of s_peer and s_share other tasks read, and the share request
+// they set, under one spinlock of their own.
+static portMUX_TYPE s_domeFactsMux = portMUX_INITIALIZER_UNLOCKED;
+static DomePeer s_peerShown;
+static DomeWifiShare s_shareShown;
+static bool s_shareRequested = false;
+
+static __attribute__((noinline)) void publishDomeFacts() {
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    s_peerShown = s_peer;
+    s_shareShown = s_share;
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+}
+
+// True once, for the request POST /api/dome/wifi-share set.
+static bool takeShareRequest() {
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    const bool requested = s_shareRequested;
+    s_shareRequested = false;
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+    return requested;
+}
+
+bool domeLinkPeerTakesLine(DomePeerLine kind) {
+    const uint32_t now = millis();
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    const bool takes = domePeerTakesLine(s_peerShown, kind, now);
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+    return takes;
+}
+
+void domeLinkPeerRead(DomePeerView* out) {
+    if (out == nullptr) {
+        return;
+    }
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    const DomePeer peer = s_peerShown;
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+    domePeerViewOf(peer, millis(), out);
+}
+
+bool domeLinkWifiShareRequest() {
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    const bool taken = !s_shareRequested;
+    s_shareRequested = true;
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+    return taken;
+}
+
+void domeLinkWifiShareRead(DomeWifiShare* out) {
+    if (out == nullptr) {
+        return;
+    }
+    taskENTER_CRITICAL(&s_domeFactsMux);
+    *out = s_shareShown;
+    taskEXIT_CRITICAL(&s_domeFactsMux);
+}
+
+uint32_t domeUartBusyUntilMs() {
+    return s_uartBusyUntilMs;
 }
 
 // -----------------------------------------------------------------------------
@@ -805,6 +900,57 @@ static __attribute__((noinline)) bool txHeldByHaltNow(const DomeTxCmd& cmd) {
     return true;
 }
 
+// The body's own address, for #PAID: its station's on a joined network, else
+// the one it hosts. 0 while it has neither.
+static uint32_t bodyOwnIp() {
+    if (networkManagerStationConnected()) {
+        return packedIpOf(WiFi.localIP());
+    }
+    const wifi_mode_t mode = WiFi.getMode();
+    if (mode == WIFI_AP || mode == WIFI_AP_STA) {
+        return packedIpOf(WiFi.softAPIP());
+    }
+    return 0;
+}
+
+// What the dome peer module says, into the Arbiter's inputs. Out of line,
+// off the task's root frame.
+static __attribute__((noinline)) void gatherPeerInputs(DomeLinkArbiterInputs* inp, uint32_t nowMs) {
+    inp->shareLineDue = domeWifiShareLineDue(s_share);
+    inp->domeTakesPaId = domePeerTakesLine(s_peer, DomePeerLine::kPaId, nowMs);
+    // Only a dome that takes #PAID needs the body's address.
+    inp->bodyIp = inp->domeTakesPaId ? bodyOwnIp() : 0;
+    inp->domeIp = s_peer.address;
+}
+
+// #PAID,ip=<own address>,host=<resolved mDNS name>, on the slip ring. A name
+// the line cannot carry is left out, and the address still goes.
+static __attribute__((noinline)) void sendPaId(uint32_t bodyIp) {
+    DomeLinkPaId id = {};
+    id.ip = bodyIp;
+    configCacheResolvedMdnsHostname(id.host, sizeof(id.host));
+    char line[kDomeLinkLineMax + 1];
+    if (domeLinkWritePaId(line, sizeof(line), id) == 0) {
+        id.host[0] = '\0';
+        if (domeLinkWritePaId(line, sizeof(line), id) == 0) {
+            return;
+        }
+    }
+    if (domeUartWrite(line)) {
+        PA_LOG_DEBUG(TAG, "TX UART: %s", line);
+    }
+}
+
+// The pass's one WiFi share line, written and wiped. Logged by nobody here:
+// domeWifiShareNextLine() logs the share's one line once it has all gone.
+static __attribute__((noinline)) void sendShareLine(uint32_t nowMs) {
+    char line[kDomeLinkShareLineMax + 1];
+    if (domeWifiShareNextLine(s_share, line, sizeof(line), nowMs) > 0 && !domeUartWrite(line)) {
+        domeWifiShareGiveUp(s_share, nowMs);
+    }
+    domeWifiShareWipe(line, sizeof(line));
+}
+
 // -----------------------------------------------------------------------------
 // domeLinkTask()
 // -----------------------------------------------------------------------------
@@ -884,6 +1030,11 @@ void domeLinkTask(void* pvParameters) {
             inp.bodySleeping = robotState.sleepMode;
             taskEXIT_CRITICAL(&robotStateMux);
         }
+        if (takeShareRequest()) {
+            domeWifiShareStart(s_share, now);
+        }
+        inp.commandQueued = uxQueueMessagesWaiting(domeTxQueue) > 0;
+        gatherPeerInputs(&inp, now);
 
         DomeLinkArbiterActions act = domeLinkArbiterStep(arbiter, inp);
 
@@ -891,8 +1042,7 @@ void domeLinkTask(void* pvParameters) {
         if (act.acquireUart) {
             acquireDomeUart();
         }
-        if (act.sendUartProbe) {
-            s_domeSerial.print(MD_BODY_HB);
+        if (act.sendUartProbe && domeUartWrite(kDomeLinkHeadPaHb)) {
             PA_LOG_DEBUG(TAG, "UART probe: sent #PAHB, waiting %u ms for #APHB",
                          (unsigned)kDomeLinkUartProbeWindowMs);
         }
@@ -930,59 +1080,71 @@ void domeLinkTask(void* pvParameters) {
             clearDomeLayoutRefreshRequested();
         }
 
-        // Sleep-sync action from arbiter.
-        if (act.sleepSync != SleepSyncAction::None) {
-            const char* sleepCmd = (act.sleepSync == SleepSyncAction::SendSleep)
-                                       ? MD_BODY_SLEEP
-                                       : MD_BODY_WAKE;
-            const bool  sleeping = (act.sleepSync == SleepSyncAction::SendSleep);
-
-            if (act.txRoute == DOME_LINK_TRANSPORT_UART && s_uartOwned) {
-                s_domeSerial.print(sleepCmd);
-                PA_LOG_INFO(TAG, "TX UART sleep sync: %s", sleeping ? "sleep" : "wake");
-            } else if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
-                if (sendCommandOverWifi(peerIp, sleepCmd)) {
-                    PA_LOG_INFO(TAG, "TX WiFi sleep sync (%s): %s",
-                                peerManual ? "manual-ip" : "mdns",
-                                sleeping ? "sleep" : "wake");
+        // What this pass sends, in the Arbiter's order, on its route.
+        if (act.abortShare) {
+            domeWifiShareGiveUp(s_share, now);
+        }
+        for (uint8_t i = 0; i < act.sendCount; i++) {
+            switch (act.sends[i]) {
+                case DomeLinkSend::kSleepSync: {
+                    const bool sleeping = (act.sleepSync == SleepSyncAction::SendSleep);
+                    if (act.txRoute == DOME_LINK_TRANSPORT_UART) {
+                        if (domeUartWrite(sleeping ? "#PASL" : "#PAWU")) {
+                            PA_LOG_INFO(TAG, "TX UART sleep sync: %s", sleeping ? "sleep" : "wake");
+                        }
+                    } else if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
+                        if (sendCommandOverWifi(peerIp, sleeping ? MD_BODY_SLEEP : MD_BODY_WAKE)) {
+                            PA_LOG_INFO(TAG, "TX WiFi sleep sync (%s): %s",
+                                        peerManual ? "manual-ip" : "mdns",
+                                        sleeping ? "sleep" : "wake");
+                        }
+                    }
+                    break;
                 }
-            }
-        }
-
-        // Queue drain. A Sequence Coordinator panel command is dropped while
-        // either halt holds, read as it is now, so one it queued just before
-        // the halt landed does not move a panel after it (#502).
-        DomeTxCmd& txCmd = s_txCmd;
-        while (xQueueReceive(domeTxQueue, &txCmd, 0) == pdTRUE) {
-            if (txHeldByHaltNow(txCmd)) {
-                continue;
-            }
-            if (act.txRoute == DOME_LINK_TRANSPORT_UART && s_uartOwned) {
-                s_domeSerial.print(txCmd.buf);
-                s_domeSerial.print('\r');
-                PA_LOG_DEBUG(TAG, "TX UART: %s", txCmd.buf);
-                continue;
-            }
-            if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
-                sendCommandOverWifi(peerIp, txCmd.buf);
-                continue;
-            }
-            PA_LOG_WARN(TAG, "TX dropped (no active transport): %s", txCmd.buf);
-        }
-
-        // Heartbeat TX.
-        if (act.sendHeartbeat) {
-            if (act.txRoute == DOME_LINK_TRANSPORT_UART && s_uartOwned) {
-                s_domeSerial.print(MD_BODY_HB);
-                incrementBodyHeartbeatTx();
-                PA_LOG_DEBUG(TAG, "TX UART heartbeat");
-            } else if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
-                if (sendHeartbeatOverUdp(peerIp)) {
-                    incrementBodyHeartbeatTx();
-                    PA_LOG_DEBUG(TAG, "TX WiFi heartbeat (%s)", peerManual ? "manual-ip" : "mdns");
+                case DomeLinkSend::kCommand: {
+                    // One command. A Sequence Coordinator panel command is
+                    // dropped while either halt holds, read as it is now, so
+                    // one it queued just before the halt landed does not move
+                    // a panel after it (#502); a dropped one does not use up
+                    // the pass's command.
+                    DomeTxCmd& txCmd = s_txCmd;
+                    while (xQueueReceive(domeTxQueue, &txCmd, 0) == pdTRUE) {
+                        if (txHeldByHaltNow(txCmd)) {
+                            continue;
+                        }
+                        if (act.txRoute == DOME_LINK_TRANSPORT_UART && domeUartWrite(txCmd.buf)) {
+                            PA_LOG_DEBUG(TAG, "TX UART: %s", txCmd.buf);
+                        } else if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
+                            sendCommandOverWifi(peerIp, txCmd.buf);
+                        } else {
+                            PA_LOG_WARN(TAG, "TX dropped (no active transport): %s", txCmd.buf);
+                        }
+                        break;
+                    }
+                    break;
                 }
+                case DomeLinkSend::kShareLine:
+                    sendShareLine(now);
+                    break;
+                case DomeLinkSend::kHeartbeat:
+                    if (act.txRoute == DOME_LINK_TRANSPORT_UART) {
+                        if (domeUartWrite(kDomeLinkHeadPaHb)) {
+                            incrementBodyHeartbeatTx();
+                            PA_LOG_DEBUG(TAG, "TX UART heartbeat");
+                        }
+                    } else if (act.txRoute == DOME_LINK_TRANSPORT_WIFI && staConnected && peerKnown) {
+                        if (sendHeartbeatOverUdp(peerIp)) {
+                            incrementBodyHeartbeatTx();
+                            PA_LOG_DEBUG(TAG, "TX WiFi heartbeat (%s)", peerManual ? "manual-ip" : "mdns");
+                        }
+                    }
+                    break;
+                case DomeLinkSend::kPaId:
+                    sendPaId(inp.bodyIp);
+                    break;
             }
         }
+        publishDomeFacts();
 
         vTaskDelay(pdMS_TO_TICKS(10));
     }

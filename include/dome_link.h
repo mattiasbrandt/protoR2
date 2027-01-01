@@ -10,13 +10,18 @@
 // over slip ring to AstroPixelsPlus.
 //
 // Responsibilities:
-//   TX  --  drain domeTxQueue and write ASCII commands to the dome UART; send
-//        #PAHB\r heartbeat to dome at 1 Hz.
-//   RX  --  read CR-terminated lines from the dome UART; intercept #APHB
-//        heartbeat; route remaining commands through the Marcduino body parser
-//        (parseMarcduinoCommand) which dispatches to AudioTask / ServoTask.
+//   TX  --  each pass sends what the Arbiter's step says, in its order
+//        (include/dome_link_arbiter.h): sleep sync, one command from
+//        domeTxQueue, the #PAHB heartbeat at 1 Hz, and #PAID to a dome that
+//        takes it. A WiFi share line takes the command's place.
+//   RX  --  read CR-terminated lines from the dome UART; the dome's own link
+//        lines (#APHB, #APST, #APWF) go to include/dome_link_rx.h, and the
+//        rest through the Marcduino body parser (parseMarcduinoCommand) which
+//        dispatches to AudioTask / ServoTask.
 //   DomeLinkTask is the sole writer for dome-bound Marcduino TX; callers must
-//   enqueue via domeQueueTx() and never write the dome UART directly.
+//   enqueue via domeQueueTx() and never write the dome UART directly. Inside
+//   the task every slip-ring write goes through domeUartWrite(), which keeps
+//   the one estimate of when the wire is idle (domeUartBusyUntilMs()).
 //
 // UART ownership contract -- board-dependent, keyed on PA_CAP_DEDICATED_AUDIO_UART:
 //   - Capability 0 (artoo-esp32, three HP UARTs): the audio module's RX shares
@@ -46,6 +51,8 @@
 // dependency directly rather than letting a header reshuffle silently turn a
 // #if into "capability absent".
 #include "config.h"
+#include "dome_peer.h"        // DomePeerLine, DomePeerView
+#include "dome_wifi_share.h"  // DomeWifiShare
 #include "robot_state.h"
 
 // Status of the dome layout cache
@@ -88,7 +95,10 @@ void domeLinkTask(void* pvParameters);
 // domeQueueTx()
 // Non-blocking enqueue of a Marcduino command for TX to the dome.
 // cmd should NOT include the trailing \r  --  DomeLinkTask appends it.
-// Returns true if enqueued, false if queue was full.
+// Returns true if enqueued, false if queue was full, or if the line is one only
+// DomeLinkTask itself writes: a body-to-dome link line (#PAID, #PAWF, #PAHB,
+// by whole head) or a line with a control character inside it
+// (domeLinkQueueRefuses(), include/dome_link_lines.h).
 // Safe to call from any task with timeout 0.
 // -----------------------------------------------------------------------------
 bool domeQueueTx(const char* cmd);
@@ -101,6 +111,34 @@ bool domeQueueTxFromCoordinator(const char* cmd);
 
 // True when a dome heartbeat has been seen within the timeout window.
 bool domeConnected();
+
+// -----------------------------------------------------------------------------
+// What DomeLinkTask knows of the dome (include/dome_peer.h), from the copy it
+// publishes after every pass. Any task; short critical sections, no blocking.
+// -----------------------------------------------------------------------------
+
+// Whether the dome takes a new link line of this kind now.
+bool domeLinkPeerTakesLine(DomePeerLine kind);
+
+// /api/status dome_link's dome peer keys.
+void domeLinkPeerRead(DomePeerView* out);
+
+// -----------------------------------------------------------------------------
+// The WiFi share (include/dome_wifi_share.h). POST /api/dome/wifi-share asks
+// domeWifiShareRefusal() first, then sets the one-shot request DomeLinkTask
+// takes on its next pass. False when a request already waits.
+// -----------------------------------------------------------------------------
+bool domeLinkWifiShareRequest();
+
+// The share as DomeLinkTask last published it.
+void domeLinkWifiShareRead(DomeWifiShare* out);
+
+// -----------------------------------------------------------------------------
+// When the slip ring's wire is idle, by the one estimate domeUartWrite() keeps
+// (domeLinkWireBusyUntil(), include/dome_link_arbiter.h): millis() at which
+// the last line written is off the wire. DomeLinkTask only.
+// -----------------------------------------------------------------------------
+uint32_t domeUartBusyUntilMs();
 
 // Dome layout cache accessors (thread-safe, non-blocking).
 

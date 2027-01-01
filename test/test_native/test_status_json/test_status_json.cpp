@@ -232,6 +232,20 @@ StatusJsonInputs widestInputs() {
     in.bodyHbTx = UINT32_MAX;
     in.domeRxOverflowCount = UINT32_MAX;
     in.domeRxUnknownCount = UINT32_MAX;
+    // What the dome says it is, at its widest (#639): the longer firmware
+    // word, "false", a full version, the longest WiFi word, a full address,
+    // and both ages at their widest.
+    in.domePeer.seen = true;
+    in.domePeer.firmware = "protor2astropixels";
+    in.domePeer.servesSections = false;
+    memset(in.domePeer.version, '9', sizeof(in.domePeer.version) - 1);
+    in.domePeer.wifi = DomeLinkWifi::kNoIp;
+    in.domePeer.addressKnown = true;
+    in.domePeer.address = UINT32_MAX;
+    in.domePeer.addressAgeMs = UINT32_MAX;
+    in.domeWifiShare.word = "idle";
+    in.domeWifiShare.hasAge = true;
+    in.domeWifiShare.ageMs = UINT32_MAX;
     in.fbValid = true;
     in.fbBatteryRaw = INT16_MIN;
     in.fbBoardTempRaw = INT16_MIN;

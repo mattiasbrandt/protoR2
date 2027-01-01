@@ -17,20 +17,19 @@ static const char* TAG = "DomeLink";
 
 namespace {
 
-// Clears a buffer that held a credential, in a way the compiler keeps.
-void wipe(void* buffer, size_t size) {
-    volatile uint8_t* p = static_cast<volatile uint8_t*>(buffer);
-    while (size-- > 0) {
-        *p++ = 0;
-    }
-}
-
 void setState(DomeWifiShare& share, DomeWifiShareState state, uint32_t nowMs) {
     share.state = state;
     share.atMs = nowMs;
 }
 
 }  // namespace
+
+void domeWifiShareWipe(void* buffer, size_t size) {
+    volatile uint8_t* p = static_cast<volatile uint8_t*>(buffer);
+    while (size-- > 0) {
+        *p++ = 0;
+    }
+}
 
 DomeWifiShareRefusal domeWifiShareRefusal(bool domeTakesShare, DomeLinkTransport transport, bool provisioned,
                                           bool recovery, const DomeWifiShare& share) {
@@ -94,7 +93,7 @@ size_t domeWifiShareNextLine(DomeWifiShare& share, char* out, size_t outSize, ui
     const size_t passwordLen = strnlen(password, WIFI_PASSWORD_MAX_LEN);
     const size_t count = domeLinkShareLineCount(ssidLen, passwordLen);
     const size_t len = domeLinkWritePaWf(out, outSize, share.nextLine, ssid, ssidLen, password, passwordLen);
-    wipe(&wifi, sizeof(wifi));
+    domeWifiShareWipe(&wifi, sizeof(wifi));
     if (len == 0) {
         setState(share, DomeWifiShareState::kBad, nowMs);
         PA_LOG_WARN(TAG, "WiFi settings not sent to the Dome Controller: the body has none to send");
