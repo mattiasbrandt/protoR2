@@ -37,7 +37,7 @@ void* webRequestScratchClaim() {
         return nullptr;
     }
     s_held = true;
-    return webRequestScratchStorage();
+    return g_webRequestScratchStore;
 }
 
 void webRequestScratchRelease() {

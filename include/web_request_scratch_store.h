@@ -5,8 +5,8 @@
 // (ADR 0072). Each firmware gives its own size list: the body in
 // include/web_request_scratch.h, the dome beside its own handlers. The list is
 // a union of every type that firmware's handlers keep in the scratch, and the
-// firmware defines webRequestScratchStorage() as a store of that union's size
-// and alignment.
+// firmware defines g_webRequestScratchStore with that union's size and
+// alignment.
 //
 // On artoo-esp32 every static byte is a heap byte: with Bluetooth compiled
 // out, static data starts at the bottom of DRAM and the heap gets what is
@@ -69,9 +69,11 @@ void* webRequestScratchClaim();
 void webRequestScratchRelease();
 
 // The firmware's store: sizeof and alignof its size list's union, static, for
-// the whole boot. Defined once per firmware, beside that union; only
-// webRequestScratchClaim() calls it.
-void* webRequestScratchStorage();
+// the whole boot. Defined once per firmware, beside that union, as
+//     alignas(Layout) unsigned char g_webRequestScratchStore[sizeof(Layout)];
+// Only webRequestScratchClaim() reads it. An array rather than an accessor, so
+// the split costs the body no code.
+extern unsigned char g_webRequestScratchStore[];
 
 // Holds the store for one handler's request, as a T, where Layout is the
 // firmware's size list. Released when it goes out of scope. Each firmware

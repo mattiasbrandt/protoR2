@@ -8,15 +8,7 @@
 
 #include "web_request_scratch.h"
 
-namespace {
-
 // Static, not heap: it is claimed on every request that uses it, and a
 // per-request allocation of the largest handler's buffer on a fragmenting
 // heap is the failure this store exists to make cheaper, not more likely.
-alignas(WebRequestScratchLayout) unsigned char s_store[sizeof(WebRequestScratchLayout)];
-
-}  // namespace
-
-void* webRequestScratchStorage() {
-    return s_store;
-}
+alignas(WebRequestScratchLayout) unsigned char g_webRequestScratchStore[sizeof(WebRequestScratchLayout)];
