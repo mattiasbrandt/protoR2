@@ -10,6 +10,7 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -48,12 +49,13 @@ namespace {
 void joinAgain(uint32_t nowMs);
 
 // Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
-// start, WiFi.begin() with its blocking disconnect, WiFi.softAP(),
-// MDNS.begin(), an NVS read and write, and a scan copy (about 420 B of locals).
-// The body calls WiFi.begin() and its NVS reads from setup() on loopTask
-// (src/main.cpp webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The
-// dome's health slice (#640, 1d1) reports the free stack of every dome task,
-// this one included; this figure is measured from that.
+// start, WiFi.begin() (which stops only a connected station itself), a
+// disconnectAsync() and a 50 ms wait, WiFi.softAP(), MDNS.begin(), an NVS read
+// and write, and a scan copy (about 420 B of locals). The body calls
+// WiFi.begin() and its NVS reads from setup() on loopTask (src/main.cpp
+// webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The dome's health
+// slice (#640, 1d1) will report the free stack of every dome task, this one
+// included, and this figure is to be set from that reading.
 constexpr uint32_t kDomeNetTaskStackBytes = 5120;
 constexpr uint32_t kDomeNetTickMs = 50;
 // A save is answered before the radio changes, so the page learns it worked
@@ -180,26 +182,31 @@ bool applyRadio(const DomeWifiRadioPlan& plan) {
         if (WiFi.getMode() != WIFI_STA) {
             WiFi.mode(WIFI_STA);
         }
-        if (WiFi.begin(plan.ssid, plan.password) == WL_CONNECT_FAILED) {
-            PA_LOG_WARN(TAG, "joining %s did not start; asking again", plan.ssid);
-            return false;
-        }
-        PA_LOG_INFO(TAG, "joining %s", plan.ssid);
-        return true;
+        return WiFi.begin(plan.ssid, plan.password) != WL_CONNECT_FAILED;
     }
-    // WiFi.mode() starts the access point on the driver's own config, and
-    // softAP() sets AstroPixels and its passphrase a few ms later: with the
-    // driver's store off, a new chip's open ESP_XXXXXX for about one beacon.
-    // The framework sets no AP config before the start: mode() initialises
-    // the driver, sets the mode and calls esp_wifi_start() in one call
-    // (WiFiGeneric.cpp WiFiGenericClass::mode()), and wifiLowLevelInit(), the
-    // step that would have to come first, is in no public header. Left as is.
+    // WiFi.mode() starts the access point on the config the driver loaded at
+    // its start, and softAP() sets AstroPixels and its passphrase a few ms
+    // later. The framework sets no AP config before the start: mode()
+    // initialises the driver, sets the mode and calls esp_wifi_start() in one
+    // call (WiFiGeneric.cpp WiFiGenericClass::mode()), and wifiLowLevelInit(),
+    // the step that would have to come first, is in no public header.
+    // So the AP config alone is kept in the driver's flash: from the second
+    // start on, that first moment beacons AstroPixels, never a new chip's
+    // open ESP_XXXXXX. The station's config stays out of flash (persistent
+    // false): inside this window softAP() writes only WIFI_IF_AP
+    // (AP.cpp APClass::create(), esp_wifi_set_config(WIFI_IF_AP) when the
+    // config differs), and the station's is set only by WiFi.begin() on this
+    // task, never between these two calls. The driver itself is a binary;
+    // esp_wifi.h documents the storage as applying to the configuration set.
     WiFi.mode(WIFI_AP);
-    if (!WiFi.softAP(plan.apSsid, plan.apPassword)) {
-        PA_LOG_ERROR(TAG, "the access point %s did not start; asking again", plan.apSsid);
+    const bool toFlash = esp_wifi_set_storage(WIFI_STORAGE_FLASH) == ESP_OK;
+    const bool started = WiFi.softAP(plan.apSsid, plan.apPassword);
+    if (toFlash && esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK) {
+        PA_LOG_ERROR(TAG, "the WiFi settings store could not be set back to memory");
+    }
+    if (!started) {
         return false;
     }
-    PA_LOG_INFO(TAG, "access point %s started", plan.apSsid);
     return true;
 }
 
@@ -248,6 +255,29 @@ bool readSettings(DomeNetSettings* out) {
     return true;
 }
 
+// A set the radio keeps refusing is asked again every second: its first
+// refusal is logged, then only a refusal of another network, and the set that
+// finally takes. Never a line a second.
+bool s_refusalLogged = false;
+char s_refusedName[kDomeSsidMax + 1] = {};
+
+void logRadioSet(const char* name, bool ok) {
+    if (!ok) {
+        if (!s_refusalLogged || strncmp(name, s_refusedName, kDomeSsidMax) != 0) {
+            PA_LOG_WARN(TAG, "%s did not start; asking again every second", name);
+            s_refusalLogged = true;
+            snprintf(s_refusedName, sizeof(s_refusedName), "%s", name);
+        }
+        return;
+    }
+    if (s_refusalLogged) {
+        PA_LOG_WARN(TAG, "%s started after being refused", name);
+        s_refusalLogged = false;
+    } else {
+        PA_LOG_INFO(TAG, "%s started", name);
+    }
+}
+
 // Sets the radio for posture from the saved settings as they are now, and
 // tells the step whether it took. A hosting posture that came up posts its own
 // start: the framework posts no AP_START for a config it already runs
@@ -255,6 +285,7 @@ bool readSettings(DomeNetSettings* out) {
 void setRadio(DomeWifiPosture posture, const DomeNetSettings& settings, uint32_t nowMs) {
     const DomeWifiRadioPlan plan = domeWifiRadioPlan(settings, posture);
     const bool ok = applyRadio(plan);
+    logRadioSet(plan.station ? plan.ssid : plan.apSsid, ok);
     domeNetRadioSet(s_state, ok, plan.station ? plan.ssid : "", nowMs);
     if (ok && plan.accessPoint) {
         // Through the queue, as the event would have come: the server starts
