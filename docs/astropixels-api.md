@@ -384,9 +384,12 @@ not, by where it came in, never by what it says:
   on the WiFi page, also after the slip ring went quiet;
 - never a USB line, nor a line from the last UDP sender or an mDNS answer.
 
-`#PAID` counts only as a slip-ring line from the linked body. Sent any other
-way it answers `blocked`, `not from the body`, and changes nothing, so no
-device on the network can make itself the linked body.
+`#PAID` counts only as a slip-ring line from the linked body: one that came
+while a `#PAHB` came on the slip ring within 5000 ms. Sent by UDP, USB or
+`POST /api/cmd` it answers `blocked`, `not from the body`, and changes nothing.
+That is all the dome checks: it cannot tell a line the body wrote on the slip
+ring from one the body passed on there for someone else. Keeping other
+devices' link lines off the slip ring is the body's part.
 
 ## Over-the-air push
 

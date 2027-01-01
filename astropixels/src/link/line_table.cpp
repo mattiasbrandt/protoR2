@@ -26,7 +26,10 @@ DomeLineAnswer bodyHeartbeat(const DomeLineContext& ctx, const char*) {
 }
 
 // The body's address and name. Only from the slip ring, from the linked body:
-// from anywhere else a network sender could make itself the linked body.
+// from anywhere else a network sender could make itself the linked body. The
+// dome cannot tell a line the body wrote from one the body passed on to the
+// slip ring for another host, so keeping others' link lines off the slip ring
+// is the body's part.
 DomeLineAnswer bodyAddress(const DomeLineContext& ctx, const char* line) {
     if (ctx.source != DomeLineSource::kSerial || !ctx.fromBody) {
         return {DomeResult::kBlocked, DomeWhy::kNotFromBody};
