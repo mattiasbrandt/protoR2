@@ -109,3 +109,21 @@ member for a board with no expander fitted (ADR 0042).
   view is where a builder should meet it.
 - The fork's speed-scaled delay and its 30 s cap are **not** adopted. They exist
   to work around a missing motion-complete signal that this model has.
+
+## Amended 2026-12-31: the dome's servos, and a board that answers again (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+puts our own firmware, protoR2astropixels, on the Dome Controller, with one servo
+system for body and dome. Not built yet.
+
+- **The estop release also covers the dome's panel and holo servos.** On a body
+  estop the body tells a dome that runs protoR2astropixels to release, through a new
+  protoR2link message (#644). The dome ends all its motion and takes the pulse off
+  every panel and holo servo; its lights stay on. A dome `:SE` cut off this way
+  leaves its panels where they stopped, and the estop clear moves none of them; the
+  body's own tidy-up of what its sequences left open is the ADR 0004 amendment's.
+  Anyone may switch the dome's estop on; only the body the dome is linked to can
+  clear it. With AstroPixelsPlus in the dome, the dome side is unchanged.
+- **A bus drop is reported, not escalated**, and one line is added to it: **a servo
+  board that answers again is brought up again from the start and returns limp**
+  (#652).

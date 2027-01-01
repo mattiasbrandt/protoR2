@@ -200,3 +200,19 @@ The operator picked the `claude-sonnet` mock on #408 (`tasks/prototypes/408-droi
 
 The selection panel's field is **Servo**, never "drives"; a Part with no Output is **Unassigned** and one not on this build is **Unfitted** (operator: *"that is stupid wording ... non operator word is openable or 'servo'"*). Surface details (vents, coin slots and the like) are drawing only: never selectable, never a state, never in the legend.
 
+
+## Amended 2026-12-31: a reporting dome's parts show the Dome Report (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+puts our own firmware, protoR2astropixels, on the Dome Controller, and ADR 0045 is
+amended the same day. Not built yet.
+
+- **The Context's "Per ADR 0045 a surface may claim only commanded intent"** gains an
+  exception: a reporting dome's parts may show the **Dome Report**, labelled as the
+  dome's.
+- **"One kind of state at a time, and says which"** still holds. For a reporting
+  dome's parts the live kind is the Dome Report rather than what the droid was last
+  told; a routine's moment is still commanded intent, and a view still never mixes
+  the two.
+- **The body's own parts are unchanged:** nothing reads a body servo back, so they
+  show commanded intent, and so does a dome that does not report.

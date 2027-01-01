@@ -108,3 +108,16 @@ which is the dishonesty ADR 0045 forbids in the other direction.
   wire goes is Wiring's answer, and it is reached from here rather than repeated.
 - **ADR 0045's deferral to #319 is spent.** #319 closed without settling body
   light outputs, so the per-wire change now hangs off this decision instead.
+
+## Amended 2026-12-31: a reporting dome's lights show the Dome Report (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+puts our own firmware, protoR2astropixels, on the Dome Controller, and ADR 0045 is
+amended the same day. Not built yet.
+
+- **A dome light still has no Light Type,** because the dome owns that hardware, and
+  the forwarded families are unchanged.
+- **When the dome reports, the Lights destination shows its Dome Report** in place of
+  commanded intent, labelled as the dome's. The *Why*'s "a modelled light state is
+  commanded intent, never device truth" stays the rule for a dome that does not
+  report.

@@ -33,11 +33,15 @@ If these sources diverge, reconcile them in the same change.
 
 ## High-Level Architecture
 
-protoR2 is a body-controller-centered architecture with explicit subsystem ownership:
+protoR2 is a body-controller-centered architecture with explicit subsystem ownership. The
+Body Controller leads the droid; the Dome Controller runs the dome's own parts, and each
+keeps working when the other is missing (ADR 0072):
 - The Body Controller owns the Foot Drive, RC input processing, safety enforcement,
   API/web control, body-side audio, the body's servos and lights, and Dome Rotation.
-- The Dome Controller (AstroPixelsPlus-class stack) owns dome-local panels, lighting and
-  animation behavior.
+- The Dome Controller owns dome-local panels, holos, lighting and animation behavior, and
+  carries out the body's requests with each panel's own saved positions, speed and easing.
+  It runs AstroPixelsPlus today. protoR2astropixels, its firmware from this repository, is
+  in development.
 - Body and dome communicate over protoR2link: bidirectional serial through the slip ring,
   with WiFi as the fallback transport.
 
@@ -86,7 +90,8 @@ From the Component Registry, `docs/products.yaml`. **Supported**: in the project
 
 - Body board: one Body Controller - the Artoo PCB (artoo.uk, carrying a generic ESP32
   clone) or the FireBeetle 2 ESP32-P4 with its DFR1237 IO shield.
-- Dome board: AstroPixelsPlus-class ESP32 controller.
+- Dome board: the AstroPixels ESP32 controller, running AstroPixelsPlus, or
+  protoR2astropixels from this repository once it ships (in development).
 - Body-dome interconnect: slip ring carrying at least TX, RX, and shared GND for serial.
 - Motion peripherals:
 	- The Foot Drive's wheel controller on a body-side UART.
@@ -152,7 +157,7 @@ Ownership by subsystem is explicit to reduce ambiguity:
 | Foot Drive command output | Body drive path | Safety-gated, speed-capped before transmit |
 | Dome ESC output | Body PWM path | Receives mapped dome speed intent |
 | Body audio playback | Body audio path | Body is authoritative sound source |
-| Dome-local effects | Dome Controller | Managed dome-side by dome firmware |
+| Dome-local effects | Dome Controller | Managed dome-side by the Dome Controller's firmware: AstroPixelsPlus, or protoR2astropixels from this repository (in development) |
 | RC decode and mapping | Body RC path | Runtime mode + mapping profile driven |
 | Browser control and configuration | Body web/API path | Persists config and updates runtime state |
 
@@ -226,7 +231,8 @@ State visibility model:
 Boundary intent for long-term maintainability:
 - Protocol-specific details remain isolated in their respective decode/driver paths.
 - Web handler layer validates and routes intent; hardware actuation is executed by task/driver paths.
-- Body and dome are coordinated peers with explicit transport contracts, not hidden side effects.
+- Body and dome are coordinated through explicit transport contracts, not hidden side effects:
+  the body leads, and the dome runs its own parts.
 
 ## Bring-Up and Verification Checklist
 

@@ -99,6 +99,7 @@ Always include one:
 | `sbus` | RCInputTask, the RC receivers (SBUS, PWM) |
 | `failsafe` | Any of the five Failsafe Layers, estop, TWDT |
 | `dome` | DomeLinkTask, bidirectional serial, heartbeat |
+| `astropixels` | protoR2astropixels, the Dome Controller firmware in this repository |
 | `audio` | AudioTask, AudioDriver, DY-SV5W, track mapping |
 | `servo` | ServoTask, arm servos, LEDC PWM |
 | `web` | Web server, REST API, web UI, SSE |

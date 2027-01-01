@@ -10,10 +10,14 @@ epic issue. Material an agent needs only on some paths lives under
 
 ## Project Context
 
-- Project: `protoR2` (ESP32 body controller firmware for MK4 astromech droids)
+- Project: `protoR2` (ESP32 droid control system for MK4 astromech droids, two
+  firmwares: protoR2 on the Body Controller, which leads the droid, and
+  protoR2astropixels on the Dome Controller, which runs the dome's own parts; ADR 0072)
 - Build system: PlatformIO (`artoo_esp32` and `firebeetle2` firmware targets +
   `native` tests)
-- Companion dome firmware: `mattiasbrandt/AstroPixelsPlus`
+- Dome firmware: protoR2astropixels, built in this repository and in development. It
+  replaces the companion `mattiasbrandt/AstroPixelsPlus`, which the Dome Controller runs
+  until it ships
 
 The shell on this bench is zsh. Quote a glob (`--include='*.cpp'`). An unquoted `$var` does not word-split. `=word` is equals-expansion, so write `echo '======'`. `git rev-parse --short` takes one revision.
 
@@ -69,7 +73,8 @@ The shell on this bench is zsh. Quote a glob (`--include='*.cpp'`). An unquoted 
 - SparkFun MP3 Trigger / MP3 Trigger serial truth: `docs/spec-sheets/mp3-trigger-sound.md`
 - CHIRP Audio Trigger / CHIRP serial truth: `docs/spec-sheets/chirp-audio-trigger-sound.md`
 - AstroPixels product and AstroPixelsPlus firmware truth:
-  `docs/spec-sheets/astropixels-dome-controller.md`
+  `docs/spec-sheets/astropixels-dome-controller.md`; protoR2astropixels's design:
+  `docs/adr/0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md`
 - Long-term project memory: MemPalace — see "Memory" below
 - Espressif MCP servers (repo-level): `espressif-documentation`, `esp-component-registry`
 - Project custom subagent definitions: `.claude/agents/*.md`

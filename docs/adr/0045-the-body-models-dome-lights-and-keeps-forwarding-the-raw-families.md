@@ -93,3 +93,23 @@ passthrough exists beside it; a model that claims device truth cannot.
   fork already wires them. Modelling them forces no rewire.
 - **A surface must never present a modelled light state as fact.** That is the
   same honesty obligation the position bar and the Rehearsal already carry.
+
+## Amended 2026-12-31: a reporting dome is shown as its Dome Report (ADR 0072 amendment)
+
+[ADR 0072](0072-the-dome-runs-protor2astropixels-from-this-repository-and-the-body-web-is-its-main-web.md)
+puts our own firmware, protoR2astropixels, on the Dome Controller. It takes up the
+deferral in option 3 above: the contract is now ours to write on both sides. Not
+built yet.
+
+- **When the Dome Controller runs protoR2astropixels, the body shows the dome's own
+  report of what plays** - the **Dome Report**. That report is labelled as reported
+  by the dome.
+- **Commanded intent remains the answer** for every dome that does not report, and
+  for servo positions on every dome: a servo is "sent to" a width, never "at" one,
+  because nothing reads a servo back.
+- **The raw `*` and `@` families keep forwarding, unchanged.**
+
+The Decision's "it records what protoArtoo commanded, never what the device is"
+stays the rule for the model itself and for a dome that does not report. The
+obligation in the last Consequence becomes: a surface never presents a modelled
+light state as fact, and shows a reported one labelled as the dome's.
