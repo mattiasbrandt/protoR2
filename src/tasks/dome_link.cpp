@@ -35,7 +35,6 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
-#include <WiFi.h>
 #include <WiFiUdp.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -900,26 +899,14 @@ static __attribute__((noinline)) bool txHeldByHaltNow(const DomeTxCmd& cmd) {
     return true;
 }
 
-// The body's own address, for #PAID: its station's on a joined network, else
-// the one it hosts. 0 while it has neither.
-static uint32_t bodyOwnIp() {
-    if (networkManagerStationConnected()) {
-        return packedIpOf(WiFi.localIP());
-    }
-    const wifi_mode_t mode = WiFi.getMode();
-    if (mode == WIFI_AP || mode == WIFI_AP_STA) {
-        return packedIpOf(WiFi.softAPIP());
-    }
-    return 0;
-}
-
 // What the dome peer module says, into the Arbiter's inputs. Out of line,
 // off the task's root frame.
 static __attribute__((noinline)) void gatherPeerInputs(DomeLinkArbiterInputs* inp, uint32_t nowMs) {
     inp->shareLineDue = domeWifiShareLineDue(s_share);
     inp->domeTakesPaId = domePeerTakesLine(s_peer, DomePeerLine::kPaId, nowMs);
-    // Only a dome that takes #PAID needs the body's address.
-    inp->bodyIp = inp->domeTakesPaId ? bodyOwnIp() : 0;
+    // Only a dome that takes #PAID needs the body's address: its station's
+    // on a joined network, else the one it hosts.
+    inp->bodyIp = inp->domeTakesPaId ? networkManagerOwnIpV4() : 0;
     inp->domeIp = s_peer.address;
 }
 
@@ -946,7 +933,7 @@ static __attribute__((noinline)) void sendPaId(uint32_t bodyIp) {
 static __attribute__((noinline)) void sendShareLine(uint32_t nowMs) {
     char line[kDomeLinkShareLineMax + 1];
     if (domeWifiShareNextLine(s_share, line, sizeof(line), nowMs) > 0 && !domeUartWrite(line)) {
-        domeWifiShareGiveUp(s_share, nowMs);
+        domeWifiShareGiveUp(s_share, nowMs, "the slip ring is not in use");
     }
     domeWifiShareWipe(line, sizeof(line));
 }
@@ -1033,6 +1020,11 @@ void domeLinkTask(void* pvParameters) {
         if (takeShareRequest()) {
             domeWifiShareStart(s_share, now);
         }
+        // Asked of the dome as this task knows it, at every line: a share
+        // never reaches a dome that does not say it takes one now.
+        if (domeWifiShareLineDue(s_share) && !domePeerTakesLine(s_peer, DomePeerLine::kWifiShare, now)) {
+            domeWifiShareGiveUp(s_share, now, "the Dome Controller does not take them now");
+        }
         inp.commandQueued = uxQueueMessagesWaiting(domeTxQueue) > 0;
         gatherPeerInputs(&inp, now);
 
@@ -1082,7 +1074,7 @@ void domeLinkTask(void* pvParameters) {
 
         // What this pass sends, in the Arbiter's order, on its route.
         if (act.abortShare) {
-            domeWifiShareGiveUp(s_share, now);
+            domeWifiShareGiveUp(s_share, now, "the slip ring is not in use");
         }
         for (uint8_t i = 0; i < act.sendCount; i++) {
             switch (act.sends[i]) {
