@@ -207,6 +207,39 @@ void test_a_nul_inside_a_serial_or_usb_line_refuses_the_whole_line(void) {
     TEST_ASSERT_EQUAL_STRING(":OP01", got.lines[0]);
 }
 
+void test_the_slip_ring_drops_noise_before_a_line_and_still_refuses_a_nul_inside(void) {
+    DomeLineReader reader = {};
+    domeLineReaderDropLeadingNoise(reader);
+    Collected got = {};
+    uint32_t refused = 0;
+    // 0xFF, NUL and a mix before #PAHB: still #PAHB.
+    const char noisy[] = {'\xFF', '#', 'P', 'A', 'H', 'B', '\r', '\0', '#', 'P', 'A', 'H', 'B', '\n',
+                          '\x80', '\0', '\x01', '\xFF', '#', 'P', 'A', 'H', 'B', '\r'};
+    TEST_ASSERT_EQUAL_UINT32(0, feedBytes(reader, noisy, sizeof(noisy), &got, &refused));
+    TEST_ASSERT_EQUAL_size_t(3, got.count);
+    for (size_t i = 0; i < got.count; i++) {
+        TEST_ASSERT_EQUAL_STRING("#PAHB", got.lines[i]);
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, refused);
+
+    // A NUL inside a line still refuses it.
+    const char inside[] = {'#', 'P', 'A', '\0', 'H', 'B', '\r'};
+    TEST_ASSERT_EQUAL_UINT32(0, feedBytes(reader, inside, sizeof(inside), &got, &refused));
+    TEST_ASSERT_EQUAL_UINT32(1, refused);
+    TEST_ASSERT_EQUAL_size_t(3, got.count);
+
+    // An overlong line is still counted, and noise then CR is no line.
+    char overlong[kDomeLineMax + 3];
+    memset(overlong, 'o', kDomeLineMax + 1);
+    overlong[kDomeLineMax + 1] = '\r';
+    overlong[kDomeLineMax + 2] = '\0';
+    TEST_ASSERT_EQUAL_UINT32(1, feed(reader, overlong, &got));
+    const char junkOnly[] = {'\xFF', '\x01', '\r'};
+    TEST_ASSERT_EQUAL_UINT32(0, feedBytes(reader, junkOnly, sizeof(junkOnly), &got, &refused));
+    TEST_ASSERT_EQUAL_size_t(3, got.count);
+    TEST_ASSERT_EQUAL_UINT32(1, refused);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_63_characters_are_taken_and_64_are_dropped_whole_and_counted);
@@ -219,5 +252,6 @@ int main(int, char**) {
     RUN_TEST(test_usb_drops_the_half_line_it_holds_at_power_on);
     RUN_TEST(test_usb_takes_marcduino_lines_only);
     RUN_TEST(test_a_nul_inside_a_serial_or_usb_line_refuses_the_whole_line);
+    RUN_TEST(test_the_slip_ring_drops_noise_before_a_line_and_still_refuses_a_nul_inside);
     return UNITY_END();
 }

@@ -10,6 +10,10 @@
 //   - CR or LF ends a line, so CRLF is one line end and an empty line is none.
 //   - A NUL inside a slip-ring or USB line refuses the whole line: no start
 //     of it runs.
+//   - On the slip ring, bytes outside printable ASCII before a line's first
+//     printable byte are dropped: a glitch on the wire while the body hands
+//     its UART back and forth between probes must not spoil the next #PAHB.
+//     Every link and MarcDuino line is printable, so nothing valid is lost.
 //   - A UDP packet carries several lines, split at NUL, CR or LF, and its end
 //     ends its last line.
 //   - USB carries the log too, and whatever the port held at power-on: its
@@ -30,6 +34,7 @@ struct DomeLineReader {
     bool overlong;   // this line passed kDomeLineMax: dropped at its end
     bool refused;    // this line held a NUL: dropped at its end
     bool midLine;    // drop everything up to the next line end, uncounted
+    bool dropLeadingNoise;  // the slip ring: see domeLineReaderDropLeadingNoise()
 };
 
 enum class DomeLineFeed : uint8_t {
@@ -45,6 +50,11 @@ DomeLineFeed domeLineReaderPut(DomeLineReader& reader, char c);
 // The reader drops what it holds until the next line end, and counts none of
 // it: USB at power-on, where the port may hold half a line or noise.
 void domeLineReaderStartMidLine(DomeLineReader& reader);
+
+// The reader drops every byte outside printable ASCII that comes before a
+// line's first printable byte, NUL included; a NUL after it still refuses the
+// line. The slip ring's reader, set once.
+void domeLineReaderDropLeadingNoise(DomeLineReader& reader);
 
 using DomeLineSink = void (*)(const char* line, void* ctx);
 

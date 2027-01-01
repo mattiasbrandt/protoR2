@@ -42,6 +42,9 @@ DomeLineFeed put(DomeLineReader& r, char c, bool nulEnds) {
     if (r.midLine || r.overlong) {
         return DomeLineFeed::kNone;
     }
+    if (r.dropLeadingNoise && r.len == 0 && !r.refused && (c < ' ' || c > '~')) {
+        return DomeLineFeed::kNone;
+    }
     if (c == '\0') {
         r.refused = true;
         return DomeLineFeed::kNone;
@@ -65,6 +68,10 @@ void domeLineReaderStartMidLine(DomeLineReader& reader) {
     reader.overlong = false;
     reader.refused = false;
     reader.midLine = true;
+}
+
+void domeLineReaderDropLeadingNoise(DomeLineReader& reader) {
+    reader.dropLeadingNoise = true;
 }
 
 uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, DomeLineSink sink, void* ctx) {
