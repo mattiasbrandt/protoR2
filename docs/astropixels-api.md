@@ -23,7 +23,7 @@ The dome serves on port 80 at its default access point address,
 
 ## Answers
 
-A route that acts answers with one of seven words, always with status 200:
+A route that acts answers with one of seven words, with status 200:
 
 ```json
 {"ok":true,"recognized":true,"result":"ok"}
@@ -63,6 +63,10 @@ route claims answers 404 with `unknown`.
 The firmware upload is the one exception to the status: it keeps the status
 codes a page reads to tell success from failure, and carries `result` (and
 `why`) beside its `error` message.
+
+`GET /api/status` answers `500` in two cases that mean a fault in the
+firmware rather than in the request: `busy` when its buffer was already in use,
+and `too long` when its document did not fit the buffer.
 
 ## The Origin rule
 

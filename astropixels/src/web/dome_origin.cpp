@@ -43,9 +43,10 @@ bool domeRequestOriginAllowed(WebRequest& req, const char* currentIp) {
         return true;
     }
     if (origin[0] == '\0') {
-        // Present but longer than any of the dome's own origins (or sent
-        // empty): header() leaves out empty rather than a prefix, so it can
-        // never match on its first characters. Empty is not absent.
+        // Present but longer than any of the dome's own origins: header()
+        // leaves out empty rather than a prefix, so it can never match on its
+        // first characters. (An Origin sent empty reads as absent on both
+        // backends, and absent is allowed.)
         return false;
     }
     return domeOriginAllowed(origin, currentIp);

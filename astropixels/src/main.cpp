@@ -70,7 +70,7 @@ void setup() {
     const esp_reset_reason_t resetReason = esp_reset_reason();
     PA_LOG_INFO(TAG, "reset_reason=%s (%d)", resetReasonName(resetReason), (int)resetReason);
     if (bootWatchdogResetDecision(resetReason)) {
-        PA_LOG_WARN(TAG, "restarted by the watchdog (%s); every servo output was released",
+        PA_LOG_WARN(TAG, "restarted by the watchdog (%s); the servo controllers were told to let go",
                      resetReasonName(resetReason));
     }
 
