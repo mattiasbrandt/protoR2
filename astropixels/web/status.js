@@ -28,6 +28,13 @@
     el("status-version").textContent = s.firmwareVersion;
     // The reading is one line and may be cut; the whole version is its title.
     el("status-version").title = s.firmwareVersion;
+    // pending or proven; the previous version is what Go back returns to.
+    const update = s.update || {};
+    const known = update.state === "pending" || update.state === "proven";
+    el("status-update").textContent = known ? update.state : "-";
+    const previous = update.previousVersion ? `previous ${update.previousVersion}` : "";
+    el("status-update-detail").textContent =
+      [update.state === "pending" ? "being proven" : "", previous].filter(Boolean).join(" · ");
     el("status-uptime").textContent = uptime(s.uptimeMs);
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);

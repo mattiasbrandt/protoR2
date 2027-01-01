@@ -2,7 +2,8 @@
 // firmware.js
 //
 // The Firmware surface: the two images a builder puts on the droid over the
-// air, and the reboot. Writes:
+// air, and the reboot. A firmware file is read before it is sent, and the
+// dome's firmware is refused here as the controller would refuse it. Writes:
 //   POST /upload/firmware    the controller's own program
 //   POST /upload/filesystem  the web UI's files
 //   POST /api/reboot         start the controller again
@@ -120,6 +121,20 @@
     }
   };
 
+  // The chosen file's own identity, read before anything is sent
+  // (data/update_flow.js): its version, or that it is the dome's firmware.
+  const checkFile = async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return null;
+    const verdict = await window.PAUpdateFlow.checkFirmware(file, "protor2");
+    if (verdict.say) {
+      feedback.className = "feedback";
+      feedback.textContent = verdict.say;
+    }
+    return verdict;
+  };
+  fileInput.addEventListener("change", checkFile);
+
   const uploadFirmware = async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) {
@@ -128,6 +143,11 @@
     }
     if (uploadInProgress) {
       feedback.textContent = "Another upload is already in progress.";
+      return;
+    }
+    const verdict = await checkFile();
+    if (!verdict.ok) {
+      feedback.textContent = `${verdict.say} Nothing was sent.`;
       return;
     }
 
