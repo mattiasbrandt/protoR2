@@ -595,6 +595,12 @@ The command is routed based on its prefix:
 - `400` `{"ok":false,"error":"missing cmd parameter"}`
 - `400` `{"ok":false,"error":"cmd too long (max 127)"}`
 - `400` `{"ok":false,"error":"cmd too long (max 63)"}` -- a raw line for the dome
+- `400` `{"ok":false,"error":"cmd is a protoR2link line or holds a control character"}` --
+  a line headed `#PAID`, `#PAWF` or `#PAHB`, which only the body's own link task sends, or a
+  line with a CR, LF or other control character inside it. Nothing is sent. The same lines are
+  refused everywhere else a line reaches the dome queue: the Console and `POST /api/marcduino`
+  answer that the line was not run, and a sequence step or RC action carrying one sends
+  nothing
 - `409` with the reason, the answer `POST /api/seq/test` gives, when `cmd` names a Learned or
   factory sequence while the estop is latched or the droid is asleep
 - `503` `{"ok":false,"error":"sequence queue full"}` (when `cmd` starts with `DM:`)
@@ -625,6 +631,26 @@ curl -s -X POST http://artoo.local/api/dome/cmd \
 ```json
 {"ok":true}
 ```
+
+### POST /api/dome/wifi-share
+
+Sends the WiFi name and password of the network the body is on to the Dome Controller, once,
+so the dome joins the body's network (ADR 0072 point 13). In WiFi Client Mode that is the
+body's station network; in Standalone AP Mode, the network the body hosts. The body sends it
+only over the slip ring, as the `#PAWF` lines, and the dome answers `#APWF,ok` once it has
+stored the settings or `#APWF,bad` when it dropped them. `dome_link.wifiShare` in
+`GET /api/status` shows the outcome. The body never shares by itself, and no answer, status
+or log carries the name or the password.
+
+- Body fields: none
+- Success: `200` `{"ok":true}`: the link task sends the share on its next passes
+- Errors, each `409`, and nothing sent:
+- `{"ok":false,"error":"the Dome Controller does not take a WiFi share"}` -- the dome is
+  not protoR2astropixels, or has not been heard for 5 s
+- `{"ok":false,"error":"needs the slip ring"}` -- protoR2link is on WiFi
+- `{"ok":false,"error":"the body is on no WiFi network of its own"}` -- the body is not
+  provisioned, or is in network recovery
+- `{"ok":false,"error":"a WiFi share is being sent"}`
 
 ### GET /api/dome/layout
 
@@ -3141,7 +3167,27 @@ Returns controller status snapshot.
   lines or packets too long for the buffer, discarded or truncated),
   `rx_unknown` (received lines nothing understood), `last_rx_ms`
   (`-1` before the first), `uart_owner` (`dome`, `audio` or `none`, on a board
-  where sound and protoR2link share one UART) and `uart_owned_by_dome`
+  where sound and protoR2link share one UART) and `uart_owned_by_dome`. What
+  the dome's heartbeat says of it follows (#639):
+  - `firmware`: `protor2astropixels`, or `unknown` for a dome that sends a bare
+    heartbeat (AstroPixelsPlus); absent before the first heartbeat. For showing
+    only: a page asks `serves_sections`, never the firmware
+  - `serves_sections`: true while a dome heard within the last 5 s serves its
+    web sections to the body's pages
+  - `version`, the dome's firmware version, and `wifi`, how its WiFi is: `ok`,
+    `auth` (wrong password), `nf` (network not found), `noip` (joined, no
+    address), `err` (another failure), `ap` (hosting its own network) or `rec`
+    (recovery). `""` when the dome sent none
+  - `address`, the dome's IP address, `""` while none is known, and
+    `address_age_ms`, how long ago it was heard, `-1` with no address
+  - `wifiShare`: `idle`, `sent` while a WiFi share goes out and waits for the
+    dome's answer, then `ok` or `bad` (`POST /api/dome/wifi-share`), and
+    `wifi_share_age_ms`, how long it has been so, `-1` while `idle`
+
+  Only the dome fills these in: from the slip ring, or, on a droid where the
+  slip ring was never heard this boot, from the peer address the body found or
+  was given, which is then the `address` shown. A heartbeat by UDP from any
+  other host counts in `hb_rx` and changes none of them
 - `hoverboard` object, present while Foot Drive feedback is valid: `batteryV`,
   `boardTempC`, `speedL`, `speedR`, `currentL`, `currentR`. The key keeps the
   hoverboard's name whichever Foot Drive reports it (#346). A Foot Drive that
