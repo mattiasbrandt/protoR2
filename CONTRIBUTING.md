@@ -458,6 +458,10 @@ predict the version number. **An empty `[Unreleased]` fails the release** rather
 than publishing a bare heading: a feature reached `main` with nothing written
 about it, and stopping is the better outcome.
 
+Before a **minor or major** reaches `main`, run `make outdated`: it lists every
+PlatformIO platform and library pin, and PlatformIO itself, beside its newest
+release.
+
 A hyphenated tag (for example `v1.1.0-rc.1`) is published as a prerelease and
 never becomes the repository's "Latest" release. Prereleases are still cut by
 hand, with operator approval, as is any other tag pushed by a person:
