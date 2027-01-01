@@ -90,12 +90,16 @@
       "partition_flash_bytes": 1703936,
       "flash_ceiling_bytes": 1671936,
       "dram_limit_bytes": 180736,
-      "flash_budget_bytes": 1671936,
-      "ram_budget_bytes": 112000,
+      "flash_budget_bytes": 1142620,
+      "ram_budget_bytes": 62750,
       "embedded_pages_budget_bytes": 40960,
       "body_sections_budget_bytes": 131072,
       "boot_heap_rationale": "No boot heap baseline, on purpose: the figure is static RAM plus the stack and TCB of every task tools/task_stack_recipes.json says a boot creates, and those recipes describe the body's tasks, not the dome's (ADR 0072). The dome starts the Arduino loopTask (ARDUINO_LOOP_STACK_SIZE, its owner loop), the web server task (8,192 B) and the framework's own WiFi tasks; its heap is measured on the droid.",
-      "fs_rationale": "No fs_* fields: the dome builds no filesystem image. Its pages are embedded in the firmware, under the two embedded_* lines."
+      "fs_rationale": "No fs_* fields: the dome builds no filesystem image. Its pages are embedded in the firmware, under the two embedded_* lines.",
+      "baseline_measured_at": "307ce8dc",
+      "baseline_flash_bytes": 914096,
+      "baseline_ram_bytes": 50200,
+      "budget_rationale": "First measured build, 914,096 B flash and 50,200 B static RAM at baseline_measured_at (ADR 0072, the dome firmware's first slice: safe start, owner loop, access point, the body's web server, status, identity, logs, reboot, upload and the embedded pages). Each budget is that figure plus 25%, the rule settled for this row, capped at the ceiling for flash and at the body's 112,000 B for RAM. Flash stays well under the 1,300,000 B the plan allows after this slice, leaving the 1,671,936 B ceiling room for effects, servos and the link. Static RAM is a heap byte on this board as on the body (no PSRAM, Bluetooth compiled out), and the body's admission floors hold here, so the dome must keep a 9,000 B largest free block during a page load. Both embedded lines are inside the flash figure, not beside it."
     }
   }
 }
