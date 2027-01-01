@@ -1,14 +1,27 @@
 #!/usr/bin/env python3
-"""Stage one env's release images: the update pair and the blank-board parts.
+"""Stage one env's release images: the update files and the blank-board parts.
 
 A release used to carry only `<env>-firmware.bin` and `<env>-filesystem.bin`,
 which update a running droid but cannot bring up a blank board: that also
 needs the bootloader, the partition table and boot_app0, each at its own flash
-offset, and no asset or doc named them (#473). This script stages all five
-from the env's last build, plus `<env>-manifest.json`:
+offset, and no asset or doc named them (#473). This script stages them from
+the env's last build, plus `<env>-manifest.json`:
 
-    {env, board, chip, tag, commit, firmware_version, filesystem_version,
-     flash: [{part, file, offset, size, sha256}, ...]}   (sorted by offset)
+    {env, firmware, board, chip, tag, commit, firmware_version,
+     filesystem_version, flash: [{part, file, offset, size, sha256}, ...]}
+                                                         (flash sorted by offset)
+
+A body env stages five images. An env whose row in tools/build_budgets.json
+carries no filesystem budget builds no filesystem image, the dome's
+(protoR2astropixels, ADR 0072, whose pages are inside its firmware): it stages
+four, and its filesystem_version is null. data/fs-version.json is the body's
+stamp and is never read for it.
+
+`firmware` is the firmware the image says it is, read from its own marker
+(tools/check_image_identity.py). It must be the firmware the env builds
+(tools/ota_board_guard.py) and carry the firmware_version the manifest states,
+or nothing is staged: both firmwares flash as `--chip esp32`, so nothing in
+esptool would stop a body image going onto the dome.
 
 Every offset comes from that build, never from a table typed here:
 
@@ -19,13 +32,16 @@ Every offset comes from that build, never from a table typed here:
   `ota_0` row, the partition the bootloader starts after boot_app0 resets
   otadata. Where the metadata also carries `extra.application_offset`, the
   two must agree.
-- filesystem: that partition table's `spiffs` row, the partition the
-  LittleFS image is built for.
+- filesystem, for an env that builds one: that partition table's `spiffs`
+  row, the partition the LittleFS image is built for. The dome's table has a
+  `spiffs` row too, with nothing built for it, so the row is never the test
+  for whether an env has a filesystem image.
 
 partitions.bin is read with the framework's own gen_esp32part.py, the tool
 that wrote it, so its binary format is not re-implemented here.
 
-Run it after the env's firmware build and `buildfs` (CI runs
+Run it after the env's firmware build, and `buildfs` where it builds a
+filesystem (CI runs
 tools/check_build_budgets.py first, so the images passed the same budgets and
 envelope check Verification holds them to):
 
@@ -33,10 +49,10 @@ envelope check Verification holds them to):
 
 It fails, and stages nothing it was unsure of, on a missing part, an image
 the metadata names that is not on disk, overlapping regions, an image larger
-than its partition, boot_app0 anywhere but the otadata partition, or a pio or
-envelope failure. It never ships the
-builder's firmware.factory.bin: that merge leaves LittleFS out and only
-prints, without failing, when it cannot be made.
+than its partition, boot_app0 anywhere but the otadata partition, an image
+that is not the env's firmware or version, or a pio or envelope failure. It
+never ships the builder's firmware.factory.bin: that merge leaves LittleFS out
+and only prints, without failing, when it cannot be made.
 """
 
 import argparse
@@ -50,8 +66,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import check_build_budgets  # tools/, beside this script: run_pio and the core dir
+import check_build_budgets  # tools/, beside this script: run_pio, the core dir, the budget rows
 import check_framework_envelope  # tools/, beside this script
+import check_image_identity  # tools/, beside this script: which firmware an image is
+import ota_board_guard  # tools/, beside this script: which firmware an env builds
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_ROOT = ROOT / ".pio" / "build"
@@ -156,6 +174,20 @@ def load_gen_esp32part(env):
     return module
 
 
+def builds_filesystem(env_name):
+    """Whether the env builds a filesystem image: its budget row has the fs pair.
+
+    tools/check_build_budgets.py images a filesystem for an env only when its
+    row carries both fs_budget_bytes and fs_ceiling_bytes. That rule is
+    written inline in its main(), so it is repeated here as the same two-key
+    test, on the same row.
+    """
+    row = check_build_budgets.load_budgets()["envs"].get(env_name)
+    if row is None:
+        raise PackagingError(f"tools/build_budgets.json has no row for {env_name}")
+    return row.get("fs_budget_bytes") is not None and row.get("fs_ceiling_bytes") is not None
+
+
 def one_partition(table, ptype, subtype):
     rows = list(table.find_by_type(ptype, subtype))
     if len(rows) != 1:
@@ -196,7 +228,6 @@ def plan_images(env_name, idedata, env):
     gen = load_gen_esp32part(env)
     table = gen.PartitionTable.from_binary(partitions_bin.read_bytes())
     app = one_partition(table, "app", "ota_0")
-    fs = one_partition(table, "data", "spiffs")
 
     declared = extra.get("application_offset")
     if declared is not None and int(declared, 0) != app.offset:
@@ -217,11 +248,22 @@ def plan_images(env_name, idedata, env):
         )
     images[images.index(boot_app0)] = (*boot_app0[:3], otadata.size)
 
-    for part, name in (("firmware", "firmware.bin"), ("filesystem", "littlefs.bin")):
-        if not (build_dir / name).is_file():
-            raise PackagingError(f"no {build_dir / name}: build the firmware and run buildfs first")
-    images.append(("firmware", build_dir / "firmware.bin", app.offset, app.size))
-    images.append(("filesystem", build_dir / "littlefs.bin", fs.offset, fs.size))
+    firmware = build_dir / "firmware.bin"
+    if not firmware.is_file():
+        raise PackagingError(f"no {firmware}: build the firmware first")
+    images.append(("firmware", firmware, app.offset, app.size))
+
+    littlefs = build_dir / "littlefs.bin"
+    if builds_filesystem(env_name):
+        if not littlefs.is_file():
+            raise PackagingError(f"no {littlefs}: run buildfs first")
+        fs = one_partition(table, "data", "spiffs")
+        images.append(("filesystem", littlefs, fs.offset, fs.size))
+    elif littlefs.is_file():
+        # Left by an older build in this tree. A data partition with nothing
+        # built for it is never in the release files: writing this image would
+        # overwrite whatever that partition holds on the board.
+        print(f"{env_name} builds no filesystem image: not staging {littlefs}", file=sys.stderr)
     return sorted(images, key=lambda image: image[2])
 
 
@@ -241,6 +283,23 @@ def check_layout(images):
         end_of_previous, previous = offset + size, part
 
 
+def firmware_of(env_name, image, firmware_version):
+    """The firmware `image` carries, refused unless it is the env's at firmware_version."""
+    try:
+        dome = ota_board_guard.env_builds_dome_firmware(env_name)
+    except ota_board_guard.OtaBoardGuardError as e:
+        raise PackagingError(str(e)) from e
+    expected = check_image_identity.PROTOR2ASTROPIXELS if dome else check_image_identity.PROTOR2
+    firmware, version = check_image_identity.read_file_identity(image)
+    if (firmware, version) != (expected, firmware_version):
+        shown = f"{firmware} {version}" if version else firmware
+        raise PackagingError(
+            f"{image} reads as {shown}, expected {expected} {firmware_version} "
+            "(tools/check_image_identity.py)"
+        )
+    return firmware
+
+
 def read_version(name, key):
     path = ROOT / "data" / name
     try:
@@ -256,6 +315,15 @@ def package(env_name, out_dir, tag=None):
     check_layout(images)
     board, chip = board_and_chip(env_name, env)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    # Stamped into data/ by tools/extract_version.py during this build.
+    # fs-version.json is read only for an env that builds a filesystem image:
+    # otherwise it holds the body's last stamp and would name the wrong thing.
+    firmware_version = read_version("fw-version.json", "firmwareVersion")
+    parts = {part: path for part, path, _, _ in images}
+    filesystem_version = (
+        read_version("fs-version.json", "fsVersion") if "filesystem" in parts else None
+    )
+    firmware = firmware_of(env_name, parts["firmware"], firmware_version)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     # The update pair keeps its published names: the update guide and every
@@ -276,13 +344,13 @@ def package(env_name, out_dir, tag=None):
 
     manifest = {
         "env": env_name,
+        "firmware": firmware,
         "board": board,
         "chip": chip,
         "tag": tag or None,
         "commit": commit,
-        # Stamped into data/ by tools/extract_version.py during this build.
-        "firmware_version": read_version("fw-version.json", "firmwareVersion"),
-        "filesystem_version": read_version("fs-version.json", "fsVersion"),
+        "firmware_version": firmware_version,
+        "filesystem_version": filesystem_version,
         "flash": flash,
     }
     manifest_path = out_dir / f"{env_name}-manifest.json"
