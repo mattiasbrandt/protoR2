@@ -25,6 +25,7 @@
 #include "reset_reason.h"
 #include "servo/boot_release.h"
 #include "update/dome_update.h"
+#include "web/events.h"
 
 #ifndef PA_FIRMWARE_VERSION
 #define PA_FIRMWARE_VERSION "v0.0.0-dev"
@@ -79,6 +80,7 @@ void setup() {
     domeOwnerBegin();
     domeUpdateBegin();
     esp_task_wdt_reset();
+    domeEventsBegin();
     domeNetworkBegin();
     esp_task_wdt_reset();
 }

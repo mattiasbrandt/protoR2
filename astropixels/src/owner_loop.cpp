@@ -58,6 +58,7 @@ void loopHookWork(uint32_t workUs) {
     const uint32_t workMs = workUs / 1000u;
     if (workMs > s_working.loopMaxMs) {
         s_working.loopMaxMs = workMs;
+        s_working.changes++;
     }
 }
 
@@ -65,6 +66,7 @@ void loopHookGap(uint32_t gapUs, bool overran) {
     (void)gapUs;
     if (overran) {
         s_working.loopOverruns++;
+        s_working.changes++;
     }
 }
 

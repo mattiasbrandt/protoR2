@@ -28,6 +28,7 @@ constexpr uint32_t kDomeLoopPeriodMs = 10;
 struct DomeLoopSnapshot {
     uint32_t loopMaxMs;     // the longest pass's work since boot
     uint32_t loopOverruns;  // passes that started late because the one before ran past its tick
+    uint32_t changes;       // counts every change of the fields above: the event stream's edge
 };
 
 // setup(), before WiFi: the request queue, which the WiFi event path posts

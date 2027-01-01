@@ -7,7 +7,12 @@
 // =============================================================================
 #pragma once
 
+#include "dome_status.h"
 #include "web_request.h"
+
+// Everything GET /api/status and the event stream's status carry, read from
+// the platform in one pass. Any task.
+void domeStatusInputsRead(DomeStatusInputs* out);
 
 void domeHandleStatusGet(WebRequest& req);
 void domeHandleIdentityGet(WebRequest& req);

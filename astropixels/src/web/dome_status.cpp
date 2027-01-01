@@ -36,7 +36,7 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         "{\"firmware\":\"protor2astropixels\",\"firmwareVersion\":\"%.*s\",\"uptimeMs\":%lu,"
         "\"resetReason\":\"%s\",\"heapFree\":%lu,\"heapMin\":%lu,\"heapLargestBlock\":%lu,"
         "\"heapLargest8bit\":%lu,\"failedAllocs\":%lu,\"httpSocketsOpen\":%d,\"sseClients\":%lu,"
-        "\"refusedHeapFloor\":%lu,\"refusedHeapFloorDiag\":%lu,\"tcpAcceptRejectRate\":%lu,"
+        "\"sseClientsPeak\":%lu,\"sseEvicted\":%lu,\"refusedSseCap\":%lu,\"refusedHeapFloor\":%lu,\"refusedHeapFloorDiag\":%lu,\"tcpAcceptRejectRate\":%lu,"
         "\"tcpAcceptRejectHeap\":%lu,\"refusedInflightCap\":%lu,\"busyRecoveryPagesServed\":%lu,"
         "\"responseDeadlineClosures\":%lu,\"uploadOutcome\":\"%s\",\"update\":{\"state\":\"%s\","
         "\"previousVersion\":\"%.*s\",\"canGoBack\":%s},\"loopMaxMs\":%lu,\"loopOverruns\":%lu}",
@@ -44,7 +44,8 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
         (unsigned long)in.heapLargest8bit, (unsigned long)in.failedAllocs, in.httpSocketsOpen,
-        (unsigned long)in.sseClients, (unsigned long)in.refusedHeapFloor,
+        (unsigned long)in.sseClients, (unsigned long)in.sseClientsPeak,
+        (unsigned long)in.sseEvicted, (unsigned long)in.refusedSseCap, (unsigned long)in.refusedHeapFloor,
         (unsigned long)in.refusedHeapFloorDiag, (unsigned long)in.tcpAcceptRejectRate,
         (unsigned long)in.tcpAcceptRejectHeap, (unsigned long)in.refusedInflightCap,
         (unsigned long)in.busyRecoveryPagesServed, (unsigned long)in.responseDeadlineClosures,

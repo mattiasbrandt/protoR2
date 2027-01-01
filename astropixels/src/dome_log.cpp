@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dome_log.h"
 #include "log_buffer.h"
 #include "log_ring_access.h"
 #include "logging.h"
@@ -82,4 +83,12 @@ size_t copyRecentLogs(char* buffer, size_t bufferSize) {
     const size_t used = logBufferCopy(&s_ring, buffer, bufferSize);
     taskEXIT_CRITICAL(&s_logMux);
     return used;
+}
+
+bool domeLogNextLine(uint32_t* cursor, char* out, size_t outSize) {
+    taskENTER_CRITICAL(&s_logMux);
+    const bool copied = s_ring.lines != nullptr &&
+                        logBufferDrainNext(&s_ring, cursor, out, outSize, nullptr);
+    taskEXIT_CRITICAL(&s_logMux);
+    return copied;
 }

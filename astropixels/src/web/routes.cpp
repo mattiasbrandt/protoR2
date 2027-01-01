@@ -7,6 +7,7 @@
 // (dome_origin.h) before it acts.
 //
 //   GET  /api/status        the snapshot, in the body's field names
+//   GET  /api/events        the status and log as an event stream (events.h)
 //   GET  /api/identity      what this firmware is and what it can drive
 //   GET  /api/logs          the Log Ring as plain text (src/web/api_logs.cpp)
 //   POST /api/reboot        restart
@@ -32,6 +33,7 @@
 #include "dome_origin.h"
 #include "dome_pages.h"
 #include "dome_web.h"
+#include "events.h"
 #include "failed_alloc_tracker.h"
 #include "heap_reading.h"
 #include "reset_reason.h"
@@ -119,20 +121,13 @@ void revertAct(WebRequest& req) {
 
 }  // namespace
 
-void domeHandleStatusGet(WebRequest& req) {
-    DomeRequestScratch<WebScratchText<kDomeStatusJsonBytes>> scratch;
-    if (!scratch) {
-        char body[kDomeResultJsonMax];
-        domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
-        req.send(500, "application/json", body);
-        return;
-    }
-
+void domeStatusInputsRead(DomeStatusInputs* out) {
     DomeLoopSnapshot loop = {};
     domeOwnerSnapshotRead(&loop);
     const HeapInternalDataReading heap = heapReadInternalData();
 
-    DomeStatusInputs in = {};
+    DomeStatusInputs& in = *out;
+    in = {};
     in.firmwareVersion = PA_FIRMWARE_VERSION;
     in.uptimeMs = millis();
     in.resetReason = resetReasonName(esp_reset_reason());
@@ -143,6 +138,9 @@ void domeHandleStatusGet(WebRequest& req) {
     in.failedAllocs = failedAllocTrackerCount();
     in.httpSocketsOpen = g_webSocketsOpen;
     in.sseClients = (uint32_t)webEventStreamClientCount();
+    in.sseClientsPeak = g_webSseClientsPeak;
+    in.sseEvicted = g_webSseEvicted;
+    in.refusedSseCap = g_webRefusedSseCap;
     in.refusedHeapFloor = g_webRefusedHeapFloor;
     in.refusedHeapFloorDiag = g_webRefusedHeapFloorDiag;
     in.tcpAcceptRejectRate = g_webAcceptRejectRate;
@@ -158,7 +156,19 @@ void domeHandleStatusGet(WebRequest& req) {
     in.canGoBack = update.canGoBack;
     in.loopMaxMs = loop.loopMaxMs;
     in.loopOverruns = loop.loopOverruns;
+}
 
+void domeHandleStatusGet(WebRequest& req) {
+    DomeRequestScratch<WebScratchText<kDomeStatusJsonBytes>> scratch;
+    if (!scratch) {
+        char body[kDomeResultJsonMax];
+        domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
+        req.send(500, "application/json", body);
+        return;
+    }
+
+    DomeStatusInputs in;
+    domeStatusInputsRead(&in);
     char* body = scratch->text;
     if (!domeStatusFormat(body, sizeof(scratch->text), in)) {
         char refusal[kDomeResultJsonMax];
@@ -232,6 +242,7 @@ void domeHandleNotFound(WebRequest& req) {
 void webRegisterSeamRoutes() {
     webRegisterRoute("/api/status", WebMethod::kGet, domeHandleStatusGet);
     webRegisterRoute("/api/identity", WebMethod::kGet, domeHandleIdentityGet);
+    webRegisterRoute("/api/events", WebMethod::kGet, domeHandleEventsGet);
     webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet);
     webRegisterRoute("/api/reboot", WebMethod::kPost, domeHandleRebootPost);
     webRegisterRoute("/api/update/revert", WebMethod::kPost, domeHandleRevertPost);

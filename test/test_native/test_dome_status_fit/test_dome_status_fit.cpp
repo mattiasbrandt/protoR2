@@ -45,6 +45,9 @@ DomeStatusInputs widestInputs() {
     in.failedAllocs = UINT32_MAX;
     in.httpSocketsOpen = INT_MIN;
     in.sseClients = UINT32_MAX;
+    in.sseClientsPeak = UINT32_MAX;
+    in.sseEvicted = UINT32_MAX;
+    in.refusedSseCap = UINT32_MAX;
     in.refusedHeapFloor = UINT32_MAX;
     in.refusedHeapFloorDiag = UINT32_MAX;
     in.tcpAcceptRejectRate = UINT32_MAX;
@@ -135,7 +138,8 @@ void test_the_keys_read_back_with_the_body_memory_names(void) {
     TEST_ASSERT_EQUAL_STRING("proven", doc["update"]["state"].as<const char*>());
     TEST_ASSERT_EQUAL_STRING("v1.11.0", doc["update"]["previousVersion"].as<const char*>());
     TEST_ASSERT_TRUE(doc["update"]["canGoBack"].as<bool>());
-    const char* keys[] = {"uptimeMs", "resetReason", "sseClients", "refusedHeapFloor",
+    const char* keys[] = {"uptimeMs", "resetReason", "sseClients", "sseClientsPeak", "sseEvicted",
+                          "refusedSseCap", "refusedHeapFloor",
                           "refusedHeapFloorDiag", "tcpAcceptRejectRate", "tcpAcceptRejectHeap",
                           "refusedInflightCap", "busyRecoveryPagesServed",
                           "responseDeadlineClosures", "loopMaxMs", "loopOverruns"};

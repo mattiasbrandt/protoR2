@@ -38,7 +38,13 @@ struct DomeStatusInputs {
     uint32_t failedAllocs;
 
     int httpSocketsOpen;
+
+    // The event stream (include/web_event_stream.h): open now, the most at
+    // once, evicted by the send deadline, refused at the cap.
     uint32_t sseClients;
+    uint32_t sseClientsPeak;
+    uint32_t sseEvicted;
+    uint32_t refusedSseCap;
 
     // The web server's protections (include/web_admission.h,
     // include/web_response_deadline.h).
