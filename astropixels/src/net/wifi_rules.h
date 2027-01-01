@@ -62,6 +62,14 @@ constexpr uint32_t kDomeWifiAddressWaitMs = 15000;
 // A station with no address and no event for this long has stopped trying
 // (the framework gives up on some reasons), and is asked to join again.
 constexpr uint32_t kDomeWifiRetryQuietMs = 30000;
+// A radio set that did not take - WiFi.begin() refused while a join or a scan
+// was still running, or the access point did not start - is asked again this
+// much later, with the settings as they are then, for as long as it takes.
+constexpr uint32_t kDomeWifiJoinAgainMs = 1000;
+// For this long after a join begins, a failure is held, not reported: the join
+// it stopped can still deliver its last events. One the new join does not
+// overtake with a success is reported when the time is up.
+constexpr uint32_t kDomeWifiJoinSettleMs = 1000;
 
 // The ESP-IDF disconnect reasons this file names (wifi_err_reason_t,
 // esp_wifi_types_generic.h in the pinned framework). dome_net.cpp checks each
@@ -138,6 +146,8 @@ struct DomeNetEvent {
     DomeNetEventKind kind;
     uint32_t ip;
     uint8_t reason;
+    // The network a kStaConnected or kStaDisconnected names; "" for the rest.
+    char ssid[kDomeSsidMax + 1];
 };
 
 struct DomeNetState {
@@ -153,25 +163,48 @@ struct DomeNetState {
     bool everHadAddress;
     uint32_t reconnects;       // the station got its address back after losing it
     uint32_t changes;          // every change above the event stream shows
+
+    // The join the radio was last set for. Station events naming another
+    // network are an earlier join's, and are ignored.
+    char joinSsid[kDomeSsidMax + 1];
+    bool settling;             // inside kDomeWifiJoinSettleMs of the join
+    uint32_t settleUntilMs;
+    bool held;                 // a failure held while settling
+    DomeWifiError heldError;
+    uint8_t heldReason;
+    bool joinAgainArmed;       // the radio set did not take; ask again at joinAgainAtMs
+    uint32_t joinAgainAtMs;
 };
 
 struct DomeNetActions {
     bool startServer;  // the web server and ArduinoOTA; once
     bool startMdns;
     bool stopMdns;
-    bool retryJoin;
+    // Set the radio for the posture again, from the settings as they are now:
+    // a set that did not take, or a station that stopped trying.
+    bool joinAgain;
 };
 
 // A posture starts: at boot, and again when the builder saves another one.
-// The server, once asked, stays asked: nothing restarts.
+// The server, once asked, stays asked: nothing restarts. From one hosting
+// posture to another the address stays: the access point keeps 192.168.4.1,
+// and the framework posts no new start for a config it already runs.
 DomeNetActions domeNetBegin(DomeNetState& state, DomeWifiPosture posture, uint32_t nowMs);
+
+// The radio was set for the posture: ok when WiFi.begin() started the join, or
+// the access point came up; ssid the network a station joins. Not ok is asked
+// again kDomeWifiJoinAgainMs later (joinAgain), without an end. A station join
+// that started opens the settling time, and names the join.
+void domeNetRadioSet(DomeNetState& state, bool ok, const char* ssid, uint32_t nowMs);
 
 // A radio event. Station events in the access point postures are ignored: a
 // scan turns the station interface on beside the access point.
 DomeNetActions domeNetOnEvent(DomeNetState& state, const DomeNetEvent& event, uint32_t nowMs);
 
-// The timers: no_address after a join, and asking a quiet station to join again.
+// The timers: the end of settling, no_address after a join, asking again
+// after a set that did not take, and asking a quiet station to join again.
 DomeNetActions domeNetTick(DomeNetState& state, uint32_t nowMs);
+
 
 // The address the Origin rule reads as the dome's own.
 uint32_t domeNetCurrentIp(const DomeNetState& state);
@@ -267,6 +300,14 @@ void domeWipe(void* buffer, size_t size);
 // password given is an open network, never the old network's password.
 bool domeNetChangeApply(DomeNetSettings& settings, const DomeNetChange& change);
 
+// Whether a save sets the radio again: when the mode, the network or its
+// password changed, and when the posture the saved settings decide differs
+// from the live one. In recovery, only a save that names the network (a
+// mode, a name or a password) leaves it: a builder who sets only the body
+// address or the own network's password stays on the page they are on.
+bool domeNetSaveJoins(const DomeNetChange& change, bool networkChanged, DomeWifiPosture decided,
+                      DomeWifiPosture live);
+
 // --- GET /api/wifi/scan -------------------------------------------------------
 
 constexpr size_t kDomeScanMax = 12;
@@ -284,6 +325,10 @@ struct DomeScanView {
     bool scanning;   // a scan is asked for or running
     bool have;       // a scan finished at least once
     uint32_t takenAtMs;
+    // The last scan failed (the radio was busy joining); the list, if any, is
+    // the one before. A failure younger than kDomeScanFreshMs is not retried.
+    bool failed;
+    uint32_t failedAtMs;
     uint8_t count;
     DomeScanNetwork networks[kDomeScanMax];  // strongest first, one per name
 };
@@ -292,6 +337,32 @@ struct DomeScanView {
 // keeps its stronger signal, and a full list drops the weakest.
 void domeScanAdd(DomeScanView& view, const char* ssid, int8_t rssi);
 
-// {"scanning":true} while a scan runs; otherwise the list and its age. The list
-// is cut where the next name would not fit, never the document.
+// {"scanning":true} while a scan runs; otherwise the list and its age, and
+// "failed":true after a failed scan. The list is cut where the next name would
+// not fit, never the document.
 bool domeScanFormat(char* out, size_t outSize, const DomeScanView& view, uint32_t nowMs);
+
+// Whether the scan route asks for a scan now: none is running, and neither a
+// list nor a failure is younger than kDomeScanFreshMs.
+bool domeScanWanted(const DomeScanView& view, uint32_t nowMs);
+
+// --- Writing apx_net ----------------------------------------------------------
+
+// One write of a save, in the order the store makes them. Each commits on its
+// own, so the order is what a failed write or a power cut leaves behind.
+enum class DomeNetStoreStep : uint8_t {
+    kRemovePassword,
+    kWriteSsid,
+    kWritePassword,  // after's password; an empty one removes the key
+    kWriteApPassword,
+    kWriteBodyIp,
+    kWriteMode,
+};
+
+constexpr size_t kDomeNetStoreStepsMax = 6;
+
+// The writes that take the store from before to after. A new name never
+// stands beside the old network's password: that password is removed first,
+// and the new one is written after the name. Returns the count written to out.
+size_t domeNetStorePlan(const DomeNetSettings& before, const DomeNetSettings& after, DomeNetStoreStep* out,
+                        size_t outMax);

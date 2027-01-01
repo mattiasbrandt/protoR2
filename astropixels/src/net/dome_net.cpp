@@ -45,17 +45,23 @@ static_assert(kDomeWifiReasonNoApFoundRssiThreshold == WIFI_REASON_NO_AP_FOUND_I
 
 namespace {
 
+void joinAgain(uint32_t nowMs);
+
 // Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
 // start, WiFi.begin() with its blocking disconnect, WiFi.softAP(),
 // MDNS.begin(), an NVS read and write, and a scan copy (about 420 B of locals).
 // The body calls WiFi.begin() and its NVS reads from setup() on loopTask
 // (src/main.cpp webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The
-// test session reads this task's high-water mark.
+// dome's health slice (#640, 1d1) reports the free stack of every dome task,
+// this one included; this figure is measured from that.
 constexpr uint32_t kDomeNetTaskStackBytes = 5120;
 constexpr uint32_t kDomeNetTickMs = 50;
 // A save is answered before the radio changes, so the page learns it worked
 // while it can still hear the dome.
 constexpr uint32_t kDomeNetJoinDelayMs = 1000;
+// Between stopping a running join and the next begin(): the driver's own
+// disconnect is asynchronous.
+constexpr uint32_t kDomeNetStopSettleMs = 50;
 // The body's WIFI_RECOVERY_GESTURE_STABLE_MS (src/web/web_server.cpp): a boot
 // that ran this long was not part of a rapid power-cycle gesture.
 constexpr uint32_t kDomeRecoveryStableMs = 20000;
@@ -96,6 +102,13 @@ uint32_t ipOf(const IPAddress& address) {
     return domeIpPack(address[0], address[1], address[2], address[3]);
 }
 
+// The network an event names, as text: the join it belongs to.
+void copySsid(char (&out)[kDomeSsidMax + 1], const uint8_t* ssid, uint8_t len) {
+    const size_t n = len < kDomeSsidMax ? len : kDomeSsidMax;
+    memcpy(out, ssid, n);
+    out[n] = '\0';
+}
+
 // The Arduino WiFi event task. Posts and returns: the network task acts.
 void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     DomeNetEvent e = {};
@@ -109,6 +122,7 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
             break;
         case ARDUINO_EVENT_WIFI_STA_CONNECTED:
             e.kind = DomeNetEventKind::kStaConnected;
+            copySsid(e.ssid, info.wifi_sta_connected.ssid, info.wifi_sta_connected.ssid_len);
             break;
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
             e.kind = DomeNetEventKind::kStaGotIp;
@@ -120,6 +134,7 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
             e.kind = DomeNetEventKind::kStaDisconnected;
             e.reason = info.wifi_sta_disconnected.reason;
+            copySsid(e.ssid, info.wifi_sta_disconnected.ssid, info.wifi_sta_disconnected.ssid_len);
             break;
         default:
             return;
@@ -143,9 +158,21 @@ void publishState() {
     taskEXIT_CRITICAL(&s_mux);
 }
 
-// Sets the radio to a posture's plan. The network task, and setup() once.
-void applyRadio(const DomeWifiRadioPlan& plan) {
+// Sets the radio to a posture's plan. True when the join started, or the
+// access point is up; false is asked again (domeNetRadioSet()). The network
+// task, and setup() once.
+bool applyRadio(const DomeWifiRadioPlan& plan) {
     if (plan.station) {
+        // A join still running - failing and retried by the framework's own
+        // event handler, which reconnects with the driver's config - makes
+        // esp_wifi_set_config() in WiFi.begin() refuse (ESP_ERR_WIFI_STATE,
+        // esp_wifi.h), and a connected one is only left by begin() itself
+        // (STA.cpp STAClass::connect()). So it is stopped first, without a
+        // wait; a begin() that still meets a join or a scan is asked again.
+        if ((WiFi.getMode() & WIFI_MODE_STA) != 0) {
+            WiFi.disconnectAsync(/*wifioff=*/false, /*eraseap=*/false);
+            vTaskDelay(pdMS_TO_TICKS(kDomeNetStopSettleMs));
+        }
         // Kept fully awake, as the previous dome firmware did: modem sleep
         // delays every line and page by up to a beacon interval, and the dome
         // is powered from the droid. Applied at the station's start.
@@ -154,18 +181,26 @@ void applyRadio(const DomeWifiRadioPlan& plan) {
             WiFi.mode(WIFI_STA);
         }
         if (WiFi.begin(plan.ssid, plan.password) == WL_CONNECT_FAILED) {
-            PA_LOG_WARN(TAG, "joining %s did not start", plan.ssid);
-        } else {
-            PA_LOG_INFO(TAG, "joining %s", plan.ssid);
+            PA_LOG_WARN(TAG, "joining %s did not start; asking again", plan.ssid);
+            return false;
         }
-        return;
+        PA_LOG_INFO(TAG, "joining %s", plan.ssid);
+        return true;
     }
+    // WiFi.mode() starts the access point on the driver's own config, and
+    // softAP() sets AstroPixels and its passphrase a few ms later: with the
+    // driver's store off, a new chip's open ESP_XXXXXX for about one beacon.
+    // The framework sets no AP config before the start: mode() initialises
+    // the driver, sets the mode and calls esp_wifi_start() in one call
+    // (WiFiGeneric.cpp WiFiGenericClass::mode()), and wifiLowLevelInit(), the
+    // step that would have to come first, is in no public header. Left as is.
     WiFi.mode(WIFI_AP);
     if (!WiFi.softAP(plan.apSsid, plan.apPassword)) {
-        PA_LOG_ERROR(TAG, "the access point %s did not start", plan.apSsid);
-        return;
+        PA_LOG_ERROR(TAG, "the access point %s did not start; asking again", plan.apSsid);
+        return false;
     }
     PA_LOG_INFO(TAG, "access point %s started", plan.apSsid);
+    return true;
 }
 
 void startServer() {
@@ -198,8 +233,8 @@ void act(const DomeNetActions& a) {
             PA_LOG_WARN(TAG, "mDNS did not start; reach the dome by its address");
         }
     }
-    if (a.retryJoin) {
-        WiFi.reconnect();
+    if (a.joinAgain) {
+        joinAgain(millis());
     }
 }
 
@@ -213,6 +248,27 @@ bool readSettings(DomeNetSettings* out) {
     return true;
 }
 
+// Sets the radio for posture from the saved settings as they are now, and
+// tells the step whether it took. A hosting posture that came up posts its own
+// start: the framework posts no AP_START for a config it already runs
+// (AP.cpp APClass::create()).
+void setRadio(DomeWifiPosture posture, const DomeNetSettings& settings, uint32_t nowMs) {
+    const DomeWifiRadioPlan plan = domeWifiRadioPlan(settings, posture);
+    const bool ok = applyRadio(plan);
+    domeNetRadioSet(s_state, ok, plan.station ? plan.ssid : "", nowMs);
+    if (ok && plan.accessPoint) {
+        // Through the queue, as the event would have come: the server starts
+        // on the network task, never from setup().
+        DomeNetEvent started = {};
+        started.kind = DomeNetEventKind::kApStarted;
+        started.ip = ipOf(WiFi.softAPIP());
+        if (xQueueSend(s_events, &started, 0) != pdTRUE) {
+            s_eventsDropped.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+}
+
+// A save's join: the posture the saved settings decide.
 void joinSaved(uint32_t nowMs) {
     DomeNetSettings settings;
     if (!readSettings(&settings)) {
@@ -226,7 +282,19 @@ void joinSaved(uint32_t nowMs) {
     }
     const DomeWifiPosture posture = domeWifiDecidePosture(settings, false);
     act(domeNetBegin(s_state, posture, nowMs));
-    applyRadio(domeWifiRadioPlan(settings, posture));
+    setRadio(posture, settings, nowMs);
+    domeWipe(&settings, sizeof(settings));
+}
+
+// The step's joinAgain: the live posture again, recovery included, from the
+// settings as they are now. lastError stays until the new join says otherwise.
+void joinAgain(uint32_t nowMs) {
+    DomeNetSettings settings;
+    if (!readSettings(&settings)) {
+        domeNetRadioSet(s_state, false, "", nowMs);
+        return;
+    }
+    setRadio(s_state.posture, settings, nowMs);
     domeWipe(&settings, sizeof(settings));
 }
 
@@ -270,18 +338,24 @@ void scanPass(uint32_t nowMs) {
         }
         result.have = true;
         result.takenAtMs = nowMs;
-    } else {
-        PA_LOG_WARN(TAG, "the network scan failed");
     }
     WiFi.scanDelete();
+    bool firstFailure = false;
     taskENTER_CRITICAL(&s_mux);
     if (found < 0) {
-        // Keep the last list; the page stops asking.
+        // The radio was busy, most often with a join: the last list stays,
+        // marked failed, and the route asks for no other for a while.
+        firstFailure = !s_scan.failed;
         s_scan.scanning = false;
+        s_scan.failed = true;
+        s_scan.failedAtMs = nowMs;
     } else {
         s_scan = result;
     }
     taskEXIT_CRITICAL(&s_mux);
+    if (firstFailure) {
+        PA_LOG_WARN(TAG, "the network scan failed");
+    }
 }
 
 void logErrorChange(DomeWifiError before) {
@@ -376,14 +450,17 @@ void domeNetworkBegin() {
     WiFi.useStaticBuffers(true);
     WiFi.onEvent(handleWiFiEvent);
 
+    // Before the task starts, so the state has one writer at a time; the
+    // events the radio posts meanwhile wait in the queue.
+    setRadio(posture, s_settings, millis());
+    publishState();
+
     if (xTaskCreatePinnedToCore(netTask, "DomeNet", kDomeNetTaskStackBytes, nullptr, 1, nullptr, 0) !=
         pdPASS) {
-        // Nothing would start the web server: the dome runs its parts with no
-        // network (ADR 0032).
+        // Nothing would take the radio's events and start the web server: the
+        // dome runs its parts with no network (ADR 0032).
         PA_LOG_ERROR(TAG, "the network task did not start; the dome has no web");
-        return;
     }
-    applyRadio(domeWifiRadioPlan(s_settings, posture));
 }
 
 void domeNetworkCurrentIp(char* out, size_t outSize) {
@@ -430,13 +507,23 @@ DomeResult domeNetSaveAndJoin(const DomeNetChange& change) {
         return DomeResult::kBusy;
     }
     DomeNetSettings next = s_settings;
-    const bool join = domeNetChangeApply(next, change);
+    const bool networkChanged = domeNetChangeApply(next, change);
+    taskENTER_CRITICAL(&s_mux);
+    const DomeWifiPosture live = s_publishedState.posture;
+    taskEXIT_CRITICAL(&s_mux);
+    const bool join =
+        domeNetSaveJoins(change, networkChanged, domeWifiDecidePosture(next, false), live);
     const bool stored = domeNetStoreWrite(s_settings, next);
     if (stored) {
         s_settings = next;
     } else {
-        // Some keys may have been written: hold what the flash now holds.
-        domeNetStoreLoad(&s_settings);
+        // Some keys may have been written: hold what the flash now holds, or,
+        // when it cannot be read, what was held before the save.
+        DomeNetSettings onFlash;
+        if (domeNetStoreLoad(&onFlash)) {
+            s_settings = onFlash;
+        }
+        domeWipe(&onFlash, sizeof(onFlash));
     }
     publishSaved(s_settings);
     domeWipe(&next, sizeof(next));

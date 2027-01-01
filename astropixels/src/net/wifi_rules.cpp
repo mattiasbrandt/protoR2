@@ -191,15 +191,39 @@ DomeNetActions domeNetBegin(DomeNetState& s, DomeWifiPosture posture, uint32_t n
         a.stopMdns = true;
         s.mdnsRunning = false;
     }
+    const bool hostingStays = hosting(s.posture) && hosting(posture);
     s.posture = posture;
-    s.ip = 0;
+    if (!hostingStays) {
+        s.ip = 0;
+    }
     s.lastError = DomeWifiError::kNone;
     s.lastReason = 0;
     s.joined = false;
     s.joinedAtMs = nowMs;
     s.lastStaEventMs = nowMs;
+    s.joinSsid[0] = '\0';
+    s.settling = false;
+    s.held = false;
+    s.joinAgainArmed = false;
     changed(s);
     return a;
+}
+
+void domeNetRadioSet(DomeNetState& s, bool ok, const char* ssid, uint32_t nowMs) {
+    if (!ok) {
+        s.joinAgainArmed = true;
+        s.joinAgainAtMs = nowMs + kDomeWifiJoinAgainMs;
+        return;
+    }
+    s.joinAgainArmed = false;
+    if (s.posture != DomeWifiPosture::kStation) {
+        return;
+    }
+    copyText(s.joinSsid, ssid);
+    s.settling = true;
+    s.settleUntilMs = nowMs + kDomeWifiJoinSettleMs;
+    s.held = false;
+    s.lastStaEventMs = nowMs;
 }
 
 DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t nowMs) {
@@ -218,14 +242,23 @@ DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t n
     if (hosting(s.posture)) {
         return a;
     }
+    // An earlier join, to another network, still delivering its last events.
+    if (e.ssid[0] != '\0' && s.joinSsid[0] != '\0' && strncmp(e.ssid, s.joinSsid, kDomeSsidMax) != 0) {
+        return a;
+    }
     s.lastStaEventMs = nowMs;
     switch (e.kind) {
         case DomeNetEventKind::kStaConnected:
             s.joined = true;
             s.joinedAtMs = nowMs;
+            // The new join is alive: whatever was held was the old one's.
+            s.settling = false;
+            s.held = false;
             break;
         case DomeNetEventKind::kStaGotIp:
             s.joined = false;
+            s.settling = false;
+            s.held = false;
             setIp(s, e.ip);
             setError(s, DomeWifiError::kNone, 0);
             if (s.everHadAddress) {
@@ -254,7 +287,14 @@ DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t n
             s.joined = false;
             // The dome's own disconnect(), before a join it asked for, says
             // nothing about the network.
-            if (e.reason != kDomeWifiReasonAssocLeave) {
+            if (e.reason == kDomeWifiReasonAssocLeave) {
+                break;
+            }
+            if (s.settling) {
+                s.held = true;
+                s.heldError = domeWifiErrorFromReason(e.reason);
+                s.heldReason = e.reason;
+            } else {
                 setError(s, domeWifiErrorFromReason(e.reason), e.reason);
             }
             break;
@@ -268,7 +308,19 @@ DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t n
 
 DomeNetActions domeNetTick(DomeNetState& s, uint32_t nowMs) {
     DomeNetActions a = {};
-    if (s.posture != DomeWifiPosture::kStation || s.ip != 0) {
+    if (s.joinAgainArmed && (int32_t)(nowMs - s.joinAgainAtMs) >= 0) {
+        s.joinAgainArmed = false;
+        a.joinAgain = true;
+        return a;
+    }
+    if (s.settling && (int32_t)(nowMs - s.settleUntilMs) >= 0) {
+        s.settling = false;
+        if (s.held) {
+            s.held = false;
+            setError(s, s.heldError, s.heldReason);
+        }
+    }
+    if (s.posture != DomeWifiPosture::kStation || s.ip != 0 || s.joinAgainArmed) {
         return a;
     }
     if (s.joined && nowMs - s.joinedAtMs >= kDomeWifiAddressWaitMs) {
@@ -277,7 +329,7 @@ DomeNetActions domeNetTick(DomeNetState& s, uint32_t nowMs) {
     }
     if (!s.joined && nowMs - s.lastStaEventMs >= kDomeWifiRetryQuietMs) {
         s.lastStaEventMs = nowMs;
-        a.retryJoin = true;
+        a.joinAgain = true;
     }
     return a;
 }
@@ -493,11 +545,12 @@ bool domeScanFormat(char* out, size_t outSize, const DomeScanView& v, uint32_t n
     }
     constexpr char kClose[] = "]}";
     int written;
+    const char* failed = v.failed ? ",\"failed\":true" : "";
     if (v.have) {
-        written = snprintf(out, outSize, "{\"scanning\":false,\"ageMs\":%lu,\"networks\":[",
+        written = snprintf(out, outSize, "{\"scanning\":false%s,\"ageMs\":%lu,\"networks\":[", failed,
                            (unsigned long)(nowMs - v.takenAtMs));
     } else {
-        written = snprintf(out, outSize, "{\"scanning\":false,\"networks\":[");
+        written = snprintf(out, outSize, "{\"scanning\":false%s,\"networks\":[", failed);
     }
     if (written <= 0 || (size_t)written + sizeof(kClose) > outSize) {
         out[0] = '\0';
@@ -520,4 +573,59 @@ bool domeScanFormat(char* out, size_t outSize, const DomeScanView& v, uint32_t n
     }
     memcpy(out + n, kClose, sizeof(kClose));
     return true;
+}
+
+bool domeNetSaveJoins(const DomeNetChange& c, bool networkChanged, DomeWifiPosture decided,
+                      DomeWifiPosture live) {
+    if (networkChanged) {
+        return true;
+    }
+    if (decided == live) {
+        return false;
+    }
+    if (live == DomeWifiPosture::kRecovery) {
+        return c.mode != DomeNetModeChange::kKeep || c.ssidGiven || c.passwordGiven;
+    }
+    return true;
+}
+
+bool domeScanWanted(const DomeScanView& v, uint32_t nowMs) {
+    if (v.scanning) {
+        return false;
+    }
+    if (v.failed && nowMs - v.failedAtMs < kDomeScanFreshMs) {
+        return false;
+    }
+    return !v.have || nowMs - v.takenAtMs >= kDomeScanFreshMs;
+}
+
+size_t domeNetStorePlan(const DomeNetSettings& before, const DomeNetSettings& after, DomeNetStoreStep* out,
+                        size_t outMax) {
+    size_t n = 0;
+    const auto add = [&](DomeNetStoreStep step) {
+        if (n < outMax) {
+            out[n++] = step;
+        }
+    };
+    const bool newName = strcmp(after.ssid, before.ssid) != 0;
+    if (newName && before.password[0] != '\0') {
+        add(DomeNetStoreStep::kRemovePassword);
+    }
+    if (newName) {
+        add(DomeNetStoreStep::kWriteSsid);
+    }
+    // After a new name the old password is gone, so only a new one is written.
+    if (newName ? after.password[0] != '\0' : strcmp(after.password, before.password) != 0) {
+        add(DomeNetStoreStep::kWritePassword);
+    }
+    if (strcmp(after.apPassword, before.apPassword) != 0) {
+        add(DomeNetStoreStep::kWriteApPassword);
+    }
+    if (after.bodyIp != before.bodyIp) {
+        add(DomeNetStoreStep::kWriteBodyIp);
+    }
+    if (after.mode != before.mode) {
+        add(DomeNetStoreStep::kWriteMode);
+    }
+    return n;
 }

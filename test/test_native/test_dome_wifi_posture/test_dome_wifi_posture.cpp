@@ -44,12 +44,17 @@ DomeNetSettings savedStation() {
     return s;
 }
 
-DomeNetEvent event(DomeNetEventKind kind, uint32_t ip = 0, uint8_t reason = 0) {
+DomeNetEvent event(DomeNetEventKind kind, uint32_t ip = 0, uint8_t reason = 0, const char* ssid = "") {
     DomeNetEvent e = {};
     e.kind = kind;
     e.ip = ip;
     e.reason = reason;
+    snprintf(e.ssid, sizeof(e.ssid), "%s", ssid);
     return e;
+}
+
+DomeNetEvent failed(const char* ssid, uint8_t reason) {
+    return event(DomeNetEventKind::kStaDisconnected, 0, reason, ssid);
 }
 
 // The network task's stand-ins for the route tests.
@@ -315,12 +320,12 @@ void test_a_station_that_stopped_trying_is_asked_to_join_again(void) {
     DomeNetState s = {};
     domeNetBegin(s, DomeWifiPosture::kStation, 0);
     domeNetOnEvent(s, event(DomeNetEventKind::kStaDisconnected, 0, kDomeWifiReasonAuthFail), 1000);
-    TEST_ASSERT_FALSE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs - 1).retryJoin);
-    TEST_ASSERT_TRUE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs).retryJoin);
-    TEST_ASSERT_FALSE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs + 10).retryJoin);
+    TEST_ASSERT_FALSE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs - 1).joinAgain);
+    TEST_ASSERT_TRUE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs).joinAgain);
+    TEST_ASSERT_FALSE(domeNetTick(s, 1000 + kDomeWifiRetryQuietMs + 10).joinAgain);
     // With an address there is nothing to retry.
     domeNetOnEvent(s, event(DomeNetEventKind::kStaGotIp, kStationIp), 40000);
-    TEST_ASSERT_FALSE(domeNetTick(s, 40000 + 10 * kDomeWifiRetryQuietMs).retryJoin);
+    TEST_ASSERT_FALSE(domeNetTick(s, 40000 + 10 * kDomeWifiRetryQuietMs).joinAgain);
 }
 
 void test_station_events_in_the_access_point_posture_change_nothing(void) {
@@ -332,7 +337,7 @@ void test_station_events_in_the_access_point_posture_change_nothing(void) {
     TEST_ASSERT_FALSE(a.startServer);
     TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
     TEST_ASSERT_EQUAL_UINT32(kDomeApIp, domeNetCurrentIp(s));
-    TEST_ASSERT_FALSE(domeNetTick(s, 10 * kDomeWifiRetryQuietMs).retryJoin);
+    TEST_ASSERT_FALSE(domeNetTick(s, 10 * kDomeWifiRetryQuietMs).joinAgain);
 }
 
 void test_leaving_the_station_for_the_access_point_keeps_the_server_and_ends_mdns(void) {
@@ -601,6 +606,202 @@ void test_no_route_returns_a_stored_password(void) {
     TEST_ASSERT_EQUAL_INT(-55, st["wifiRssi"].as<int>());
 }
 
+
+// --- A save that joins, whatever the station was doing ----------------------
+
+void test_a_radio_set_that_did_not_take_is_asked_again_with_the_latest_settings(void) {
+    DomeNetState s = {};
+    domeNetBegin(s, DomeWifiPosture::kStation, 0);
+    // WiFi.begin() met a join or a scan still running.
+    domeNetRadioSet(s, false, "Workshop", 1000);
+    TEST_ASSERT_FALSE(domeNetTick(s, 1000 + kDomeWifiJoinAgainMs - 1).joinAgain);
+    TEST_ASSERT_TRUE(domeNetTick(s, 1000 + kDomeWifiJoinAgainMs).joinAgain);
+    // Asked again with the settings as they are then: a save in between wins.
+    DomeNetSettings latest = savedStation();
+    strcpy(latest.ssid, "Garage");
+    strcpy(latest.password, "garage-pass-1");
+    const DomeWifiRadioPlan plan = domeWifiRadioPlan(latest, s.posture);
+    TEST_ASSERT_EQUAL_STRING("Garage", plan.ssid);
+    TEST_ASSERT_EQUAL_STRING("garage-pass-1", plan.password);
+    // Without an end: each set that does not take is asked again.
+    for (int i = 0; i < 50; i++) {
+        const uint32_t at = 5000 + (uint32_t)i * 2000;
+        domeNetRadioSet(s, false, "Garage", at);
+        TEST_ASSERT_TRUE(domeNetTick(s, at + kDomeWifiJoinAgainMs).joinAgain);
+    }
+    // One that takes asks nothing more.
+    domeNetRadioSet(s, true, "Garage", 200000);
+    TEST_ASSERT_FALSE(domeNetTick(s, 200000 + 10 * kDomeWifiJoinAgainMs).joinAgain);
+}
+
+void test_late_events_of_the_old_join_are_ignored(void) {
+    DomeNetState s = {};
+    domeNetBegin(s, DomeWifiPosture::kStation, 0);
+    domeNetRadioSet(s, true, "Workshop", 0);
+    domeNetTick(s, kDomeWifiJoinSettleMs);
+    domeNetOnEvent(s, failed("Workshop", kDomeWifiReasonAuthFail), 3000);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kWrongPassword, (int)s.lastError);
+
+    // A save to another network: the old join's last words name Workshop.
+    domeNetBegin(s, DomeWifiPosture::kStation, 10000);
+    domeNetRadioSet(s, true, "Garage", 10000);
+    domeNetOnEvent(s, failed("Workshop", kDomeWifiReasonHandshakeTimeout), 10100);
+    domeNetOnEvent(s, event(DomeNetEventKind::kStaConnected, 0, 0, "Workshop"), 10200);
+    domeNetTick(s, 10000 + kDomeWifiJoinSettleMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+    TEST_ASSERT_FALSE(s.joined);
+
+    // The same network with the right password now: the old join's failure,
+    // still arriving, is overtaken by the new join's success.
+    domeNetBegin(s, DomeWifiPosture::kStation, 20000);
+    domeNetRadioSet(s, true, "Garage", 20000);
+    domeNetOnEvent(s, failed("Garage", kDomeWifiReason4WayHandshakeTimeout), 20050);
+    domeNetOnEvent(s, event(DomeNetEventKind::kStaConnected, 0, 0, "Garage"), 20600);
+    domeNetTick(s, 20000 + kDomeWifiJoinSettleMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+    domeNetOnEvent(s, event(DomeNetEventKind::kStaGotIp, kStationIp), 22000);
+    TEST_ASSERT_EQUAL_UINT32(kStationIp, domeNetCurrentIp(s));
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+}
+
+void test_the_new_joins_own_failure_is_reported(void) {
+    DomeNetState s = {};
+    domeNetBegin(s, DomeWifiPosture::kStation, 0);
+    domeNetRadioSet(s, true, "Garage", 0);
+    // Inside the settling time, with no success after it: reported when it ends.
+    domeNetOnEvent(s, failed("Garage", kDomeWifiReasonNoApFound), 400);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+    domeNetTick(s, kDomeWifiJoinSettleMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNotFound, (int)s.lastError);
+    // After it: at once.
+    domeNetOnEvent(s, failed("Garage", kDomeWifiReasonAuthFail), 5000);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kWrongPassword, (int)s.lastError);
+    // Asking a quiet station again keeps what it last reported until the new
+    // try says otherwise.
+    const DomeNetActions again = domeNetTick(s, 5000 + kDomeWifiRetryQuietMs);
+    TEST_ASSERT_TRUE(again.joinAgain);
+    domeNetRadioSet(s, true, "Garage", 5000 + kDomeWifiRetryQuietMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kWrongPassword, (int)s.lastError);
+}
+
+void test_recovery_to_the_own_network_keeps_the_address_and_the_flat_keys(void) {
+    DomeNetState s = {};
+    domeNetBegin(s, DomeWifiPosture::kRecovery, 0);
+    domeNetOnEvent(s, event(DomeNetEventKind::kApStarted, kDomeApIp), 10);
+    // The framework posts no start for a config it already runs.
+    domeNetBegin(s, DomeWifiPosture::kAccessPoint, 60000);
+    domeNetRadioSet(s, true, "", 60000);
+    TEST_ASSERT_EQUAL_UINT32(kDomeApIp, domeNetCurrentIp(s));
+    DomeNetSettings settings = {};
+    const DomeWifiStatus status = domeWifiStatusOf(domeNetViewOf(settings, s), 0, 1);
+    TEST_ASSERT_TRUE(status.wifiConnected);
+    TEST_ASSERT_TRUE(status.wifiClientConnected);
+    TEST_ASSERT_EQUAL_STRING("AstroPixels", status.ssid);
+}
+
+void test_a_save_joins_when_the_posture_it_decides_is_not_the_live_one(void) {
+    DomeNetChange bodyOnly = {};
+    bodyOnly.bodyIpGiven = true;
+    DomeNetChange apOnly = {};
+    apOnly.apPasswordGiven = true;
+    DomeNetChange named = {};
+    named.mode = DomeNetModeChange::kStation;
+    const DomeWifiPosture station = DomeWifiPosture::kStation;
+    // Nothing changed and the posture is the live one: no join.
+    TEST_ASSERT_FALSE(domeNetSaveJoins(bodyOnly, false, station, station));
+    // A changed network always joins.
+    TEST_ASSERT_TRUE(domeNetSaveJoins(bodyOnly, true, station, station));
+    // The live posture is not what the settings decide: joins, no field changed.
+    TEST_ASSERT_TRUE(domeNetSaveJoins(named, false, station, DomeWifiPosture::kAccessPoint));
+    TEST_ASSERT_TRUE(domeNetSaveJoins(bodyOnly, false, station, DomeWifiPosture::kAccessPoint));
+    // In recovery a save naming the network leaves it; the body address or the
+    // own network's password alone keep the builder where they are.
+    TEST_ASSERT_TRUE(domeNetSaveJoins(named, false, station, DomeWifiPosture::kRecovery));
+    TEST_ASSERT_FALSE(domeNetSaveJoins(bodyOnly, false, station, DomeWifiPosture::kRecovery));
+    TEST_ASSERT_FALSE(domeNetSaveJoins(apOnly, false, DomeWifiPosture::kAccessPoint, DomeWifiPosture::kRecovery));
+}
+
+// --- Writing apx_net --------------------------------------------------------
+
+namespace {
+
+// Applies the plan's writes to a copy of the flash, the first `upTo` of them:
+// a write that failed, or a power cut, after those.
+DomeNetSettings flashAfter(const DomeNetSettings& before, const DomeNetSettings& after, size_t upTo) {
+    DomeNetStoreStep steps[kDomeNetStoreStepsMax];
+    const size_t count = domeNetStorePlan(before, after, steps, kDomeNetStoreStepsMax);
+    DomeNetSettings flash = before;
+    for (size_t i = 0; i < count && i < upTo; i++) {
+        switch (steps[i]) {
+            case DomeNetStoreStep::kRemovePassword:
+                flash.password[0] = '\0';
+                break;
+            case DomeNetStoreStep::kWriteSsid:
+                strcpy(flash.ssid, after.ssid);
+                break;
+            case DomeNetStoreStep::kWritePassword:
+                strcpy(flash.password, after.password);
+                break;
+            case DomeNetStoreStep::kWriteApPassword:
+                strcpy(flash.apPassword, after.apPassword);
+                break;
+            case DomeNetStoreStep::kWriteBodyIp:
+                flash.bodyIp = after.bodyIp;
+                break;
+            case DomeNetStoreStep::kWriteMode:
+                flash.mode = after.mode;
+                break;
+        }
+    }
+    return flash;
+}
+
+}  // namespace
+
+void test_no_interrupted_save_leaves_a_new_name_beside_the_old_password(void) {
+    DomeNetSettings before = savedStation();
+    strcpy(before.apPassword, kApPassword);
+    DomeNetSettings cases[3] = {before, before, before};
+    strcpy(cases[0].ssid, "Garage");  // a new network with its password
+    strcpy(cases[0].password, "garage-pass-1");
+    strcpy(cases[1].ssid, "Cafe");  // a new, open network
+    cases[1].password[0] = '\0';
+    cases[2].mode = DomeWifiMode::kAccessPoint;  // the mode and the rest
+    strcpy(cases[2].ssid, "Garage");
+    strcpy(cases[2].password, "garage-pass-1");
+    cases[2].bodyIp = domeIpPack(10, 0, 0, 9);
+    for (const DomeNetSettings& after : cases) {
+        for (size_t upTo = 0; upTo <= kDomeNetStoreStepsMax; upTo++) {
+            const DomeNetSettings flash = flashAfter(before, after, upTo);
+            const bool newName = strcmp(flash.ssid, before.ssid) != 0;
+            TEST_ASSERT_FALSE_MESSAGE(newName && strcmp(flash.password, before.password) == 0, after.ssid);
+        }
+        const DomeNetSettings done = flashAfter(before, after, kDomeNetStoreStepsMax);
+        TEST_ASSERT_EQUAL_MEMORY(&after, &done, sizeof(after));
+    }
+}
+
+// --- The scan ---------------------------------------------------------------
+
+void test_a_failed_scan_says_so_and_is_not_asked_again_at_once(void) {
+    g_scan = {};
+    domeScanAdd(g_scan, "Workshop", -50);
+    g_scan.have = true;
+    g_scan.takenAtMs = 0;
+    g_scan.failed = true;
+    g_scan.failedAtMs = 20000;
+    g_nowMs = 21000;
+    const Sent sent = callGet(domeWifiScanGet);
+    TEST_ASSERT_EQUAL_UINT(0, g_scanRequests);
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, sent.body) == DeserializationError::Ok);
+    TEST_ASSERT_TRUE(doc["failed"].as<bool>());
+    TEST_ASSERT_EQUAL_UINT(1, doc["networks"].size());
+    g_nowMs = 20000 + kDomeScanFreshMs;
+    callGet(domeWifiScanGet);
+    TEST_ASSERT_EQUAL_UINT(1, g_scanRequests);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_first_boot_hosts_astropixels_at_192_168_4_1);
@@ -623,5 +824,12 @@ int main(int, char**) {
     RUN_TEST(test_a_save_the_dome_cannot_use_answers_in_the_shared_table);
     RUN_TEST(test_switching_modes_tells_the_network_task_to_join);
     RUN_TEST(test_no_route_returns_a_stored_password);
+    RUN_TEST(test_a_radio_set_that_did_not_take_is_asked_again_with_the_latest_settings);
+    RUN_TEST(test_late_events_of_the_old_join_are_ignored);
+    RUN_TEST(test_the_new_joins_own_failure_is_reported);
+    RUN_TEST(test_recovery_to_the_own_network_keeps_the_address_and_the_flat_keys);
+    RUN_TEST(test_a_save_joins_when_the_posture_it_decides_is_not_the_live_one);
+    RUN_TEST(test_no_interrupted_save_leaves_a_new_name_beside_the_old_password);
+    RUN_TEST(test_a_failed_scan_says_so_and_is_not_asked_again_at_once);
     return UNITY_END();
 }

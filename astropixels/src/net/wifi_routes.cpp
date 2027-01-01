@@ -62,8 +62,7 @@ void domeWifiScanGet(WebRequest& req, const DomeNetPort& port) {
     DomeScanView view = {};
     port.scanRead(&view);
     const uint32_t nowMs = port.nowMs();
-    const bool stale = !view.have || nowMs - view.takenAtMs >= kDomeScanFreshMs;
-    if (!view.scanning && stale && port.scanRequest()) {
+    if (domeScanWanted(view, nowMs) && port.scanRequest()) {
         view.scanning = true;
     }
     char body[kDomeScanJsonMax];
