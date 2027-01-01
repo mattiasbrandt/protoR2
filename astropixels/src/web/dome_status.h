@@ -7,16 +7,22 @@
 // read both firmwares (ADR 0072 point 10); `firmware` sits beside
 // `firmwareVersion` because the bench soak schema keys on it.
 //
+// The WiFi keys (astropixels/src/net/wifi_rules.h DomeWifiStatus) are the
+// body's too: flat wifiConnected, wifiClientConnected and wifiRssi mean what
+// they mean on the body, so the bench tools read the dome as they read it.
+// No key carries a password.
+//
 // The buffer is sized from the worst case of every key at its longest, plus
-// room kept for the keys later dome changes add: the health counters, the
-// estop and sleep keys, and the network keys. test_dome_status_fit fills every
-// key at its longest and checks the fit.
+// room kept for the keys later dome changes add: the health counters, and the
+// estop and sleep keys. test_dome_status_fit fills every key at its longest and
+// checks the fit.
 // =============================================================================
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../net/wifi_rules.h"
 #include "version_stamp.h"
 
 // What the last firmware upload came to, as `uploadOutcome` names it.
@@ -66,11 +72,14 @@ struct DomeStatusInputs {
     // The owner loop (astropixels/src/owner_loop.h).
     uint32_t loopMaxMs;
     uint32_t loopOverruns;
+
+    // The dome's WiFi (astropixels/src/net/dome_net.h).
+    DomeWifiStatus wifi;
 };
 
 // Room kept in the buffer for keys later changes add, so none of them has to
-// resize it: the health counters, the estop and asleep keys, and the network
-// keys. Proposal figures from the dome's plan; the health share is a cap.
+// resize it: the health counters, and the estop and asleep keys. Proposal
+// figures from the dome's plan; the health share is a cap.
 constexpr size_t kDomeStatusReservedHealthBytes = 450;
 constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\"asleep\":false") - 1;
 

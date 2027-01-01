@@ -9,6 +9,8 @@
 
 #include <stdio.h>
 
+#include "dome_json.h"
+
 const char* domeUploadOutcomeWord(DomeUploadOutcome outcome) {
     switch (outcome) {
         case DomeUploadOutcome::kComplete:
@@ -31,6 +33,15 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
     if (out == nullptr || outSize == 0) {
         return false;
     }
+    char wifiSsid[kDomeSsidMax * kDomeJsonEscapeMax + 3];
+    char wifiIp[kDomeIpTextMax];
+    char wifiError[kDomeWifiErrorTextMax];
+    if (domeJsonString(wifiSsid, sizeof(wifiSsid), in.wifi.ssid) == 0) {
+        out[0] = '\0';
+        return false;
+    }
+    domeIpFormat(in.wifi.ip, wifiIp, sizeof(wifiIp));
+    domeWifiErrorText(in.wifi.lastError, in.wifi.lastReason, wifiError, sizeof(wifiError));
     const int written = snprintf(
         out, outSize,
         "{\"firmware\":\"protor2astropixels\",\"firmwareVersion\":\"%.*s\",\"uptimeMs\":%lu,"
@@ -39,7 +50,10 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         "\"sseClientsPeak\":%lu,\"sseEvicted\":%lu,\"refusedSseCap\":%lu,\"refusedHeapFloor\":%lu,\"refusedHeapFloorDiag\":%lu,\"tcpAcceptRejectRate\":%lu,"
         "\"tcpAcceptRejectHeap\":%lu,\"refusedInflightCap\":%lu,\"busyRecoveryPagesServed\":%lu,"
         "\"responseDeadlineClosures\":%lu,\"uploadOutcome\":\"%s\",\"update\":{\"state\":\"%s\","
-        "\"previousVersion\":\"%.*s\",\"canGoBack\":%s},\"loopMaxMs\":%lu,\"loopOverruns\":%lu}",
+        "\"previousVersion\":\"%.*s\",\"canGoBack\":%s},\"loopMaxMs\":%lu,\"loopOverruns\":%lu,"
+        "\"wifi\":{\"mode\":\"%s\",\"ssid\":%s,\"ip\":\"%s\",\"rssi\":%d,\"lastError\":\"%s\","
+        "\"apPasswordIsDefault\":%s,\"reconnects\":%lu},\"wifiConnected\":%s,"
+        "\"wifiClientConnected\":%s,\"wifiRssi\":%d}",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.firmwareVersion != nullptr ? in.firmwareVersion : "",
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
@@ -52,7 +66,10 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         domeUploadOutcomeWord(in.uploadOutcome), in.updateState != nullptr ? in.updateState : "unknown",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.previousVersion != nullptr ? in.previousVersion : "",
         in.canGoBack ? "true" : "false", (unsigned long)in.loopMaxMs,
-        (unsigned long)in.loopOverruns);
+        (unsigned long)in.loopOverruns, domeWifiPostureWord(in.wifi.posture), wifiSsid, wifiIp,
+        (int)in.wifi.rssi, wifiError, in.wifi.apPasswordIsDefault ? "true" : "false",
+        (unsigned long)in.wifi.reconnects, in.wifi.wifiConnected ? "true" : "false",
+        in.wifi.wifiClientConnected ? "true" : "false", (int)in.wifi.rssi);
     if (written <= 0 || (size_t)written >= outSize) {
         out[0] = '\0';
         return false;

@@ -3,7 +3,7 @@
 //
 // The dome's GET /api/status (astropixels/src/web/dome_status.h): every key at
 // its longest, plus the room kept for the keys later changes add, fits the one
-// buffer, and the document reads back with the body's memory names.
+// buffer, and the document reads back with the body's memory and WiFi names.
 // =============================================================================
 #include <unity.h>
 
@@ -61,6 +61,19 @@ DomeStatusInputs widestInputs() {
     in.updateState = "pending";
     in.previousVersion = g_previousVersion;
     in.canGoBack = false;
+    // The longest posture word, a name of 32 bytes that each escape to six
+    // characters, the longest address, signal and error word, and false over
+    // true.
+    in.wifi.posture = DomeWifiPosture::kRecovery;
+    memset(in.wifi.ssid, 0x01, kDomeSsidMax);
+    in.wifi.ssid[kDomeSsidMax] = '\0';
+    in.wifi.ip = domeIpPack(255, 255, 255, 255);
+    in.wifi.rssi = INT8_MIN;
+    in.wifi.lastError = DomeWifiError::kWrongPassword;
+    in.wifi.apPasswordIsDefault = false;
+    in.wifi.reconnects = UINT32_MAX;
+    in.wifi.wifiConnected = false;
+    in.wifi.wifiClientConnected = false;
     return in;
 }
 
@@ -148,10 +161,45 @@ void test_the_keys_read_back_with_the_body_memory_names(void) {
     }
 }
 
+void test_the_wifi_keys_read_back_with_the_body_flat_names(void) {
+    static char out[kDomeStatusJsonBytes];
+    DomeStatusInputs in = widestInputs();
+    in.wifi.posture = DomeWifiPosture::kStation;
+    strcpy(in.wifi.ssid, "Shop \"north\"");
+    in.wifi.ip = domeIpPack(10, 0, 0, 30);
+    in.wifi.rssi = -67;
+    in.wifi.lastError = DomeWifiError::kOther;
+    in.wifi.lastReason = 205;
+    in.wifi.apPasswordIsDefault = true;
+    in.wifi.reconnects = 3;
+    in.wifi.wifiConnected = true;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("station", doc["wifi"]["mode"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("Shop \"north\"", doc["wifi"]["ssid"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("10.0.0.30", doc["wifi"]["ip"].as<const char*>());
+    TEST_ASSERT_EQUAL_INT(-67, doc["wifi"]["rssi"].as<int>());
+    TEST_ASSERT_EQUAL_STRING("205", doc["wifi"]["lastError"].as<const char*>());
+    TEST_ASSERT_TRUE(doc["wifi"]["apPasswordIsDefault"].as<bool>());
+    TEST_ASSERT_EQUAL_UINT32(3, doc["wifi"]["reconnects"].as<uint32_t>());
+    TEST_ASSERT_TRUE(doc["wifiConnected"].as<bool>());
+    TEST_ASSERT_FALSE(doc["wifiClientConnected"].as<bool>());
+    TEST_ASSERT_EQUAL_INT(-67, doc["wifiRssi"].as<int>());
+
+    // No address: an empty ip.
+    in.wifi.ip = 0;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument none;
+    TEST_ASSERT_TRUE(deserializeJson(none, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("", none["wifi"]["ip"].as<const char*>());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_key_at_its_longest_fits_with_the_room_kept);
     RUN_TEST(test_a_document_that_would_not_fit_is_refused_not_cut);
     RUN_TEST(test_the_keys_read_back_with_the_body_memory_names);
+    RUN_TEST(test_the_wifi_keys_read_back_with_the_body_flat_names);
     return UNITY_END();
 }
