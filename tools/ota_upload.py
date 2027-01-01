@@ -160,6 +160,14 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"Build it first with: pio run -e {args.env} -t {build_target}\n")
         return 2
 
+    if not args.spiffs:
+        try:
+            firmware = ota_board_guard.enforce_image_matches_board(image, reported_board)
+        except ota_board_guard.OtaBoardGuardError as error:
+            sys.stderr.write(f"{error}\n")
+            return 3
+        print(f"OTA image check: {image} reads as {firmware}", flush=True)
+
     espota_args = [
         "-i",
         args.host,

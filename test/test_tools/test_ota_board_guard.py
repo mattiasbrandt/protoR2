@@ -247,5 +247,57 @@ class EnforceBoardMatchTest(unittest.TestCase):
             self.enforce("artoo_esp32_ota", "firebeetle2", self.budgets_path)
 
 
+
+def image_with_marker(marker: bytes) -> bytes:
+    """The first 4 KB of an ESP32 app image whose marker is ``marker``."""
+    data = bytearray(4096)
+    data[0] = 0xE9
+    data[32:36] = (0xABCD5432).to_bytes(4, "little")
+    data[288:288 + len(marker)] = marker
+    return bytes(data)
+
+
+class ImageIdentityPushTest(unittest.TestCase):
+    """The push refuses a .bin whose own identity does not suit the target's board."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def image(self, name, marker):
+        path = Path(self.tmp.name) / name
+        path.write_bytes(image_with_marker(marker) if marker is not None else b"\x00" * 4096)
+        return path
+
+    def test_the_dome_takes_only_a_protor2astropixels_image(self):
+        dome = self.image("dome.bin", b"PA-FW:protor2astropixels\0v1.12.0\0")
+        self.assertEqual(
+            "protor2astropixels",
+            GUARD.enforce_image_matches_board(dome, GUARD.BOARD_ASTROPIXELS),
+        )
+        for name, marker in (("body.bin", b"PA-FW:protor2\0v1.12.0\0"), ("old.bin", b""), ("junk.bin", None)):
+            with self.subTest(image=name):
+                with self.assertRaises(GUARD.OtaBoardGuardError):
+                    GUARD.enforce_image_matches_board(self.image(name, marker), GUARD.BOARD_ASTROPIXELS)
+
+    def test_a_body_board_refuses_a_dome_image(self):
+        dome = self.image("dome.bin", b"PA-FW:protor2astropixels\0v1.12.0\0")
+        for board in (GUARD.BOARD_ARTOO_ESP32, GUARD.BOARD_FIREBEETLE2):
+            with self.subTest(board=board):
+                with self.assertRaises(GUARD.OtaBoardGuardError) as ctx:
+                    GUARD.enforce_image_matches_board(dome, board)
+                self.assertIn("protor2astropixels", str(ctx.exception))
+
+    def test_a_body_board_takes_its_own_image_and_one_from_before_the_marker(self):
+        body = self.image("body.bin", b"PA-FW:protor2\0v1.12.0\0")
+        old = self.image("old.bin", b"")
+        self.assertEqual("protor2", GUARD.enforce_image_matches_board(body, GUARD.BOARD_ARTOO_ESP32))
+        self.assertEqual("unknown", GUARD.enforce_image_matches_board(old, GUARD.BOARD_ARTOO_ESP32))
+
+    def test_an_image_that_cannot_be_read_refuses(self):
+        with self.assertRaises(GUARD.OtaBoardGuardError):
+            GUARD.enforce_image_matches_board(Path(self.tmp.name) / "missing.bin", GUARD.BOARD_ASTROPIXELS)
+
+
 if __name__ == "__main__":
     unittest.main()
