@@ -137,6 +137,12 @@ class DomeFirmwareBoardTest(unittest.TestCase):
                 with self.assertRaises(GUARD.OtaBoardGuardError):
                     self.enforce(body_env, GUARD.BOARD_ASTROPIXELS)
 
+    def test_an_env_platformio_ini_does_not_define_is_refused(self):
+        with self.assertRaises(GUARD.OtaBoardGuardError):
+            GUARD.expected_board_for_env("artoo_esp32_otta")
+        with self.assertRaises(GUARD.OtaBoardGuardError):
+            self.enforce("artoo_esp32_otta", GUARD.BOARD_ARTOO_ESP32)
+
     def test_a_match_proceeds(self):
         self.assertEqual(GUARD.BOARD_ASTROPIXELS, self.enforce("astropixels", "astropixels"))
         self.assertEqual(GUARD.BOARD_ARTOO_ESP32, self.enforce("artoo_esp32_ota", "artoo_esp32"))

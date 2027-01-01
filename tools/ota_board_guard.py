@@ -70,6 +70,13 @@ def env_builds_dome_firmware(env_name: str, ini_path: Path | None = None) -> boo
             "refusing to push blind"
         )
     section = f"env:{env_name}"
+    if not config.has_section(section):
+        # A misspelt or removed env must not fall through to a body board:
+        # nothing can say which board it builds for.
+        raise OtaBoardGuardError(
+            f"{path} has no [{section}]; refusing to push blind -- name an env "
+            "platformio.ini defines"
+        )
     seen = set()
     while section and section not in seen and config.has_section(section):
         seen.add(section)
