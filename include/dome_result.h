@@ -52,6 +52,7 @@ enum class DomeWhy : uint8_t {
     kBackupInProgress,
     kWrongFirmware,
     kNoPreviousVersion,
+    kNeedsSlipRing,
 };
 
 // Indexed by DomeResult. Written with a space, never an underscore.
@@ -75,9 +76,10 @@ constexpr const char* const kDomeWhyWords[] = {
     "backup in progress",
     "wrong firmware",
     "no previous version",
+    "needs the slip ring",
 };
 constexpr size_t kDomeWhyWordCount = sizeof(kDomeWhyWords) / sizeof(kDomeWhyWords[0]);
-static_assert(kDomeWhyWordCount == (size_t)DomeWhy::kNoPreviousVersion + 1,
+static_assert(kDomeWhyWordCount == (size_t)DomeWhy::kNeedsSlipRing + 1,
               "every DomeWhy has its word");
 
 // True when a and b spell the same word. constexpr, so a route whose answers

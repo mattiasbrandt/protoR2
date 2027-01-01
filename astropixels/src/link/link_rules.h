@@ -17,6 +17,9 @@
 //   - The UDP peer, in order: the manual body IP, the #PAID address, the last
 //     UDP #PAHB sender, then an mDNS answer for artoo or firebeetle2, asked in
 //     turn every 10000 ms while no peer is known.
+//   - The dome's own lines to the body (domeLinkSend(), dome_link.h): one a
+//     pass, on the shown transport - the slip ring while it has room, UDP to
+//     the peer - and dropped while the link is disconnected.
 //   - "From the linked body" (domeLineFromBody()): the one definition, earned
 //     only through the slip ring. Later slices read the flag, and define no
 //     rule of their own. The dome trusts every line on the slip ring while the
@@ -102,6 +105,15 @@ struct DomeBodyLinkInputs {
     uint32_t manualBodyIp;  // set on the WiFi page; 0 is none
     uint32_t paidBodyIp;    // heard on the slip ring; 0 is none
     uint32_t mdnsAnswerIp;  // a lookup answered since the last step; 0 is none
+    bool queuedLine;        // domeLinkSend() holds a line for the body
+};
+
+// Where this pass sends the first line domeLinkSend() holds.
+enum class DomeLinkSendRoute : uint8_t {
+    kNone,    // nothing held, or the slip ring has no room yet: it waits
+    kSerial,  // on the slip ring
+    kUdp,     // by UDP to udpPeerIp
+    kDrop,    // the link is disconnected: dropped, and counted
 };
 
 struct DomeBodyLinkActions {
@@ -112,6 +124,7 @@ struct DomeBodyLinkActions {
     bool lookupDue;      // start an mDNS lookup of lookupName
     const char* lookupName;
     DomeLinkTransport shown;
+    DomeLinkSendRoute sendQueued;  // sent after the heartbeat
 };
 
 DomeBodyLinkActions domeBodyLinkStep(DomeBodyLinkState& s, const DomeBodyLinkInputs& in);
@@ -151,6 +164,9 @@ struct DomeLinkStatus {
     uint32_t rxUnrecognised;  // lines no row takes, every entrance
     uint32_t mdnsLookupFails;
     uint32_t cmdBadLine;      // POST /api/cmd answered too long or bad value
+    uint32_t txDropped;       // domeLinkSend() lines dropped: link disconnected, or its queue full
+    uint32_t shareReceived;   // WiFi shares from the body stored
+    uint32_t shareDropped;    // WiFi shares from the body dropped
     // Moves with the transport, the peer and the body's address, never with a
     // counter: the event stream sends a status on it.
     uint32_t changes;

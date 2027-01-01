@@ -56,11 +56,19 @@ void domeLineReaderStartMidLine(DomeLineReader& reader);
 // line. The slip ring's reader, set once.
 void domeLineReaderDropLeadingNoise(DomeLineReader& reader);
 
+// Clears every byte of the reader's line, and no more: the line in progress
+// is dropped and its place kept. A shorter line leaves the tail of a longer
+// one behind in line[], so after a line that carried a WiFi share the link
+// task wipes its reader (line_table.h DomeLineEffects::wipeLine).
+void domeLineReaderWipe(DomeLineReader& reader);
+
 using DomeLineSink = void (*)(const char* line, void* ctx);
 
 // One UDP packet: each line in it goes to sink. mayBeCut says the packet
 // filled the receive buffer, so its last unended line may be the start of a
-// longer one, and is dropped. Returns the lines dropped as too long.
+// longer one, and is dropped. Returns the lines dropped as too long. Its own
+// reader is wiped before it returns, so no line of the packet is left on the
+// stack.
 uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, DomeLineSink sink, void* ctx);
 
 // Whether USB hands this line on: a MarcDuino line (it starts with one of

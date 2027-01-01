@@ -14,7 +14,8 @@
 //
 // The link keys (astropixels/src/link/link_rules.h DomeLinkStatus) say how the
 // dome reaches the body: link.transport, the body's address and where it came
-// from, and fixed counters, never one per line.
+// from, and fixed counters, never one per line; wifiShare counts the WiFi
+// shares from the body stored and dropped.
 //
 // The buffer is sized from the worst case of every key at its longest, plus
 // room kept for the keys later dome changes add: the health counters, and the
@@ -94,7 +95,8 @@ constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\
 // The widest document with the link keys is 1,701 B; with the room kept it
 // needs 2,180 B, over the 2,048 B this was before them. The 256 B added cost
 // 512 B of static RAM: the event stream task's document and the web request
-// scratch are each this size.
+// scratch are each this size. link.txDropped and wifiShare (#639) add 80 B at
+// their widest: 2,260 B with the room kept, inside the 2,304 B.
 constexpr size_t kDomeStatusJsonBytes = 2304;
 
 // Writes the document into out. False, with out holding an empty string, when

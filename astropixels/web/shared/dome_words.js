@@ -28,6 +28,7 @@
     "backup in progress": "A backup is running. Wait for it to finish.",
     "wrong firmware": "That file is not firmware for this board.",
     "no previous version": "There is no earlier firmware to go back to.",
+    "needs the slip ring": "Only the body can send that, over the slip ring.",
   };
 
   const sentence = (result, why) => {

@@ -88,6 +88,9 @@ DomeStatusInputs widestInputs() {
     in.link.rxUnrecognised = UINT32_MAX;
     in.link.mdnsLookupFails = UINT32_MAX;
     in.link.cmdBadLine = UINT32_MAX;
+    in.link.txDropped = UINT32_MAX;
+    in.link.shareReceived = UINT32_MAX;
+    in.link.shareDropped = UINT32_MAX;
     return in;
 }
 
@@ -245,6 +248,9 @@ void test_the_link_keys_read_back(void) {
     in.link.rxUnrecognised = 14;
     in.link.mdnsLookupFails = 15;
     in.link.cmdBadLine = 16;
+    in.link.txDropped = 17;
+    in.link.shareReceived = 18;
+    in.link.shareDropped = 19;
     TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
     JsonDocument doc;
     TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
@@ -258,6 +264,9 @@ void test_the_link_keys_read_back(void) {
     TEST_ASSERT_EQUAL_UINT32(14, doc["link"]["rxUnrecognised"].as<uint32_t>());
     TEST_ASSERT_EQUAL_UINT32(15, doc["link"]["mdnsLookupFails"].as<uint32_t>());
     TEST_ASSERT_EQUAL_UINT32(16, doc["cmd"]["badLine"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(17, doc["link"]["txDropped"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(18, doc["wifiShare"]["received"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(19, doc["wifiShare"]["dropped"].as<uint32_t>());
 
     // No body known: an empty address and host.
     in.link.bodyIp = 0;

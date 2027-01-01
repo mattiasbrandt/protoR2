@@ -60,11 +60,27 @@ struct DomeNetLookups {
 
 void domeNetMdnsLookupsRead(DomeNetLookups* out);
 
-// The one function that saves a network and joins it: POST /api/wifi now, and
-// the body's WiFi share after it. Stores the change in apx_net before it
-// returns; when the mode, the network or its password changed, the network
-// task joins a second later, after the answer has reached the browser. No
-// restart: a restart in the first 30 s after an update would undo it
-// (astropixels/src/update/dome_update.h). kOk once stored, kBusy when the
-// store could not take it. A web server task, never the owner loop.
+// The one function that saves a network and joins it: POST /api/wifi, and
+// the body's WiFi share through domeNetShareSave(). Stores the change in
+// apx_net before it returns; when the mode, the network or its password
+// changed, the network task joins a second later, after the answer has reached
+// the browser. No restart: a restart in the first 30 s after an update would
+// undo it (astropixels/src/update/dome_update.h). kOk once stored, kBusy when
+// the store could not take it. A web server task or the network task, never
+// the owner loop or the link task: it waits for the store.
 DomeResult domeNetSaveAndJoin(const DomeNetChange& change);
+
+// The body's WiFi share, whole (astropixels/src/link/wifi_share.h), handed to
+// the network task, which stores it through domeNetSaveAndJoin() on its next
+// pass and wipes its copy. The link task; never blocks. False while an
+// earlier share still waits. The caller wipes change.
+bool domeNetShareSave(const DomeNetChange& change);
+
+// How the shares the network task took ended: done counts them, stored says
+// whether the last one was stored. Any task.
+struct DomeNetShareResult {
+    uint32_t done;
+    bool stored;
+};
+
+void domeNetShareResultRead(DomeNetShareResult* out);
