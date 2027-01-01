@@ -99,9 +99,9 @@
             }
           ],
           "stitch_reason": "DriveTask calls the Foot Drive backend bound at boot through its DriveBackend row (include/drive_backend.h, #543): begin, send and pollFeedback are calls through pointers read from that row, so every row this image links is stitched as a callee and the walk takes the deepest backend. This image links two, the hoverboard and the Sabertooth 2x32 in packet serial (#574).",
-          "chain_bytes": 3936,
+          "chain_bytes": 3920,
           "stack_bytes": 5632,
-          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1120 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. driveTask grew 16 B when DriveOutput took its stopNow mark (#625), and 16 B more when the ConfigSnapshot it holds every tick grew 944 -> 952 B with Smooth Drive's three Settings (#626). It grew 16 B more with #630 (3920 -> 3936 B, driveTask 1104 -> 1120 B), walked off the image: the frame now carries each tick's held-feet answer from the Foot Drive into the contact-lost mirror (moving that write into a section of its own, or reading the answer twice instead of keeping it, did not change the figure); still inside the 5632 B stack #250 keeps.",
+          "note": "Deepest route: driveTask -> driveArbiterResolve() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames driveTask 1120 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. driveTask grew 16 B when DriveOutput took its stopNow mark (#625), and 16 B more when the ConfigSnapshot it holds every tick grew 944 -> 952 B with Smooth Drive's three Settings (#626). It grew 16 B more with #630 (3920 -> 3936 B, driveTask 1104 -> 1120 B), walked off the image: the frame now carries each tick's held-feet answer from the Foot Drive into the contact-lost mirror (moving that write into a section of its own, or reading the answer twice instead of keeping it, did not change the figure); still inside the 5632 B stack #250 keeps. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3936 -> 3920 B; still above the rule at 5632 B.",
           "created": "always",
           "reason": "#250 raised the 50 Hz drive loop's stack on purpose (on the ESP32-P4 the rule is paid everywhere, so only this arm keeps it), because the Xtensa figure is the floor of an unknown: this stack stands whatever a re-walk says, and a chain that falls below it does not lower it (kept through #491's re-walk, operator decision 2026-11-04)."
         },
@@ -168,9 +168,9 @@
             "rcInputTask"
           ],
           "frames": [],
-          "chain_bytes": 3472,
+          "chain_bytes": 3568,
           "stack_bytes": 4608,
-          "note": "Deepest route: rcInputTask -> dispatchSbusBindingsForSource() -> dispatchProcessorOutput() -> rcDispatchTriggerResults() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> ... (31 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, rcInputTask 304 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: rcInputTask -> dispatchSbusBindingsForSource() -> dispatchProcessorOutput() -> rcDispatchTriggerResults() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> ... (34 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, rcInputTask 304 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3472 -> 3568 B; still inside 4608 B by the rule.",
           "created": "only when rcPlan.taskEnabled: an RC input is active for the boot-selected mode and routing"
         },
         "esp32p4": {
@@ -202,9 +202,9 @@
             "servoTask"
           ],
           "frames": [],
-          "chain_bytes": 2992,
+          "chain_bytes": 2976,
           "stack_bytes": 4096,
-          "note": "Deepest route: servoTask -> beginLeg() -> resolveOutputPulse() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> ... (26 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: servoTask -> beginLeg() -> resolveOutputPulse() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> ... (26 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 2992 -> 2976 B; still inside 4096 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -236,9 +236,9 @@
             "domeRotationTask"
           ],
           "frames": [],
-          "chain_bytes": 3040,
+          "chain_bytes": 3024,
           "stack_bytes": 4096,
-          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. The Dome Rotation backend seam (#504) added 16 B to this route (3024 -> 3040 B), still inside the rule's 4096 B.",
+          "note": "Deepest route: domeRotationTask -> setDomeSpeed() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. The Dome Rotation backend seam (#504) added 16 B to this route (3024 -> 3040 B), still inside the rule's 4096 B. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3040 -> 3024 B; still inside 4096 B by the rule.",
           "created": "only when bootCfg.system.enable_dome_esc: dome output is enabled at boot (ADR 0027)"
         },
         "esp32p4": {
@@ -270,10 +270,10 @@
             "audioTask"
           ],
           "frames": [],
-          "chain_bytes": 4112,
+          "chain_bytes": 4096,
           "stack_bytes": 6144,
           "reason": "Sized when this chain was deeper, when #248 declined the rule here on its tight-heap reason. The chain has since fallen past a step and the stack was deliberately not lowered with it (#430); lowering it is a separate decision.",
-          "note": "Deepest route: audioTask -> audioStepCommand() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames audioTask 1280 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. audioTask holds a ConfigSnapshot in its own frame, and grew 16 B when it grew 944 -> 952 B (#626).",
+          "note": "Deepest route: audioTask -> audioStepCommand() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames audioTask 1280 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. audioTask holds a ConfigSnapshot in its own frame, and grew 16 B when it grew 944 -> 952 B (#626). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4112 -> 4096 B; still above the rule at 6144 B.",
           "created": "only when bootCfg.system.enable_audio: audio output is enabled at boot (ADR 0027)"
         },
         "esp32p4": {
@@ -305,10 +305,10 @@
             "auxLedTask"
           ],
           "frames": [],
-          "chain_bytes": 2848,
+          "chain_bytes": 2832,
           "stack_bytes": 4096,
           "reason": "Sized when this chain was deeper, when #248 declined the rule here on its tight-heap reason. The chain has since fallen past a step and the stack was deliberately not lowered with it (#430); lowering it is a separate decision.",
-          "note": "Deepest route: auxLedTask -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> uart_write_bytes -> ... (24 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. #491 grew this chain 2752 -> 2848 B: its deepest point is a log line in the task's own root, and paLogf()'s variadic frame is about 80 B more than the inline buffer it replaced (accepted, operator decision 2026-11-04).",
+          "note": "Deepest route: auxLedTask -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> uart_write_bytes -> ... (24 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. #491 grew this chain 2752 -> 2848 B: its deepest point is a log line in the task's own root, and paLogf()'s variadic frame is about 80 B more than the inline buffer it replaced (accepted, operator decision 2026-11-04). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 2848 -> 2832 B; still above the rule at 4096 B.",
           "created": "only when auxLedTaskReady: auxLedTaskInit() brought the strip up"
         },
         "esp32p4": {
@@ -340,9 +340,9 @@
             "domeLinkTask"
           ],
           "frames": [],
-          "chain_bytes": 4016,
+          "chain_bytes": 4000,
           "stack_bytes": 5120,
-          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> strptime -> strptime_l -> localtime_r -> ... (24 more); widest frames __ssvfiscanf_r 704 B, fetchDomeLayoutOverWifi() 640 B, domeLinkTask 336 B, HTTPClient::setCookie() 304 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502). domeLinkTask grew 320 -> 336 B for the 16 B DomeLinkPeerCache the loop owns (#507); the stack stays 5120 B on the rule",
+          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> strptime -> strptime_l -> localtime_r -> ... (24 more); widest frames __ssvfiscanf_r 704 B, fetchDomeLayoutOverWifi() 640 B, domeLinkTask 336 B, HTTPClient::setCookie() 304 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502). domeLinkTask grew 320 -> 336 B for the 16 B DomeLinkPeerCache the loop owns (#507); the stack stays 5120 B on the rule Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4016 -> 4000 B; still inside 5120 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -383,16 +383,10 @@
               ]
             }
           ],
-          "archive_bodies": [
-            "esp_wifi_stop"
-          ],
-          "pointer_tables": {
-            "g_osi_funcs_p": "g_wifi_osi_funcs"
-          },
           "stitch_reason": "This task carries out an operator-requested restart (#428), and esp_restart() runs every handler registered with esp_register_shutdown_handler() on the calling task, through a pointer array filled at run time. This image registers two: esp_sync_timekeeping_timers (esp_timer's system_time.c, because both CONFIG_ESP_TIME_FUNCS_USE_ESP_TIMER and _RTC_TIMER are set) and esp_wifi_stop (esp_wifi's wifi_default.c:273). libbt's handler is not linked (CONFIG_BT_ENABLED=n) and the Arduino core's usb_persist_shutdown_handler is registered only by usb_persist_restart(), which nothing calls. esp_wifi_stop is libnet80211.a's (ieee80211_api.o) and objdump emits its body in this image as data, so it and every closed body it reaches are walked from their archive members; the closed code calls the OS adapter through g_osi_funcs_p, which esp_wifi_init() points at g_wifi_osi_funcs at run time. esp_wifi_stop's error paths reach the IDF log hook, which the top-level pointer_calls entry walks.",
-          "chain_bytes": 2896,
+          "chain_bytes": 2880,
           "stack_bytes": 4608,
-          "note": "Deepest route: safetyMonitorTask -> failedAllocTrackerInit() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame.",
+          "note": "Deepest route: safetyMonitorTask -> failedAllocTrackerInit() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 2896 -> 2880 B; still above the rule at 4608 B.",
           "reason": "Kept one step above the rule (4608 against 4096) as a standing operator decision of 2026-10-06 (#355 grilling Q1). Measured on artoo: 2,696 B free with 3 event streams open (profiler, 2026-09-28) and 2,908 B free idle (1c158e3e). The 512 B is 1.2% of artoo's 43,008 B idle heap, and no restart has been run on 4096.",
           "created": "always"
         },
@@ -435,9 +429,9 @@
             "sequenceDispatcherTask"
           ],
           "frames": [],
-          "chain_bytes": 3712,
+          "chain_bytes": 3696,
           "stack_bytes": 5120,
-          "note": "Deepest route: sequenceDispatcherTask -> sequenceDispatcherTick() -> seqStorePrepare() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> ... (26 more); widest frames seqStorePrepare() 592 B, emitFramedLineCounted() 432 B, paLogf() 336 B. The task waits and calls one tick (#502); the Coordinator's state is file-static, so the two frames together are shallower than the old single loop frame. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written.",
+          "note": "Deepest route: sequenceDispatcherTask -> sequenceDispatcherTick() -> seqStorePrepare() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> ... (26 more); widest frames seqStorePrepare() 592 B, emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B. The task waits and calls one tick (#502); the Coordinator's state is file-static, so the two frames together are shallower than the old single loop frame. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3712 -> 3696 B; still inside 5120 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -507,9 +501,9 @@
             }
           ],
           "stitch_reason": "embedded-cli reaches the command callback through `cli->onCommand`, a call through a function pointer that the walker does not follow, so the chain has to be stitched from its two halves: onCliCommand's total plus the two frames above it. embeddedCliProcess's frame already contains parseCommand and onControlInput, which GCC inlines into it - both are ABSENT as symbols, which is what confirms it rather than a missing measurement. Below the root, consoleExecuteCommand runs a status or api op through `executor(request->requestId, sink)` (src/console/console_module.cpp), a pointer read from g_statusExecutors, so every row of that table is stitched as a callee (#429). A direct action and an audio config write are reached the same way, through a pointer found in one of the six g_*DirectActionExecutors tables or g_audioConfigExecutors, so those rows are stitched too (#428). A single-field Setting op and aux.config.led-count are direct calls since #431, which the walker follows without a stitch. Without it the recorded chain could not include an op's frame, which is how the ESP32-P4 overflow under consoleExecuteDomeApiGetSequenceLastRun (#427) stayed invisible.",
-          "chain_bytes": 8144,
+          "chain_bytes": 8128,
           "stack_bytes": 10240,
-          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> configPersist() -> ... (34 more); widest frames consoleExecuteCommand() 1904 B, consoleExecuteSoundVolumeConfig() 1088 B, audioSetVolumeCommitApplied() 992 B, saveConfigToNvs() 992 B. consoleExecuteCommand() holds ConfigSnapshot working copies, and grew 16 B when the snapshot grew 944 -> 952 B (#626).",
+          "note": "Deepest route: consoleTask -> embeddedCliProcess -> onCliCommand -> consoleExecuteCommand() -> consoleExecuteSoundVolumeConfig() -> audioSetVolumeWriteWindow() -> audioSetVolumeCommitApplied() -> saveConfigToNvs() -> configPersist() -> ... (34 more); widest frames consoleExecuteCommand() 1904 B, consoleExecuteSoundVolumeConfig() 1088 B, audioSetVolumeCommitApplied() 992 B, saveConfigToNvs() 992 B. consoleExecuteCommand() holds ConfigSnapshot working copies, and grew 16 B when the snapshot grew 944 -> 952 B (#626). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 8144 -> 8128 B; still inside 10240 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -589,9 +583,9 @@
             }
           ],
           "stitch_reason": "readInputs() asks the bound Foot Drive backend whether its feedback carries a current, through currentReport in its DriveBackend row (include/drive_backend.h, #543), a call through a pointer. Only that one member of each linked row is stitched as a callee, not the whole row: a 'tables' stitch would make begin, send and pollFeedback callees of this task too, which it never calls. This image links two rows, the hoverboard's and the Sabertooth 2x32's (#574).",
-          "chain_bytes": 3360,
+          "chain_bytes": 3456,
           "stack_bytes": 4608,
-          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> sequenceStart() -> domeQueueTx() -> logQueueDrop() -> paLogf() -> paLogLine() -> ... (30 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. It grew 3344 -> 3360 B with #630, walked off the image (the cause inside a frame not measured): reactionTask's root frame now reads the Foot Drive's held-back command into ReactionInputs each tick; the route is unchanged and the chain is still on the rule for its 4608 B stack.",
+          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (33 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, processTriggerAction() 208 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. It grew 3344 -> 3360 B with #630, walked off the image (the cause inside a frame not measured): reactionTask's root frame now reads the Foot Drive's held-back command into ReactionInputs each tick; the route is unchanged and the chain is still on the rule for its 4608 B stack. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3360 -> 3456 B; still inside 4608 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -635,9 +629,9 @@
             "pca9685SenderTask"
           ],
           "frames": [],
-          "chain_bytes": 2816,
+          "chain_bytes": 2800,
           "stack_bytes": 3584,
-          "note": "Deepest route: pca9685SenderTask -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> uart_write_bytes -> ... (24 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. #491 grew this chain 2784 -> 2816 B: its deepest point is a log line in the task's own root, and paLogf()'s variadic frame is about 80 B more than the inline buffer it replaced (accepted, operator decision 2026-11-04).",
+          "note": "Deepest route: pca9685SenderTask -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> uart_write_bytes -> ... (24 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. #491 grew this chain 2784 -> 2816 B: its deepest point is a log line in the task's own root, and paLogf()'s variadic frame is about 80 B more than the inline buffer it replaced (accepted, operator decision 2026-11-04). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 2816 -> 2800 B; still inside 3584 B by the rule.",
           "created": "only when the PCA9685 is this boot's body servo controller and answers: setup() calls pca9685StartSender() under servoBackendMemberIsPca9685(bootServoMember) && pca9685Begin(...)"
         },
         "esp32p4": {
@@ -669,9 +663,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4848,
+          "chain_bytes": 4752,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (36 more); widest frames buildStatusJson() 1504 B, eventStreamTask 624 B, emitFramedLineCounted() 432 B, paLogIdfVprintf() 320 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626).",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> formatStatusJson() -> formatLitWiresJson() -> sniprintf -> _svfiprintf_r -> _printf_float -> __cvt -> _dtoa_r -> ... (14 more); widest frames buildStatusJson() 1504 B, formatStatusJson() 1360 B, eventStreamTask 624 B, sniprintf 192 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4848 -> 4752 B; still inside 6144 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -712,9 +706,9 @@
             "otaServiceTask"
           ],
           "frames": [],
-          "chain_bytes": 3200,
+          "chain_bytes": 3280,
           "stack_bytes": 4096,
-          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_onRx() -> NetworkUDP::endPacket() -> lwip_sendto -> lwip_send -> get_socket -> tryget_socket -> done_socket -> ... (27 more); widest frames ArduinoOTAClass::_onRx() 880 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B, _dtoa_r 160 B.",
+          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_onRx() -> PBKDF2_HMACBuilder::calculate() -> PBKDF2_HMACBuilder::pbkdf2_hmac() -> HMACBuilder::setKey() -> log_printf -> log_printfv -> vsniprintf -> ... (19 more); widest frames ArduinoOTAClass::_onRx() 912 B, PBKDF2_HMACBuilder::pbkdf2_hmac() 624 B, HMACBuilder::setKey() 192 B, _svfiprintf_r 176 B. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3200 -> 3280 B; now past the rule: it wants 4608 B against this 4096 B stack, which is the operator's decision (#696).",
           "created": "only once WiFi comes up: startHttpServerOnce() runs from the WiFi event handler on AP start or STA got-IP, and a WiFi Client Mode boot that never connects never reaches it"
         },
         "esp32p4": {
@@ -723,9 +717,9 @@
             "otaServiceTask"
           ],
           "frames": [],
-          "chain_bytes": 6240,
+          "chain_bytes": 6368,
           "stack_bytes": 8192,
-          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_onRx() -> PBKDF2_HMACBuilder::PBKDF2_HMACBuilder() -> PBKDF2_HMACBuilder::setPassword() -> PBKDF2_HMACBuilder::setPassword() -> operator new[]() -> operator new() -> __cxa_allocate_exception -> ... (29 more); widest frames _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, ArduinoOTAClass::_onRx() 864 B, uw_init_context_1 432 B.",
+          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_onRx() -> PBKDF2_HMACBuilder::calculate() -> PBKDF2_HMACBuilder::pbkdf2_hmac() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames _svfprintf_r 1152 B, _Unwind_Resume 912 B, ArduinoOTAClass::_onRx() 896 B, PBKDF2_HMACBuilder::pbkdf2_hmac() 656 B. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 6240 -> 6368 B; still inside 8192 B by the rule.",
           "created": "only once WiFi comes up: startHttpServerOnce() runs from the WiFi event handler on AP start or STA got-IP, and a WiFi Client Mode boot that never connects never reaches it"
         }
       }
