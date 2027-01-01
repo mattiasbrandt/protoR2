@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "dome_result.h"
 #include "web_request.h"
 
 // Which flash partition an upload is destined for.
@@ -102,10 +103,33 @@ inline UploadOutcome uploadEffectiveOutcome(UploadOutcome recorded, bool sawChun
     return UploadOutcome::kNoImage;
 }
 
+// The words of the dome's answer table (include/dome_result.h) the upload
+// answers carry beside their status codes: the one answer table both
+// firmwares' pages read, and the one exception to its status-200 rule
+// (ADR 0072), since data/firmware.js and data/update_flow.js read the codes.
+// String literals, so the bodies below stay constants; the asserts hold them to
+// the table's spelling.
+#define PA_UPLOAD_RESULT_OK "ok"
+#define PA_UPLOAD_RESULT_BAD_VALUE "bad value"
+#define PA_UPLOAD_RESULT_TOO_LONG "too long"
+#define PA_UPLOAD_RESULT_BLOCKED "blocked"
+#define PA_UPLOAD_WHY_MEMORY "memory"
+static_assert(domeWordEquals(PA_UPLOAD_RESULT_OK, kDomeResultWords[(size_t)DomeResult::kOk]),
+              "spelt as dome_result.h");
+static_assert(domeWordEquals(PA_UPLOAD_RESULT_BAD_VALUE, kDomeResultWords[(size_t)DomeResult::kBadValue]),
+              "spelt as dome_result.h");
+static_assert(domeWordEquals(PA_UPLOAD_RESULT_TOO_LONG, kDomeResultWords[(size_t)DomeResult::kTooLong]),
+              "spelt as dome_result.h");
+static_assert(domeWordEquals(PA_UPLOAD_RESULT_BLOCKED, kDomeResultWords[(size_t)DomeResult::kBlocked]),
+              "spelt as dome_result.h");
+static_assert(domeWordEquals(PA_UPLOAD_WHY_MEMORY, kDomeWhyWords[(size_t)DomeWhy::kMemory]),
+              "spelt as dome_result.h");
+
 // The response a failed upload earns. Bodies are JSON because
-// data/firmware.js reads its operator-facing message out of the "error" field.
-// Only defined for the failure outcomes; success is formatted below, since it
-// carries measurements a constant cannot.
+// data/firmware.js reads its operator-facing message out of the "error" field,
+// and each carries its answer word in "result". Only defined for the failure
+// outcomes; success is formatted below, since it carries measurements a
+// constant cannot.
 struct UploadResponse {
     int code;
     const char* body;
@@ -117,7 +141,8 @@ inline UploadResponse uploadFailureResponse(UploadTarget target, UploadOutcome o
         // It reached this endpoint, so answering 200 would reboot the
         // controller to re-run the image it is already running -- an outage
         // with nothing to show for it.
-        return UploadResponse{400, "{\"ok\":false,\"error\":\"no image received\"}"};
+        return UploadResponse{400, "{\"ok\":false,\"error\":\"no image received\",\"result\":\""
+                                   PA_UPLOAD_RESULT_BAD_VALUE "\"}"};
     }
     if (outcome == UploadOutcome::kBodyNotParsed) {
         // 503 rather than 400: the body was transferred in full and the
@@ -128,20 +153,27 @@ inline UploadResponse uploadFailureResponse(UploadTarget target, UploadOutcome o
         // requests, and it always builds them well-formed.
         return UploadResponse{503,
                               "{\"ok\":false,\"error\":\"the controller could not read the upload "
-                              "body; no image data reached the updater. retry\"}"};
+                              "body; no image data reached the updater. retry\",\"result\":\""
+                              PA_UPLOAD_RESULT_BLOCKED "\",\"why\":\"" PA_UPLOAD_WHY_MEMORY "\"}"};
     }
     if (outcome == UploadOutcome::kRejectedOversize) {
         return target == UploadTarget::kFirmware
                    ? UploadResponse{413,
                                     "{\"ok\":false,\"error\":\"firmware image is larger than the "
-                                    "app partition\"}"}
+                                    "app partition\",\"result\":\"" PA_UPLOAD_RESULT_TOO_LONG "\"}"}
                    : UploadResponse{413,
                                     "{\"ok\":false,\"error\":\"filesystem image is larger than the "
-                                    "filesystem partition\"}"};
+                                    "filesystem partition\",\"result\":\"" PA_UPLOAD_RESULT_TOO_LONG
+                                    "\"}"};
     }
+    // Update refused to begin, write or finalize: most often a file that is not
+    // a firmware image for this partition, which "bad value" tells the builder
+    // to check.
     return target == UploadTarget::kFirmware
-               ? UploadResponse{500, "{\"ok\":false,\"error\":\"update failed\"}"}
-               : UploadResponse{500, "{\"ok\":false,\"error\":\"filesystem update failed\"}"};
+               ? UploadResponse{500, "{\"ok\":false,\"error\":\"update failed\",\"result\":\""
+                                     PA_UPLOAD_RESULT_BAD_VALUE "\"}"}
+               : UploadResponse{500, "{\"ok\":false,\"error\":\"filesystem update failed\",\"result\":\""
+                                     PA_UPLOAD_RESULT_BAD_VALUE "\"}"};
 }
 
 // Success body, carrying the transfer's own evidence: bytes written, the
@@ -160,10 +192,16 @@ inline bool formatUploadSuccessJson(char* out, size_t outSize, size_t bytesWritt
     }
     const int written =
         snprintf(out, outSize,
-                 "{\"ok\":true,\"bytes\":%u,\"minHeapFree\":%u,\"durationMs\":%u}",
+                 "{\"ok\":true,\"result\":\"" PA_UPLOAD_RESULT_OK
+                 "\",\"bytes\":%u,\"minHeapFree\":%u,\"durationMs\":%u}",
                  (unsigned)bytesWritten, (unsigned)minHeapFree, (unsigned)durationMs);
     return written > 0 && (size_t)written < outSize;
 }
+
+// What the last firmware upload came to, once its body was consumed: the
+// outcome its answer was built from. kInProgress until one has finished. Read
+// by the dome's status (ADR 0072); written and read on the web server task.
+UploadOutcome uploadLastFirmwareOutcome();
 
 void handleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
                                const uint8_t* data, size_t len, bool final);
