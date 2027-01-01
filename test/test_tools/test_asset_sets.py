@@ -11,6 +11,7 @@ which is what lets a set carry a fragment of a page and not only whole files
 """
 
 import gzip
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -117,8 +118,9 @@ class AssetSetStaging(unittest.TestCase):
 class _FakeSConsEnv:
     """Stands in for the ``env`` object SCons injects via ``Import("env")``.
 
-    Only what gzip_fsdata.py actually calls: ``subst()`` for the three
-    ``$VAR`` lookups, ``GetProjectOption()`` for ``custom_asset_set``, and
+    Only what gzip_fsdata.py actually calls: ``subst()`` for the four
+    ``$VAR`` lookups (``$PROJECT_DIR`` finds tools/web_text_stage.py, which
+    it imports), ``GetProjectOption()`` for ``custom_asset_set``, and
     ``Replace()`` to repoint ``PROJECT_DATA_DIR`` at the staged copy.
     """
 
@@ -127,6 +129,7 @@ class _FakeSConsEnv:
             "$PIOPLATFORM": "espressif32",
             "$PROJECT_DATA_DIR": str(project_data_dir),
             "$BUILD_DIR": str(build_dir),
+            "$PROJECT_DIR": str(ROOT),
         }
         self._custom_asset_set = custom_asset_set
         self.replaced = {}
@@ -154,6 +157,11 @@ def _run_gzip_fsdata(fake_env):
     """
     source = GZIP_FSDATA.read_text(encoding="utf-8")
     namespace = {"__name__": "gzip_fsdata_under_test", "__file__": str(GZIP_FSDATA)}
+    # The script finds tools/web_text_stage.py from $PROJECT_DIR, which a
+    # #board fake points at a scratch project with no tools/ in it; the
+    # repository's tools directory is where a real build would find it.
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
 
     def fake_import(name):
         assert name == "env", "gzip_fsdata.py now Imports something other than 'env'"
