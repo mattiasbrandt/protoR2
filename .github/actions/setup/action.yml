@@ -113,8 +113,9 @@ runs:
       # penv, without building. The penv is a uv venv with no pip, and the
       # platform reads the `pioarduino` dist, so the pin goes through the
       # penv's own uv on that dist. Once it holds the pin, ">=6.2.0" is
-      # satisfied and nothing upgrades it. Every board job pins, on either
-      # pool: both boards run the same platform. A restored cache already holds the
+      # satisfied and nothing upgrades it. Every job that names a `board`
+      # pins, on either pool: both boards run the same platform. A restored
+      # cache already holds the
       # pinned penv; the step re-pins it anyway, which is a no-op then and
       # costs seconds. The version moves with PINNED_PIO_VERSION.
       if: inputs.pool != '' && inputs.board != ''
