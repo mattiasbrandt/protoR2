@@ -1595,7 +1595,20 @@ class ArchiveBodies:
 
 
 def resolve_archive_dir(env: str) -> Path:
-    """The framework archives the env's image is linked from."""
+    """The framework archives the env's image is linked from.
+
+    The libs directory is NOT always the platform name. The ESP32-P4 links
+    `esp32p4_es`, a silicon-revision variant selected by
+    CONFIG_ESP32P4_SELECTS_REV_LESS_V3, while a stale `esp32p4` sits beside it.
+    tools/check_framework_envelope.py once derived the directory from the
+    platform key, so every P4 check read a months-old file carrying stock
+    values and reported overrides as violated on a correctly built image. The
+    registry (tools/build_budgets.json) declares the directory explicitly
+    (`libs_dir`) for the same reason it declares `core_dir`: it is a platform
+    fact, and guessing it produces a confident wrong answer. Walking the wrong
+    directory's archives here would size closed bodies from another chip
+    variant's build.
+    """
     budgets = json.loads(BUDGETS.read_text())
     platform, rec = "esp32", budgets["platforms"]["esp32"]
     for name, r in budgets["platforms"].items():
