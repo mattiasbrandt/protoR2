@@ -160,18 +160,23 @@ void test_the_two_images_cannot_undo_each_other(void) {
 }
 
 void test_going_back_twice_before_the_restart_writes_once(void) {
-    // The restart comes half a second after the answer; a second press in
-    // that window must not write otadata again, or the running image's own
-    // entry is overwritten and a failing older image has nothing left to
-    // return to.
+    // The restart comes half a second after the answer, so a second press can
+    // land first. Run both presses as the device does: it decides from the
+    // slots it read at boot and from its switch latch, then acts on the
+    // verdict. A second write would overwrite the running image's own entry,
+    // and an older image that then fails would leave nothing proven to boot.
     OtaBootloaderModel m = provenAfterAnUpdate();
-    DomeRevertInputs in = inputsFor(m);
-    const DomeRevert first = domeRevertDecide(in);
-    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kBootOther, (int)first);
-    switchSlots(m, first);
-
-    in.switched = DomeSwitch::kGoBack;
-    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kRestartAgain, (int)domeRevertDecide(in));
+    DomeRevertInputs atBoot = inputsFor(m);
+    DomeSwitch latch = DomeSwitch::kNone;
+    for (int press = 0; press < 2; press++) {
+        DomeRevertInputs in = atBoot;
+        in.switched = latch;
+        const DomeRevert verdict = domeRevertDecide(in);
+        switchSlots(m, verdict);
+        if (verdict == DomeRevert::kBootOther || verdict == DomeRevert::kRollBack) {
+            latch = DomeSwitch::kGoBack;
+        }
+    }
 
     m.boot();
     TEST_ASSERT_EQUAL_INT(0, m.running);
