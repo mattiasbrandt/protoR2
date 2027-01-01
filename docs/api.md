@@ -3528,15 +3528,18 @@ Streams OTA firmware update.
 - Body: multipart upload
 - Size limit: the size of the next OTA app partition, read from the partition
   table at upload time (`firmwarePartitionSize()`), so it differs per board
-- Success: `200` `{"ok":true,"bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}`
+- Success: `200` `{"ok":true,"result":"ok","bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}`
   (reboot scheduled): bytes written, the smallest free heap seen during the
   transfer, and how long it took. The device reboots a second later, so this
   is the only report that saw every chunk
 - Errors:
-- `400` `{"ok":false,"error":"no image received"}`
-- `413` `{"ok":false,"error":"firmware image is larger than the app partition"}`
-- `500` `{"ok":false,"error":"update failed"}`
-- `503` `{"ok":false,"error":"the controller could not read the upload body; no image data reached the updater. retry"}`
+- `400` `{"ok":false,"error":"no image received","result":"bad value"}`
+- `413` `{"ok":false,"error":"firmware image is larger than the app partition","result":"too long"}`
+- `500` `{"ok":false,"error":"update failed","result":"bad value"}`
+- `503` `{"ok":false,"error":"the controller could not read the upload body; no image data reached the updater. retry","result":"blocked","why":"memory"}`
+- `result`, and `why` on 503, are words of the answer table the dome firmware
+  shares (`include/dome_result.h`, `docs/astropixels-api.md`). The Firmware page
+  reads `error`.
 
 #### Example request
 
@@ -3548,7 +3551,7 @@ curl -s -X POST http://artoo.local/upload/firmware \
 #### Example response
 
 ```json
-{"ok":true,"bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
+{"ok":true,"result":"ok","bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
 ```
 
 ### POST /upload/filesystem
@@ -3558,13 +3561,13 @@ Streams OTA filesystem update.
 - Body: multipart upload
 - Size limit: the size of the filesystem partition, read from the partition
   table at upload time (`filesystemPartitionSize()`), so it differs per board
-- Success: `200` `{"ok":true,"bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}`
+- Success: `200` `{"ok":true,"result":"ok","bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}`
   (reboot scheduled), as for firmware
 - Errors:
-- `400` `{"ok":false,"error":"no image received"}`
-- `413` `{"ok":false,"error":"filesystem image is larger than the filesystem partition"}`
-- `500` `{"ok":false,"error":"filesystem update failed"}`
-- `503` `{"ok":false,"error":"the controller could not read the upload body; no image data reached the updater. retry"}`
+- `400` `{"ok":false,"error":"no image received","result":"bad value"}`
+- `413` `{"ok":false,"error":"filesystem image is larger than the filesystem partition","result":"too long"}`
+- `500` `{"ok":false,"error":"filesystem update failed","result":"bad value"}`
+- `503` `{"ok":false,"error":"the controller could not read the upload body; no image data reached the updater. retry","result":"blocked","why":"memory"}`
 
 #### Example request
 
@@ -3576,7 +3579,7 @@ curl -s -X POST http://artoo.local/upload/filesystem \
 #### Example response
 
 ```json
-{"ok":true,"bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
+{"ok":true,"result":"ok","bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
 ```
 
 ### GET /api/coredump/status

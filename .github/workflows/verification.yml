@@ -268,10 +268,13 @@ jobs:
         if: ${{ !cancelled() }}
         # This step IS the firmware build: a build that fails and a build that
         # overruns its budget both fail it. The headroom table is published
-        # whatever the verdict.
+        # whatever the verdict. protoR2astropixels, the Dome Controller
+        # firmware, builds here too: it shares artoo-esp32's platform and
+        # framework pool (ADR 0072), so it needs no job and no toolchain of
+        # its own.
         run: |
           set +e
-          python3 tools/check_build_budgets.py --env artoo_esp32 --summary headroom.md
+          python3 tools/check_build_budgets.py --env artoo_esp32 --env astropixels --summary headroom.md
           code=$?
           if [ -f headroom.md ]; then
             { echo 'headroom<<HEADROOM_EOF'; cat headroom.md; echo 'HEADROOM_EOF'; } >> "$GITHUB_OUTPUT"
@@ -299,7 +302,7 @@ jobs:
           {
             echo 'rows<<ROWS_EOF'
             printf '%s\t%s\t%s\t%s\n' "$PROFILER_OUTCOME" "Profiler build" "pio run -e artoo_esp32_profiler" boards
-            printf '%s\t%s\t%s\t%s\n' "$BUDGETS_OUTCOME" "artoo_esp32 build and size budgets" "python3 tools/check_build_budgets.py --env artoo_esp32" boards
+            printf '%s\t%s\t%s\t%s\n' "$BUDGETS_OUTCOME" "artoo_esp32 and astropixels build and size budgets" "python3 tools/check_build_budgets.py --env artoo_esp32 --env astropixels" boards
             echo 'ROWS_EOF'
           } >> "$GITHUB_OUTPUT"
 
@@ -523,17 +526,18 @@ jobs:
         if: needs.changes.outputs.tools == 'true'
         run: make test-tools
 
-      # Each budgeted env is one board job above. A board added to
+      # Each budgeted env is built by a board job above: artoo_esp32 and
+      # astropixels by `artoo`, firebeetle2 by `firebeetle2`. An env added to
       # tools/build_budgets.json and not to this workflow would never be built
-      # here, so the set is held to the two jobs that exist.
+      # here, so the set is held to the envs those jobs build.
       - name: 🧮 Board jobs cover the budgets
         id: board-jobs
         continue-on-error: true
         run: |
           envs=$(python3 -c 'import json; print(" ".join(sorted(json.load(open("tools/build_budgets.json"))["envs"])))')
-          if [ "$envs" != "artoo_esp32 firebeetle2" ]; then
+          if [ "$envs" != "artoo_esp32 astropixels firebeetle2" ]; then
             echo "tools/build_budgets.json budgets: $envs" >&2
-            echo "verification.yml has board jobs for: artoo_esp32 firebeetle2" >&2
+            echo "verification.yml's board jobs build: artoo_esp32 astropixels firebeetle2" >&2
             echo "Add a board job for each new env in .github/workflows/verification.yml (and its row here)." >&2
             exit 1
           fi

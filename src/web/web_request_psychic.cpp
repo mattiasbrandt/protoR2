@@ -35,9 +35,8 @@
 #include "../../include/web_backend_psychic.h"
 #include "../../include/web_event_stream.h"
 #include "../../include/web_request.h"
-#include "../../include/web_request_scratch.h"
+#include "../../include/web_request_scratch_store.h"
 #include "../../include/web_response_deadline.h"
-#include "../../include/web_server.h"
 #include "../../include/web_server_psychic.h"
 #include "../../include/web_webp.h"
 
@@ -327,6 +326,51 @@ const char* WebRequest::body() const {
 
 size_t WebRequest::contentLength() const {
     return (size_t)psychicCtx(backend_)->req->contentLength();
+}
+
+// Straight from esp_http_server into the caller's buffer: PsychicRequest's own
+// header() builds a String, and a guard that runs before every POST acts has
+// no business allocating.
+bool WebRequest::header(const char* name, char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    httpd_req_t* raw = psychicCtx(backend_)->req->request();
+    const size_t length = httpd_req_get_hdr_value_len(raw, name);
+    if (length == 0) {
+        return false;
+    }
+    if (length >= outSize) {
+        return true;
+    }
+    if (httpd_req_get_hdr_value_str(raw, name, out, outSize) != ESP_OK) {
+        out[0] = '\0';
+    }
+    return true;
+}
+
+// The path as dispatchSeamRoute() cuts it: the URI up to its query string,
+// read in place from uriCStr() rather than through path(), which builds a
+// string.
+bool WebRequest::path(char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    const char* uri = psychicCtx(backend_)->req->uriCStr();
+    const char* query = strchr(uri, '?');
+    const size_t length = query != nullptr ? (size_t)(query - uri) : strlen(uri);
+    if (length >= outSize) {
+        out[0] = '\0';
+        return false;
+    }
+    memcpy(out, uri, length);
+    out[length] = '\0';
+    return true;
+}
+
+bool WebRequest::isGet() const {
+    return psychicCtx(backend_)->req->method() == HTTP_GET;
 }
 
 void WebRequest::addHeader(const char* name, const char* value) {
@@ -864,7 +908,7 @@ void webRegisterNotFoundRoute(WebRequestHandler handler) {
     s_server.defaultEndpoint->setHandler(new NotFoundHandler());
 }
 
-void initPsychicWebServer() {
+bool initPsychicWebServer() {
     // Configuration: nothing binds or listens until begin();
     // on()/serveStatic() only record configuration.
     s_server.config.max_open_sockets = 10;
@@ -962,19 +1006,19 @@ void initPsychicWebServer() {
         // endpoint matched (PsychicHttpServer::_process).
         s_server.addHandler(new WebpPictureHandler());
         s_server.serveStatic("/", LittleFS, "/")->setDefaultFile("index.html")->setCacheControl("no-cache");
-    } else {
+    } else if (webFilesystemExpected()) {
         PA_LOG_WARN(TAG, "LittleFS not mounted; static serving unavailable");
     }
 
     esp_err_t err = s_server.begin();
     if (err != ESP_OK) {
         PA_LOG_WARN(TAG, "PsychicHttp server.begin() failed: %s", esp_err_to_name(err));
-        return;
+        return false;
     }
     PA_LOG_INFO(TAG, "PsychicHttp server listening on port 80");
 
     // The web request scratch belongs to the task that runs every handler
-    // (include/web_request_scratch.h). httpd_queue_work() runs a function on
+    // (include/web_request_scratch_store.h). httpd_queue_work() runs a function on
     // exactly that task, so the scratch learns its owner from the owner itself
     // rather than from a task name. Until the work item runs, a scratch claim
     // is refused and its handler answers 500 - a request would have to arrive
@@ -986,4 +1030,5 @@ void initPsychicWebServer() {
         PA_LOG_ERROR(TAG, "web request scratch not bound (%s): scratch routes will answer 500",
                      esp_err_to_name(err));
     }
+    return true;
 }

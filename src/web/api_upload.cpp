@@ -26,7 +26,7 @@
 
 #include "heap_reading.h"
 #include "logging.h"
-#include "web_server.h"
+#include "web_restart.h"
 
 static const char* TAG = "Upload";
 
@@ -48,6 +48,7 @@ struct UploadSession {
 };
 
 UploadSession s_firmwareSession = {};
+UploadOutcome s_lastFirmwareOutcome = UploadOutcome::kInProgress;
 UploadSession s_filesystemSession = {};
 
 size_t firmwarePartitionSize() {
@@ -146,9 +147,9 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
     }
 }
 
-// Shared body of both completion handlers.
-void handleUploadDone(UploadSession& session, UploadTarget target, const char* label,
-                      WebRequest& req) {
+// Shared body of both completion handlers. Returns the outcome it answered.
+UploadOutcome handleUploadDone(UploadSession& session, UploadTarget target, const char* label,
+                               WebRequest& req) {
     // Only an upload that actually wrote and finalized an image counts as
     // success. Treating "nothing went wrong" as success made an empty POST to
     // this endpoint answer 200 and reboot the controller -- proven on the
@@ -189,10 +190,10 @@ void handleUploadDone(UploadSession& session, UploadTarget target, const char* l
         const UploadResponse response = uploadFailureResponse(target, effective);
         PA_LOG_ERROR(TAG, "POST /upload/%s failed with %d", label, response.code);
         req.send(response.code, "application/json", response.body);
-        return;
+        return effective;
     }
 
-    char body[96] = {};
+    char body[112] = {};
     if (!formatUploadSuccessJson(body, sizeof(body), session.bytesWritten, session.minHeapFree,
                                  millis() - session.startMs)) {
         // Never reboot on the strength of a response we could not build: an
@@ -201,12 +202,13 @@ void handleUploadDone(UploadSession& session, UploadTarget target, const char* l
         const UploadResponse response = uploadFailureResponse(target, UploadOutcome::kFailed);
         PA_LOG_ERROR(TAG, "POST /upload/%s response overflow", label);
         req.send(response.code, "application/json", response.body);
-        return;
+        return UploadOutcome::kFailed;
     }
 
     PA_LOG_INFO(TAG, "[WEB] POST /upload/%s - update complete, reboot scheduled", label);
     req.send(200, "application/json", body);
     requestSystemRestart(1000);
+    return UploadOutcome::kComplete;
 }
 
 }  // namespace
@@ -218,7 +220,12 @@ void handleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t ind
 }
 
 void handleFirmwareUploadDone(WebRequest& req) {
-    handleUploadDone(s_firmwareSession, UploadTarget::kFirmware, "firmware", req);
+    s_lastFirmwareOutcome =
+        handleUploadDone(s_firmwareSession, UploadTarget::kFirmware, "firmware", req);
+}
+
+UploadOutcome uploadLastFirmwareOutcome() {
+    return s_lastFirmwareOutcome;
 }
 
 // U_SPIFFS targets the spiffs/littlefs partition; the Update library unmounts

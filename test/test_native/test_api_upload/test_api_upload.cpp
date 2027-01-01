@@ -73,7 +73,9 @@ void test_success_body_carries_the_transfer_evidence() {
     char body[96] = {};
     TEST_ASSERT_TRUE(formatUploadSuccessJson(body, sizeof(body), 1516295, 41234, 8710));
     TEST_ASSERT_EQUAL_STRING(
-        "{\"ok\":true,\"bytes\":1516295,\"minHeapFree\":41234,\"durationMs\":8710}", body);
+        "{\"ok\":true,\"result\":\"ok\",\"bytes\":1516295,\"minHeapFree\":41234,"
+        "\"durationMs\":8710}",
+        body);
 }
 
 void test_success_body_reports_overflow_rather_than_truncating() {

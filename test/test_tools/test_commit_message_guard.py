@@ -4,15 +4,19 @@ Runs the hook as Claude Code does: JSON on stdin, CLAUDE_PROJECT_DIR in the
 environment, a deny decision on stdout or nothing.
 """
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "commit_message_guard.py"
+REPO = Path(__file__).resolve().parents[2]
+HOOK = REPO / ".claude" / "hooks" / "commit_message_guard.py"
+CONTRIBUTING = REPO / "CONTRIBUTING.md"
 GOOD = 'docs(plan): record the decision'
 BAD = 'claude: another repo convention'
 
@@ -166,6 +170,20 @@ class CommitMessageGuard(unittest.TestCase):
             self.decide(f'git commit -m "{GOOD}" --no-edit'),
             "deny",
         )
+
+
+class ScopesMatchContributing(unittest.TestCase):
+    """The hook's scope list is a copy of CONTRIBUTING.md's table, so the two are compared."""
+
+    def test_hook_scopes_equal_the_contributing_table(self):
+        spec = importlib.util.spec_from_file_location("commit_message_guard", HOOK)
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        text = CONTRIBUTING.read_text(encoding="utf-8")
+        table = text.split("### Scopes", 1)[1].split("\n### ", 1)[0]
+        documented = re.findall(r"^\| `([a-z0-9-]+)` \|", table, re.MULTILINE)
+        self.assertTrue(documented, "no scope rows found under CONTRIBUTING.md ### Scopes")
+        self.assertEqual(sorted(hook.ALLOWED_SCOPES.split("|")), sorted(documented))
 
 
 if __name__ == "__main__":

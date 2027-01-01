@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Non-ASCII characters on the lines a branch adds to src/, include/ and tools/.
+"""Non-ASCII characters on the lines a branch adds to src/, include/, tools/ and
+astropixels/.
 
 CLAUDE.md asks for ASCII punctuation in what agents write, and a literal
 U+2014 in a log string still shipped (#586) because nothing read for it
@@ -28,7 +29,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-PATHS = ("src", "include", "tools")
+PATHS = ("src", "include", "tools", "astropixels")
 HUNK_RE = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 

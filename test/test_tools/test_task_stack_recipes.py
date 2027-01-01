@@ -56,7 +56,9 @@ PROBE_HEADER_SET = (
     "board_capabilities.inc",
     "board_lanes.inc",
     "build_flags.inc",
+    "chip_target.h",
     "firebeetle_required_pins.inc",
+    "log_levels.h",
     "task_stack_figures.h",
 )
 

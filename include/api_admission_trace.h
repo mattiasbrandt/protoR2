@@ -14,16 +14,11 @@
 #pragma once
 
 #include "web_admission_event_ring.h"
+#include "web_request_trace.h"  // webAdmissionTraceInstance()
 
 #if PA_ADMISSION_TRACE
 
 #include "web_request.h"
-
-// The one ring the admission layers record into. Exposed rather than hidden
-// behind a record wrapper because the device hookup already holds every value
-// an entry needs, and routing it through a second function would only add a
-// call on the path this trace exists to keep cheap.
-WebAdmissionTrace* webAdmissionTraceInstance();
 
 //   GET /api/admission/trace           -- the whole ring, oldest row first
 //   GET /api/admission/trace?clear=1   -- the same, then arm for the next run

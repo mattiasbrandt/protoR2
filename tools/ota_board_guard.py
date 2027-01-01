@@ -18,6 +18,7 @@ no code path that logs a doubt and proceeds anyway.
 """
 from __future__ import annotations
 
+import configparser
 import json
 import urllib.error
 import urllib.request
@@ -25,11 +26,19 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BUDGETS_PATH = REPO_ROOT / "tools" / "build_budgets.json"
+DEFAULT_PLATFORMIO_INI = REPO_ROOT / "platformio.ini"
 
 # The board identifiers /api/identity actually returns
 # (src/web/api_identity_serializers.cpp:51-58) -- read, not assumed.
 BOARD_ARTOO_ESP32 = "artoo_esp32"
 BOARD_FIREBEETLE2 = "firebeetle2"
+# protoR2astropixels, the Dome Controller firmware (ADR 0072), answers
+# /api/identity as this board (astropixels/src/web/routes.cpp). Its envs are
+# the ones whose custom_firmware names it, through extends as PlatformIO
+# resolves it: the dome env extends artoo_esp32 for its platform, so it would
+# otherwise read as an artoo-esp32 build and pass against the body.
+BOARD_ASTROPIXELS = "astropixels"
+DOME_FIRMWARE = "protor2astropixels"
 
 # docs/api.md and the boot-log evidence in #252 both show the dashboard HTTP
 # server on port 80 (src/web/web_request_psychic.cpp:660); ArduinoOTA's own
@@ -42,11 +51,50 @@ class OtaBoardGuardError(RuntimeError):
     """The push must not proceed. Every raise site here is a refusal, not a warning."""
 
 
-def expected_board_for_env(env_name: str, budgets_path: Path | None = None) -> str:
+def env_builds_dome_firmware(env_name: str, ini_path: Path | None = None) -> bool:
+    """Whether ``env_name``'s custom_firmware, followed through extends, is the dome's."""
+    path = ini_path or DEFAULT_PLATFORMIO_INI
+    config = configparser.ConfigParser(
+        interpolation=None, strict=False, comment_prefixes=(";", "#"), inline_comment_prefixes=(";",)
+    )
+    try:
+        read = config.read(path, encoding="utf-8")
+    except configparser.Error as error:
+        raise OtaBoardGuardError(
+            f"could not parse {path} to determine which firmware {env_name!r} builds; "
+            f"refusing to push blind ({error})"
+        ) from error
+    if not read:
+        raise OtaBoardGuardError(
+            f"could not read {path} to determine which firmware {env_name!r} builds; "
+            "refusing to push blind"
+        )
+    section = f"env:{env_name}"
+    if not config.has_section(section):
+        # A misspelt or removed env must not fall through to a body board:
+        # nothing can say which board it builds for.
+        raise OtaBoardGuardError(
+            f"{path} has no [{section}]; refusing to push blind -- name an env "
+            "platformio.ini defines"
+        )
+    seen = set()
+    while section and section not in seen and config.has_section(section):
+        seen.add(section)
+        if config.has_option(section, "custom_firmware"):
+            return config.get(section, "custom_firmware").strip() == DOME_FIRMWARE
+        section = config.get(section, "extends", fallback="").strip()
+    return False
+
+
+def expected_board_for_env(
+    env_name: str, budgets_path: Path | None = None, ini_path: Path | None = None
+) -> str:
     """Which board does this PlatformIO env build for?
 
-    Reads the same registry ``Makefile:46`` reads for ``PLATFORMIO_CORE_DIR``
-    selection: ``tools/build_budgets.json`` -> ``platforms.esp32p4.envs``.
+    A dome firmware env (env_builds_dome_firmware()) builds for the AstroPixels
+    board, whatever platform it extends. Otherwise it reads the same registry
+    ``Makefile:46`` reads for ``PLATFORMIO_CORE_DIR`` selection:
+    ``tools/build_budgets.json`` -> ``platforms.esp32p4.envs``.
     That list is exact env names (it now includes ``firebeetle2_ota``, added
     by the slice that created it), so membership is a direct positive test for
     P4 -- no prefix-matching against the six artoo ``*_ota`` env names, which
@@ -55,6 +103,8 @@ def expected_board_for_env(env_name: str, budgets_path: Path | None = None) -> s
     "not in the P4 list" is the else-branch for artoo-esp32, exactly as for
     ``P4_ENVS`` in the Makefile.
     """
+    if env_builds_dome_firmware(env_name, ini_path):
+        return BOARD_ASTROPIXELS
     path = budgets_path or DEFAULT_BUDGETS_PATH
     try:
         raw = path.read_text(encoding="utf-8")

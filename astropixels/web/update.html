@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Update - Dome Controller</title>
+<link rel="stylesheet" href="/palette.css">
+<link rel="stylesheet" href="/dome.css">
+</head>
+<body>
+<header class="frame">
+  <span class="frame-name">protoR2astropixels</span>
+  <span class="frame-role">Dome Controller</span>
+  <nav id="frame-nav" aria-label="Pages"></nav>
+</header>
+<main>
+  <h1 class="title">Update</h1>
+  <section class="sect" aria-labelledby="fw-head">
+    <h2 id="fw-head">Firmware</h2>
+    <p class="sub" id="fw-running">running -</p>
+    <p class="prose">The dome restarts into the new firmware. Keep it powered until this page says the dome is back.</p>
+    <div class="upload">
+      <input type="file" id="fw-file" accept=".bin" aria-label="Firmware file">
+      <button type="button" class="btn" id="fw-upload">Upload</button>
+    </div>
+    <p class="progress" id="fw-progress"></p>
+    <p class="feedback" id="fw-feedback" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script src="/frame.js"></script>
+<script src="/shared/dome_words.js"></script>
+<script src="/update_flow.js"></script>
+<script src="/update.js"></script>
+</body>
+</html>

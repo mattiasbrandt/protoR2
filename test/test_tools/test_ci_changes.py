@@ -46,6 +46,17 @@ class GithubPathClasses(unittest.TestCase):
         self.assertEqual(classes(".github/CODEOWNERS"), ALL)
 
 
+class DomeFirmwareClasses(unittest.TestCase):
+    def test_a_dome_change_builds_and_tests_the_dome(self):
+        for path in ("astropixels/src/main.cpp", "astropixels/src/web/routes.cpp",
+                     "astropixels/web/index.html", "astropixels/web/shared/dome_words.js"):
+            self.assertEqual(classes(path), {"boards", "native", "tools"}, path)
+
+    def test_the_dome_build_scripts_build_the_boards(self):
+        for path in ("tools/embed_dome_pages.py", "tools/web_text_stage.py"):
+            self.assertEqual(classes(path), {"boards", "tools"}, path)
+
+
 class ToolsTheBoardBuildReaches(unittest.TestCase):
     def test_build_scripts_and_what_they_import_build_the_boards(self):
         for path in ("tools/gzip_fsdata.py", "tools/extract_version.py",

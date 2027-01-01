@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status - Dome Controller</title>
+<link rel="stylesheet" href="/palette.css">
+<link rel="stylesheet" href="/dome.css">
+</head>
+<body>
+<header class="frame">
+  <span class="frame-name">protoR2astropixels</span>
+  <span class="frame-role">Dome Controller</span>
+  <nav id="frame-nav" aria-label="Pages"></nav>
+</header>
+<main>
+  <h1 class="title">Status</h1>
+  <section class="sect" aria-labelledby="dome-head">
+    <h2 id="dome-head">Dome</h2>
+    <p class="sub" id="status-state"><span class="dot" id="status-dot"></span><span id="status-word">waiting</span></p>
+    <div class="readings">
+      <div class="reading">
+        <div class="reading-label">Firmware</div>
+        <div class="reading-value reading-text" id="status-version">-</div>
+      </div>
+      <div class="reading">
+        <div class="reading-label">Running for</div>
+        <div class="reading-value" id="status-uptime">-</div>
+      </div>
+      <div class="reading">
+        <div class="reading-label">Last restart</div>
+        <div class="reading-value" id="status-reset">-</div>
+      </div>
+      <div class="reading">
+        <div class="reading-label">Free memory</div>
+        <div class="reading-value" id="status-heap-free">-</div>
+        <div class="reading-detail" id="status-heap-detail"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="/frame.js"></script>
+<script src="/status.js"></script>
+</body>
+</html>

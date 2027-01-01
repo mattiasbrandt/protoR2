@@ -19,16 +19,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../../include/api_admission_trace.h"
-#include "../../include/api_profiler.h"
 #include "../../include/heap_reading.h"
 #include "../../include/logging.h"
 #include "../../include/web_admission.h"
 #include "../../include/web_backend_psychic.h"
 #include "../../include/web_busy_page.h"
 #include "../../include/web_event_stream.h"
+#include "../../include/web_request_trace.h"
 #include "../../include/web_response_deadline.h"
-#include "../../include/web_server.h"
 
 static const char* TAG = "WebServer";
 

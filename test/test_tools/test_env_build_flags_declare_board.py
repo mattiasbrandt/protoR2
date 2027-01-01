@@ -61,10 +61,48 @@ def effective_option(sections: dict[str, str], section: str, name: str, seen=())
     return ""
 
 
+# protoR2astropixels, the Dome Controller firmware, is a second firmware and not
+# a Board Variant (ADR 0072): it has no PA_BOARD, and no file it compiles
+# includes config.h (test_astropixels_no_config_h.py). Its envs are known by
+# what they build, not by name.
+DOME_FIRMWARE = "protor2astropixels"
+DOME_ENV = "env:astropixels"
+
+# The web server's protections the dome shares with the body, as
+# [flags_base] and [artoo_envelope] set them (ADR 0072): the same files, tuned
+# on the body, so the dome starts from the same values.
+WEB_SERVER_FLAGS = (
+    "FILE_CHUNK_SIZE",
+    "PA_ADMISSION_MIN_LARGEST_FREE_BLOCK",
+    "PA_ADMISSION_MIN_LARGEST_FREE_BLOCK_DIAG",
+    "PA_ACCEPT_BURST",
+    "PA_ACCEPT_PER_SECOND",
+    "PA_ACCEPT_MIN_LARGEST_FREE_BLOCK",
+    "PA_ACCEPT_HEAP_SAMPLE_MIN_INTERVAL_MS",
+    "PA_SSE_SEND_DEADLINE_MS",
+    "PA_RESPONSE_DEADLINE_MS",
+    "PA_ADMISSION_TRACE",
+    "ARDUINO_LOOP_STACK_SIZE",
+)
+DEFINE_RE = re.compile(r"-D\s*([A-Za-z_][A-Za-z0-9_]*)(?:=(\S+))?")
+
+
+def is_dome_env(sections: dict[str, str], env: str) -> bool:
+    return effective_option(sections, env, "custom_firmware").strip() == DOME_FIRMWARE
+
+
+def defines(flags: str) -> dict[str, str | None]:
+    """The -D macros in a build_flags text, the last value of each winning."""
+    return {name: value for name, value in DEFINE_RE.findall(flags)}
+
+
 class EveryFirmwareEnvDeclaresItsBoard(unittest.TestCase):
     def test_every_env_resolves_a_pa_board_flag(self):
         sections = load_sections(PLATFORMIO_INI.read_text())
-        envs = [s for s in sections if s.startswith("env:") and s != "env:native"]
+        envs = [
+            s for s in sections
+            if s.startswith("env:") and s != "env:native" and not is_dome_env(sections, s)
+        ]
         self.assertGreater(len(envs), 5, "platformio.ini parse found too few envs")
         missing = [
             env for env in envs
@@ -81,6 +119,27 @@ class EveryFirmwareEnvDeclaresItsBoard(unittest.TestCase):
         # it is excluded above only because it is not a firmware image.
         sections = load_sections(PLATFORMIO_INI.read_text())
         self.assertIn("-DPA_BOARD=PA_BOARD_", effective_option(sections, "env:native", "build_flags"))
+
+
+class TheDomeEnvIsItsOwnFirmware(unittest.TestCase):
+    def setUp(self):
+        self.sections = load_sections(PLATFORMIO_INI.read_text())
+
+    def test_only_the_dome_firmware_is_exempt(self):
+        exempt = [s for s in self.sections if s.startswith("env:") and is_dome_env(self.sections, s)]
+        self.assertEqual(exempt, [DOME_ENV])
+        self.assertNotIn("-DPA_BOARD", effective_option(self.sections, DOME_ENV, "build_flags"))
+
+    def test_the_dome_carries_the_body_web_server_values(self):
+        dome = defines(effective_option(self.sections, DOME_ENV, "build_flags"))
+        base = defines(effective_option(self.sections, "flags_base", "build_flags"))
+        envelope = defines(effective_option(self.sections, "artoo_envelope", "build_flags"))
+        for name in WEB_SERVER_FLAGS:
+            with self.subTest(flag=name):
+                self.assertIn(name, base, "[flags_base] no longer sets it")
+                self.assertEqual(dome.get(name), base[name])
+        self.assertIn("HTTPCLIENT_NOSECURE", envelope)
+        self.assertIn("HTTPCLIENT_NOSECURE", dome)
 
 
 if __name__ == "__main__":

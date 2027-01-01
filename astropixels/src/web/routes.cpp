@@ -1,0 +1,200 @@
+// =============================================================================
+// astropixels/src/web/routes.cpp
+//
+// The dome's routes (routes.h), on the shared web server (ADR 0021, ADR 0072):
+// the same backend, admission, deadlines and upload handling as the body, so a
+// fix to one reaches both images. Every POST goes through the Origin rule
+// (dome_origin.h) before it acts.
+//
+//   GET  /api/status        the snapshot, in the body's field names
+//   GET  /api/identity      what this firmware is and what it can drive
+//   GET  /api/logs          the Log Ring as plain text (src/web/api_logs.cpp)
+//   POST /api/reboot        restart
+//   POST /upload/firmware   a new firmware image, field `firmware`
+//   GET  /, the pages, /body/...   the embedded web (dome_pages.h)
+//
+// No route returns a password (ADR 0072 point 13).
+// =============================================================================
+
+#include "routes.h"
+
+#include <Arduino.h>
+#include <esp_system.h>
+#include <stdio.h>
+
+#include "../dome_network.h"
+#include "../owner_loop.h"
+#include "api_logs.h"
+#include "api_upload.h"
+#include "dome_origin.h"
+#include "dome_pages.h"
+#include "dome_web.h"
+#include "failed_alloc_tracker.h"
+#include "heap_reading.h"
+#include "reset_reason.h"
+#include "web_admission.h"
+#include "web_event_stream.h"
+#include "web_response_deadline.h"
+
+#ifndef PA_FIRMWARE_VERSION
+#define PA_FIRMWARE_VERSION "v0.0.0-dev"
+#endif
+
+namespace {
+
+// Enough for a dotted IPv4 address and its terminator.
+constexpr size_t kDomeIpTextMax = 16;
+
+// The identity document: fixed text around the version and the shared list.
+constexpr size_t kDomeIdentityJsonMax = 384;
+
+// How long after its answer a requested restart waits, so the answer reaches
+// the browser first.
+constexpr uint32_t kDomeRebootDelayMs = 500;
+
+// A foreign-origin upload, refused at its first chunk: its body is drained and
+// ignored, and the completion answers 403. Written and read only on the web
+// server task.
+bool s_uploadRefused = false;
+
+DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
+    switch (outcome) {
+        case UploadOutcome::kComplete:
+            return DomeUploadOutcome::kComplete;
+        case UploadOutcome::kRejectedOversize:
+            return DomeUploadOutcome::kOversize;
+        case UploadOutcome::kNoImage:
+            return DomeUploadOutcome::kNoImage;
+        case UploadOutcome::kFailed:
+        case UploadOutcome::kBodyNotParsed:
+            return DomeUploadOutcome::kFailed;
+        case UploadOutcome::kInProgress:
+        default:
+            return DomeUploadOutcome::kNone;
+    }
+}
+
+bool originAllowed(WebRequest& req) {
+    char ip[kDomeIpTextMax];
+    domeNetworkCurrentIp(ip, sizeof(ip));
+    return domeRequestOriginAllowed(req, ip);
+}
+
+void refuseForeignOrigin(WebRequest& req) {
+    char body[kDomeResultJsonMax];
+    domeResultFormat(body, sizeof(body), DomeResult::kBlocked, DomeWhy::kNotFromBody);
+    req.send(403, "application/json", body);
+}
+
+// Asks the owner loop directly rather than through requestSystemRestart(),
+// so a restart the loop's queue did not take answers `busy`, not `ok`.
+void rebootAct(WebRequest& req) {
+    domeReply(req, domeOwnerRequestRestart(kDomeRebootDelayMs) ? DomeResult::kOk : DomeResult::kBusy);
+}
+
+}  // namespace
+
+void domeHandleStatusGet(WebRequest& req) {
+    DomeRequestScratch<WebScratchText<kDomeStatusJsonBytes>> scratch;
+    if (!scratch) {
+        char body[kDomeResultJsonMax];
+        domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
+        req.send(500, "application/json", body);
+        return;
+    }
+
+    DomeLoopSnapshot loop = {};
+    domeOwnerSnapshotRead(&loop);
+    const HeapInternalDataReading heap = heapReadInternalData();
+
+    DomeStatusInputs in = {};
+    in.firmwareVersion = PA_FIRMWARE_VERSION;
+    in.uptimeMs = millis();
+    in.resetReason = resetReasonName(esp_reset_reason());
+    in.heapFree = heap.free;
+    in.heapMin = heap.minEver;
+    in.heapLargestBlock = heap.largest;
+    in.heapLargest8bit = heapReadBufferLargest();
+    in.failedAllocs = failedAllocTrackerCount();
+    in.httpSocketsOpen = g_webSocketsOpen;
+    in.sseClients = (uint32_t)webEventStreamClientCount();
+    in.refusedHeapFloor = g_webRefusedHeapFloor;
+    in.refusedHeapFloorDiag = g_webRefusedHeapFloorDiag;
+    in.tcpAcceptRejectRate = g_webAcceptRejectRate;
+    in.tcpAcceptRejectHeap = g_webAcceptRejectHeap;
+    in.refusedInflightCap = g_webRefusedInflightCap;
+    in.busyRecoveryPagesServed = g_webBusyRecoveryPagesServed;
+    in.responseDeadlineClosures = g_webResponseDeadlineClosures;
+    in.uploadOutcome = domeUploadOutcome(uploadLastFirmwareOutcome());
+    in.loopMaxMs = loop.loopMaxMs;
+    in.loopOverruns = loop.loopOverruns;
+
+    char* body = scratch->text;
+    if (!domeStatusFormat(body, sizeof(scratch->text), in)) {
+        char refusal[kDomeResultJsonMax];
+        domeResultFormat(refusal, sizeof(refusal), DomeResult::kTooLong, DomeWhy::kNone);
+        req.send(500, "application/json", refusal);
+        return;
+    }
+    req.send(200, "application/json", body);
+}
+
+void domeHandleIdentityGet(WebRequest& req) {
+    char body[kDomeIdentityJsonMax];
+    const int written = snprintf(
+        body, sizeof(body),
+        "{\"board\":\"astropixels\",\"firmware\":\"protor2astropixels\",\"version\":\"%.*s\","
+        "\"provides\":[\"panels\",\"holos\",\"lights\"],\"shared\":%s}",
+        (int)(STATUS_VERSION_STAMP_MAX - 1), PA_FIRMWARE_VERSION, kDomeSharedModulesJson);
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        domeReply(req, DomeResult::kTooLong);
+        return;
+    }
+    req.send(200, "application/json", body);
+}
+
+void domeHandleRebootPost(WebRequest& req) {
+    char ip[kDomeIpTextMax];
+    domeNetworkCurrentIp(ip, sizeof(ip));
+    domePostGuarded(req, ip, rebootAct);
+}
+
+// The shared upload handler (src/web/api_upload.cpp) behind the Origin rule.
+// The rule is read at the first chunk, before Update begins, so a refused
+// upload never reaches the flash; its body is drained and ignored.
+void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
+                                   const uint8_t* data, size_t len, bool final) {
+    if (index == 0) {
+        s_uploadRefused = !originAllowed(req);
+    }
+    if (s_uploadRefused) {
+        return;
+    }
+    handleFirmwareUploadChunk(req, filename, index, data, len, final);
+}
+
+void domeHandleFirmwareUploadDone(WebRequest& req) {
+    // Read again here: a request that carried no chunk never set the flag.
+    const bool refused = s_uploadRefused || !originAllowed(req);
+    s_uploadRefused = false;
+    if (refused) {
+        refuseForeignOrigin(req);
+        return;
+    }
+    handleFirmwareUploadDone(req);
+}
+
+void domeHandleNotFound(WebRequest& req) {
+    domePageAnswer(req, kDomePages, kDomePageCount);
+}
+
+void webRegisterSeamRoutes() {
+    webRegisterRoute("/api/status", WebMethod::kGet, domeHandleStatusGet);
+    webRegisterRoute("/api/identity", WebMethod::kGet, domeHandleIdentityGet);
+    webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet);
+    webRegisterRoute("/api/reboot", WebMethod::kPost, domeHandleRebootPost);
+    webRegisterUploadRoute("/upload/firmware", domeHandleFirmwareUploadChunk,
+                           domeHandleFirmwareUploadDone);
+    // Last: the embedded web and every miss.
+    webRegisterNotFoundRoute(domeHandleNotFound);
+}

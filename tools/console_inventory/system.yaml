@@ -441,7 +441,7 @@ rows:
   - src/web/web_seam_routes.cpp - `webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet)`
   - include/api_logs.h - void `handleLogsGet(WebRequest& req)` declaration
   - src/web/api_logs.cpp - `handleLogsGet()` definition; calls `recentLogsBodyBuffer()`/`copyRecentLogs()`
-  - include/web_server.h - `getLogBufferCount()`/`copyLogLineAt()` declarations
+  - include/log_ring_access.h - `getLogBufferCount()`/`copyLogLineAt()` declarations
   - src/console/console_module.cpp - `consoleExecuteSystemStatusLogs()` calls `getLogBufferCount()`/`copyLogLineAt()` directly, not recentLogsBodyBuffer()/copyRecentLogs() (#239 - that buffer is sized and synchronised for exactly one caller, the REST handler above)
   notes: '#239: reclassified from aggregate-field to api. The prior evidence (web_server.cpp:295, "logs array in buildStatusJson") does not exist in the source - buildStatusJson() never emits a logs field. GET /api/logs is its own standalone text/plain endpoint (src/web/api_logs.cpp), not a field inside /api/status. Promoted to a real console query answering item records (docs/console-protocol.md s.3.1) rather than the fields:/JSON-key model #223 established for scalar aggregate rows; the REST handler and the Console executor deliberately read the log ring through two different functions (see evidence) instead of sharing recentLogsBodyBuffer(), which stays scoped to its one existing caller.'
 - name: system.status.mood

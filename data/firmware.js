@@ -66,48 +66,27 @@
     target.classList.add('success');
   }
 
+  // The wait itself is the shared update flow's (data/update_flow.js), which
+  // the dome firmware's Update page uses too; the words are this page's.
   const waitForReconnect = (feedbackEl, statusEl, flashType, onTimeout) => {
-    let attempts = 0;
-    const MAX_ATTEMPTS = 30;
-    const POLL_MS = 2000;
-    const INITIAL_DELAY_MS = 4000;
-
-    const poll = () => {
-      attempts++;
-      if (statusEl) statusEl.textContent = `Reconnecting… (${MAX_ATTEMPTS - attempts} attempts left)`;
-
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 2000);
-
-      fetch("/api/status", { method: "GET", signal: controller.signal })
-        .then((r) => {
-          window.clearTimeout(timeoutId);
-          if (r.ok) {
-            if (statusEl) statusEl.textContent = "Device is back online.";
-            if (feedbackEl) feedbackEl.textContent = "Upload complete — reloading page.";
-            sessionStorage.setItem('ota_flash_success', flashType || 'firmware');
-            window.setTimeout(() => window.location.reload(), 1200);
-          } else {
-            schedule();
-          }
-        })
-        .catch(() => {
-          window.clearTimeout(timeoutId);
-          schedule();
-        });
-    };
-
-    const schedule = () => {
-      if (attempts >= MAX_ATTEMPTS) {
+    window.PAUpdateFlow.waitForRestart("", {
+      waiting: () => {
+        if (statusEl) statusEl.textContent = "Waiting for device to reboot…";
+      },
+      attempt: (left) => {
+        if (statusEl) statusEl.textContent = `Reconnecting… (${left} attempts left)`;
+      },
+      back: () => {
+        if (statusEl) statusEl.textContent = "Device is back online.";
+        if (feedbackEl) feedbackEl.textContent = "Upload complete — reloading page.";
+        sessionStorage.setItem('ota_flash_success', flashType || 'firmware');
+        window.setTimeout(() => window.location.reload(), 1200);
+      },
+      gaveUp: () => {
         if (statusEl) statusEl.textContent = "Device did not reconnect. Refresh manually.";
         if (typeof onTimeout === "function") onTimeout();
-        return;
-      }
-      window.setTimeout(poll, POLL_MS);
-    };
-
-    if (statusEl) statusEl.textContent = "Waiting for device to reboot…";
-    window.setTimeout(poll, INITIAL_DELAY_MS);
+      },
+    });
   };
 
   const postReboot = async () => {
@@ -129,38 +108,15 @@
     }
   };
 
-  // Shared upload helper using fetch().
-  // Note: Fetch does not provide upload progress tracking. To show progress,
-  // we would need ReadableStream / Blob.stream() which adds complexity.
-  // Instead, we show an indeterminate busy state and report completion/failure.
-  const doUpload = async (url, formData, onSuccess, onFailure) => {
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        body: formData,
-      });
-
-      const contentType = response.headers.get("content-type") || "";
-      let errorMessage = null;
-
-      if (contentType.includes("application/json")) {
-        try {
-          const jsonData = await response.json();
-          errorMessage = jsonData.error || null;
-        } catch {
-          // ignore json parse errors
-        }
-      }
-
-      if (!response.ok) {
-        errorMessage = errorMessage || `HTTP ${response.status}`;
-        onFailure(errorMessage);
-        return;
-      }
-
+  // The upload is the shared update flow's (data/update_flow.js). fetch()
+  // reports no upload progress, so the bar shows an indeterminate busy state
+  // and the answer reports completion or failure.
+  const doUpload = async (url, field, file, onSuccess, onFailure) => {
+    const answer = await window.PAUpdateFlow.upload("", url, field, file);
+    if (answer.ok) {
       onSuccess();
-    } catch (error) {
-      onFailure(error.message || "Upload error");
+    } else {
+      onFailure(answer.error);
     }
   };
 
@@ -175,8 +131,6 @@
       return;
     }
 
-    const formData = new FormData();
-    formData.append("firmware", file, file.name);
     const upload = await window.PAOverlay.ask({
       title: "Upload this firmware?",
       body: "The droid restarts into it. Keep the power on until this page reloads.",
@@ -198,7 +152,7 @@
     feedback.textContent = `Uploading ${file.name}...`;
 
     setUploadBusy(true);
-    doUpload("/upload/firmware", formData, () => {
+    doUpload("/upload/firmware", "firmware", file, () => {
       setIndeterminate(progressBar, false);
       progressBar.style.width = "100%";
       waitForReconnect(feedback, progressStatus, 'firmware', () => setUploadBusy(false));
@@ -224,8 +178,6 @@
       return;
     }
 
-    const formData = new FormData();
-    formData.append("filesystem", file, file.name);
     const upload = await window.PAOverlay.ask({
       title: "Upload this filesystem?",
       body: "The web UI is replaced and the droid restarts. Keep the power on until this page reloads.",
@@ -247,7 +199,7 @@
     target.textContent = `Uploading filesystem ${file.name}...`;
 
     setUploadBusy(true);
-    doUpload("/upload/filesystem", formData, () => {
+    doUpload("/upload/filesystem", "filesystem", file, () => {
       setIndeterminate(fsProgressBar, false);
       if (fsProgressBar) fsProgressBar.style.width = "100%";
       waitForReconnect(target, fsProgressStatus, 'filesystem', () => setUploadBusy(false));

@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
+import ota_board_guard  # noqa: E402  (which envs build the dome firmware)
 import slice_verify  # noqa: E402
 
 
@@ -400,16 +401,42 @@ class BootHeapFigure(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("no baseline", detail)
 
+    @staticmethod
+    def boot_heap_problem(env, spec):
+        """Why this row's boot heap record falls short, or None.
+
+        Only the dome firmware may leave the baseline out, with its reason
+        written: the figure is computed from the body's per-chip task recipes,
+        which do not describe the dome's tasks (ADR 0072). A body row without
+        one would turn its boot heap gate off, so it fails.
+        """
+        if "boot_heap_baseline_bytes" not in spec:
+            if not ota_board_guard.env_builds_dome_firmware(env):
+                return "a body row has no boot_heap_baseline_bytes"
+            if not spec.get("boot_heap_rationale"):
+                return "the dome row has no boot heap baseline and does not say why"
+            return None
+        if not isinstance(spec.get("boot_heap_baseline_bytes"), int):
+            return "boot_heap_baseline_bytes is not a number"
+        if not isinstance(spec.get("boot_heap_threshold_bytes"), int):
+            return "boot_heap_threshold_bytes is not a number"
+        if not spec.get("boot_heap_baseline_measured_at"):
+            return "boot_heap_baseline_measured_at is missing"
+        return None
+
     def test_every_env_with_a_ram_budget_records_a_boot_heap_baseline(self):
         budgets = json.loads((Path(slice_verify.ROOT) / "tools" / "build_budgets.json").read_text())
         for env, spec in budgets["envs"].items():
             if "ram_budget_bytes" not in spec:
                 continue
             with self.subTest(env=env):
-                self.assertIsInstance(spec.get("boot_heap_baseline_bytes"), int)
-                self.assertIsInstance(spec.get("boot_heap_threshold_bytes"), int)
-                self.assertTrue(spec.get("boot_heap_baseline_measured_at"))
+                self.assertIsNone(self.boot_heap_problem(env, spec))
 
+    def test_only_the_dome_may_leave_the_baseline_out(self):
+        reasoned = {"ram_budget_bytes": 1, "boot_heap_rationale": "a reason"}
+        self.assertIsNotNone(self.boot_heap_problem("artoo_esp32", reasoned))
+        self.assertIsNone(self.boot_heap_problem("astropixels", reasoned))
+        self.assertIsNotNone(self.boot_heap_problem("astropixels", {"ram_budget_bytes": 1}))
 
 if __name__ == "__main__":
     unittest.main()

@@ -683,6 +683,7 @@ bool copyLogLineAt(size_t idx, char* out, size_t outSize) {
 // -----------------------------------------------------------------------------
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>  // strcasecmp() - header() below: header names are case-insensitive
 
 #include "web_request.h"
 #include "web_request_scratch.h"
@@ -744,6 +745,47 @@ size_t WebRequest::contentLength() const {
     return static_cast<const WebRequestTestBackend*>(backend_)->contentLength;
 }
 
+// The same contract as the device backend: absent is false, too long is
+// present with out empty.
+bool WebRequest::header(const char* name, char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    const WebRequestTestBackend* b = static_cast<const WebRequestTestBackend*>(backend_);
+    for (size_t i = 0; i < b->requestHeaderCount; i++) {
+        if (strcasecmp(b->requestHeaders[i].name, name) != 0) {
+            continue;
+        }
+        const char* value = b->requestHeaders[i].value;
+        if (value == nullptr || value[0] == '\0') {
+            return false;
+        }
+        if (strlen(value) < outSize) {
+            snprintf(out, outSize, "%s", value);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool WebRequest::path(char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    const char* path = static_cast<const WebRequestTestBackend*>(backend_)->path;
+    if (path == nullptr || strlen(path) >= outSize) {
+        out[0] = '\0';
+        return false;
+    }
+    snprintf(out, outSize, "%s", path);
+    return true;
+}
+
+bool WebRequest::isGet() const {
+    return static_cast<const WebRequestTestBackend*>(backend_)->isGet;
+}
+
 void WebRequest::addHeader(const char* name, const char* value) {
     WebRequestTestBackend* b = static_cast<WebRequestTestBackend*>(backend_);
     if (b->headerCount >= kMaxStagedHeaders) {
@@ -775,12 +817,18 @@ bool WebRequest::sendChunked(const char* contentType, WebResponseBodyFiller fill
     // filler that mishandles the offset splits shows up on the host instead of
     // only on hardware. sentBodyLength counts everything produced; sentBody
     // keeps as much as it can hold.
-    uint8_t chunk[64];
+    static uint8_t chunk[kWebRequestTestChunkMax];
+    const size_t capacity =
+        b->chunkCapacity < sizeof(chunk) ? b->chunkCapacity : sizeof(chunk);
     size_t offset = 0;
+    b->largestChunk = 0;
     for (;;) {
-        const size_t written = filler(chunk, sizeof(chunk), offset);
+        const size_t written = filler(chunk, capacity, offset);
         if (written == 0) {
             break;
+        }
+        if (written > b->largestChunk) {
+            b->largestChunk = written;
         }
         if (offset < sizeof(b->sentBody) - 1) {
             size_t room = sizeof(b->sentBody) - 1 - offset;

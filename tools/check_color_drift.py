@@ -28,6 +28,9 @@ exists is not a second guard; it is a second thing to keep in step
 is the other half of it). Everything else `data/` serves and paints with IS
 here, and nothing checked it before: an inline `<style>`, a `style` attribute,
 an SVG paint attribute, and a JavaScript constant holding a color.
+So is the dome firmware's embedded web, `astropixels/web/` (ADR 0072), its
+stylesheets included: they are the dome's own, painting with the palette
+through the generated `palette.css`, and nothing else reads them.
 
 THE STANDALONE-EXPORT FORM IS ACCEPTED. A printable sheet carries no
 stylesheet, so #366 gave `data/wiring.js` seven `var(--token,#fallback)` pairs
@@ -64,6 +67,10 @@ from operator_copy import (  # noqa: E402  (after the path insert above)
 
 DATA = ROOT / "data"
 STYLESHEET = DATA / "style.css"
+# The dome firmware's embedded web (ADR 0072): its pages paint with protoR2's
+# palette too, through a palette.css generated from this same `:root`
+# (tools/embed_dome_pages.py), so its stylesheets are read here as well.
+DOME_WEB = ROOT / "astropixels" / "web"
 
 # Owned by test/test_web/test_style_token_layer.js, which resolves the real
 # cascade. See the docstring.
@@ -218,6 +225,9 @@ def paint_sites(path: Path) -> list[tuple[int, str, str]]:
     raw = path.read_text(encoding="utf-8")
     sites: list[tuple[int, str, str]] = []
 
+    if path.suffix == ".css":
+        return _declarations(raw, 0, raw)
+
     if path.suffix == ".js":
         text = blank_js_comments(raw)
         for quote, value in js_strings(text):
@@ -267,17 +277,24 @@ def _declarations(text: str, base: int, body: str) -> list[tuple[int, str, str]]
     return sites
 
 
-def served(data: Path) -> list[Path]:
+def served(data: Path, suffixes: tuple[str, ...] = (".html", ".js")) -> list[Path]:
+    if not data.is_dir():
+        return []
     return sorted(
         path
         for path in data.rglob("*")
-        if path.is_file() and path.suffix in (".html", ".js") and rel(path) not in PALETTE_OWNED
+        if path.is_file() and path.suffix in suffixes and rel(path) not in PALETTE_OWNED
     )
 
 
 def check(data: Path | None = None, stylesheet: Path = STYLESHEET,
-          pending: dict[str, str] | None = None) -> tuple[list[str], int, int]:
-    """(findings, tokens read, paint sites read). Reads; never writes."""
+          pending: dict[str, str] | None = None,
+          dome: Path | None = None) -> tuple[list[str], int, int]:
+    """(findings, tokens read, paint sites read). Reads; never writes.
+
+    `data` and `dome` stand in for data/ and astropixels/web/. A caller that
+    passes `data` alone reads that tree alone: the fixtures in
+    test/test_tools/test_color_drift.py carry no dome."""
     pending = PENDING if pending is None else pending
     findings: list[str] = []
     tokens = parse_root(stylesheet, findings)
@@ -290,6 +307,11 @@ def check(data: Path | None = None, stylesheet: Path = STYLESHEET,
         return findings, len(tokens), 0
 
     files = served(DATA if data is None else data)
+    dome_root = (DOME_WEB if data is None else None) if dome is None else dome
+    if dome_root is not None:
+        # The dome's stylesheets are its own, not a copy of data/style.css, so
+        # they are read like any other surface.
+        files += served(dome_root, (".html", ".js", ".css"))
     sites = 0
     for path in files:
         name = rel(path)

@@ -39,6 +39,10 @@ rather than guessed from the directory name:
   outside it, such as the software factory's scripts, runs the tooling tests
   only. If either root file cannot be read, every `tools/` Python file turns
   `boards` on, as before. `tools/*.json` always does.
+- `astropixels/` is protoR2astropixels, the Dome Controller firmware
+  (ADR 0072). The `artoo` job builds and size-checks it on the same framework
+  pool, its native suites are in the native job, and the tooling tests read
+  it (no dome file may reach `config.h`; its pages' colors are checked).
 - `data/fw-version.json` and `data/fs-version.json` turn nothing on. Every
   build stamps both afresh from git (`tools/extract_version.py`, a `pre:`
   script), and no test reads the committed copies. They are what
@@ -423,6 +427,8 @@ def classify(path: str) -> tuple[tuple[str, ...], str]:
         return FIRMWARE + ("web",), "firmware the web suite also reads"
     if _under(path, "src/", "include/"):
         return FIRMWARE, "firmware source"
+    if _under(path, "astropixels/"):
+        return ("boards", "native", "tools"), "the dome firmware and its embedded web"
     if _under(path, "lib/"):
         return ("boards", "native", "analysis"), "a vendored library"
 
