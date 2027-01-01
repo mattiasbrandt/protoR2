@@ -59,6 +59,22 @@ class WebRequest {
     // and this is where that difference stops.
     const char* body() const;
 
+    // Copy the named request header's value into out (always null-terminated).
+    // Returns false when the request does not carry it. A value longer than
+    // outSize - 1 is reported present with out left empty, never cut: a caller
+    // that compares the value can then never match on its first characters.
+    // Readable in an upload's chunk phase too, before the body is consumed.
+    bool header(const char* name, char* out, size_t outSize) const;
+
+    // Copy the request's path, without its query string, into out (always
+    // null-terminated). Returns false, with out empty, when it is longer than
+    // outSize - 1. For the handler that answers requests no route claimed.
+    bool path(char* out, size_t outSize) const;
+
+    // True for a GET request. Only the not-found handler needs to ask: every
+    // route is registered for its one method.
+    bool isGet() const;
+
     // Declared body size. For a multipart upload this counts the framing as
     // well as the file, so it is an upper bound on the payload, never its
     // exact size -- the exact size is not knowable until the body is consumed.

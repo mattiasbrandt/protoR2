@@ -23,6 +23,9 @@ struct WebRequestTestHeader {
     char value[64] = {};
 };
 
+// The most room the host backend's sendChunked() can offer one chunk.
+constexpr size_t kWebRequestTestChunkMax = 8192;
+
 struct WebRequestTestBackend {
     const WebRequestTestParam* params = nullptr;
     size_t paramCount = 0;
@@ -34,6 +37,16 @@ struct WebRequestTestBackend {
     // What body() returns: a raw (non-form) request body, such as the JSON the
     // apply cores accept under the "plain" name.
     const char* body = nullptr;
+
+    // The request's own headers, what header() reads: Origin and Host for the
+    // dome's POST rule, by name, in the same table shape as params.
+    const WebRequestTestParam* requestHeaders = nullptr;
+    size_t requestHeaderCount = 0;
+
+    // What path() and isGet() report: the request's path without its query
+    // string, and its method, for a handler that answers unrouted requests.
+    const char* path = nullptr;
+    bool isGet = true;
 
     int sentCode = 0;
     char sentContentType[64] = {};
@@ -47,6 +60,11 @@ struct WebRequestTestBackend {
     unsigned sendCalls = 0;
     // True when the body arrived through sendChunked() rather than send().
     bool sentChunked = false;
+    // The room sendChunked() offers the filler per chunk, at most
+    // kWebRequestTestChunkMax, and the largest chunk the filler wrote: a test
+    // of a filler's own cap offers more room than the cap and reads this back.
+    size_t chunkCapacity = 64;
+    size_t largestChunk = 0;
 
     // Headers the handler staged, in the order it staged them. Kept after the
     // send rather than cleared with it: the assertion happens once the handler

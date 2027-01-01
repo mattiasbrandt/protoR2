@@ -328,6 +328,51 @@ size_t WebRequest::contentLength() const {
     return (size_t)psychicCtx(backend_)->req->contentLength();
 }
 
+// Straight from esp_http_server into the caller's buffer: PsychicRequest's own
+// header() builds a String, and a guard that runs before every POST acts has
+// no business allocating.
+bool WebRequest::header(const char* name, char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    httpd_req_t* raw = psychicCtx(backend_)->req->request();
+    const size_t length = httpd_req_get_hdr_value_len(raw, name);
+    if (length == 0) {
+        return false;
+    }
+    if (length >= outSize) {
+        return true;
+    }
+    if (httpd_req_get_hdr_value_str(raw, name, out, outSize) != ESP_OK) {
+        out[0] = '\0';
+    }
+    return true;
+}
+
+// The path as dispatchSeamRoute() cuts it: the URI up to its query string,
+// read in place from uriCStr() rather than through path(), which builds a
+// string.
+bool WebRequest::path(char* out, size_t outSize) const {
+    if (out == nullptr || outSize == 0) {
+        return false;
+    }
+    const char* uri = psychicCtx(backend_)->req->uriCStr();
+    const char* query = strchr(uri, '?');
+    const size_t length = query != nullptr ? (size_t)(query - uri) : strlen(uri);
+    if (length >= outSize) {
+        out[0] = '\0';
+        return false;
+    }
+    memcpy(out, uri, length);
+    out[length] = '\0';
+    return true;
+}
+
+bool WebRequest::isGet() const {
+    return psychicCtx(backend_)->req->method() == HTTP_GET;
+}
+
 void WebRequest::addHeader(const char* name, const char* value) {
     WebRequestPsychicCtx* ctx = psychicCtx(backend_);
     if (ctx->resp == nullptr) {
@@ -863,7 +908,7 @@ void webRegisterNotFoundRoute(WebRequestHandler handler) {
     s_server.defaultEndpoint->setHandler(new NotFoundHandler());
 }
 
-void initPsychicWebServer() {
+bool initPsychicWebServer() {
     // Configuration: nothing binds or listens until begin();
     // on()/serveStatic() only record configuration.
     s_server.config.max_open_sockets = 10;
@@ -968,7 +1013,7 @@ void initPsychicWebServer() {
     esp_err_t err = s_server.begin();
     if (err != ESP_OK) {
         PA_LOG_WARN(TAG, "PsychicHttp server.begin() failed: %s", esp_err_to_name(err));
-        return;
+        return false;
     }
     PA_LOG_INFO(TAG, "PsychicHttp server listening on port 80");
 
@@ -985,4 +1030,5 @@ void initPsychicWebServer() {
         PA_LOG_ERROR(TAG, "web request scratch not bound (%s): scratch routes will answer 500",
                      esp_err_to_name(err));
     }
+    return true;
 }

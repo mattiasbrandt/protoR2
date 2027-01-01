@@ -33,12 +33,8 @@
 #include "hosted_link_status.h"
 #endif
 
-// The longest version stamp the version scheme composes, terminator included:
-// fs-v<release-tag>-<count>-g<sha>[-dirty][+<branch-suffix>], e.g.
-// fs-v1.0.0-alpha.1-837-g401530a+phase-v1.0.0 (43 chars). 128 leaves room for
-// longer branch names on both ends. firmwareVersion comes from the same scheme
-// (tools/extract_version.py), so it is held to the same bound.
-constexpr size_t STATUS_VERSION_STAMP_MAX = 128;
+// STATUS_VERSION_STAMP_MAX, the longest version stamp.
+#include "version_stamp.h"
 
 // What buildStatusJson() reads from RobotState, the config cache and the
 // platform, in one pass, before a byte of the document is written.

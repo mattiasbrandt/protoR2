@@ -6,9 +6,10 @@
 #pragma once
 
 // Start the PsychicHttp server and register the route table. Must be called
-// from the WiFi event callback path (startHttpServerOnce()), never directly
-// from setup().
-void initPsychicWebServer();
+// from the WiFi event callback path (startHttpServerOnce() on the body), never
+// directly from setup(). True once the server is listening; false, logged,
+// when it could not start.
+bool initPsychicWebServer();
 
 // Whether this firmware mounted a filesystem for the server to serve static
 // files from. Asked once, at bring-up, after the route table: true adds the
