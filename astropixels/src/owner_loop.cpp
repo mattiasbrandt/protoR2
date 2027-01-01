@@ -41,6 +41,10 @@ DomeLoopSnapshot s_published = {};
 DomeLoopSnapshot s_working = {};
 TickType_t s_lastWake = 0;
 int64_t s_lastStartUs = 0;
+// The schedule starts on the first pass, not in setup(): the access point
+// comes up between the two, far longer than one tick, and a first tick taken
+// before it would count an overrun on every boot.
+bool s_started = false;
 bool s_restartArmed = false;
 uint32_t s_restartAtMs = 0;
 
@@ -91,12 +95,17 @@ bool post(DomeRequestKind kind, uint32_t delayMs) {
 void domeOwnerBegin() {
     s_requests = xQueueCreateStatic(kDomeRequestQueueDepth, sizeof(DomeRequest),
                                     s_requestQueueBuffer, &s_requestQueueStorage);
-    s_lastWake = xTaskGetTickCount();
-    s_lastStartUs = esp_timer_get_time();
 }
 
 void domeOwnerPass() {
     const TickType_t period = pdMS_TO_TICKS(kDomeLoopPeriodMs);
+    // The first pass starts the schedule and measures nothing: there is no
+    // pass before it to have overrun, and no gap to time.
+    const bool first = !s_started;
+    if (first) {
+        s_started = true;
+        s_lastWake = xTaskGetTickCount();
+    }
     // xTaskDelayUntil() returns pdFALSE, without waiting, when the tick was
     // already past: the pass before overran. It then advances the wake time by
     // one period only, which would run several passes back to back to catch
@@ -107,7 +116,9 @@ void domeOwnerPass() {
     }
 
     const int64_t startUs = esp_timer_get_time();
-    loopHookGap((uint32_t)(startUs - s_lastStartUs), overran);
+    if (!first) {
+        loopHookGap((uint32_t)(startUs - s_lastStartUs), overran);
+    }
     s_lastStartUs = startUs;
 
     esp_task_wdt_reset();

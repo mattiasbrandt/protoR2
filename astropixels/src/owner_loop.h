@@ -26,7 +26,8 @@ struct DomeLoopSnapshot {
     uint32_t loopOverruns;  // passes that started late because the one before ran past its tick
 };
 
-// setup(): the request queue and the first tick.
+// setup(), before WiFi: the request queue, which the WiFi event path posts
+// to. The first tick is taken on the first pass.
 void domeOwnerBegin();
 
 // loop(): one pass.
