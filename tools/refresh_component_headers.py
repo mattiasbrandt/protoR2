@@ -14,7 +14,8 @@
 # for esp_wifi_remote ^1.2.2, esp_hosted ^2.9.2, ...) and copies the rebuilt
 # archives, linker scripts and sdkconfig.h back into the libs package. It never
 # copies the components' include dirs (idf_lib_copy() in pioarduino's
-# builder/frameworks/espidf.py, unchanged through 55.03.312-1). So Arduino code
+# builder/frameworks/espidf.py, still so on 55.03.313, where the first firebeetle2
+# build on 2027-01-01 replaced 14 stale headers, #696). So Arduino code
 # keeps compiling against the headers the framework tarball shipped, while it
 # links libraries built from newer ones.
 #

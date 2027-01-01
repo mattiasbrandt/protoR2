@@ -35,7 +35,8 @@
 # flags/ld_scripts omits esp32.rom.libc-funcs.ld, which ESP-IDF itself links
 # on an ESP32 without CONFIG_SPIRAM_CACHE_WORKAROUND
 # (framework-espidf/components/esp_rom/CMakeLists.txt, "Regular app build"),
-# and this envelope has no SPIRAM. The script binds the ROM's pure string and
+# and this envelope has no SPIRAM (still omitted on 55.03.313, #696). The
+# script binds the ROM's pure string and
 # memory functions only, no printf, so it does not undo nano. Appended once,
 # for the same reason as the specs flag.
 Import("env")  # noqa: F821 - provided by SCons
