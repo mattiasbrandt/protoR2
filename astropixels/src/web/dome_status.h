@@ -1,0 +1,70 @@
+// =============================================================================
+// astropixels/src/web/dome_status.h
+//
+// GET /api/status on the dome: one document written into one fixed buffer,
+// never built as a JSON tree. The memory and web keys carry the body's names
+// and meanings (src/web/status_json.cpp), so one page part and one set of tools
+// read both firmwares (ADR 0072 point 10); `firmware` sits beside
+// `firmwareVersion` because the bench soak schema keys on it.
+//
+// The buffer is sized from the worst case of every key at its longest, plus
+// room kept for the keys later dome changes add: the health counters, the
+// estop and sleep keys, and the network keys. test_dome_status_fit fills every
+// key at its longest and checks the fit.
+// =============================================================================
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "version_stamp.h"
+
+// What the last firmware upload came to, as `uploadOutcome` names it.
+enum class DomeUploadOutcome : uint8_t { kNone, kComplete, kOversize, kFailed, kNoImage };
+
+const char* domeUploadOutcomeWord(DomeUploadOutcome outcome);
+
+// Everything the document carries, read in one pass before a byte is written.
+struct DomeStatusInputs {
+    const char* firmwareVersion;  // at most STATUS_VERSION_STAMP_MAX - 1 characters are written
+    uint32_t uptimeMs;
+    const char* resetReason;      // resetReasonName() (include/reset_reason.h)
+
+    // The Internal Data Heap and the Buffer Reading (include/heap_reading.h).
+    uint32_t heapFree;
+    uint32_t heapMin;
+    uint32_t heapLargestBlock;
+    uint32_t heapLargest8bit;
+    uint32_t failedAllocs;
+
+    int httpSocketsOpen;
+    uint32_t sseClients;
+
+    // The web server's protections (include/web_admission.h,
+    // include/web_response_deadline.h).
+    uint32_t refusedHeapFloor;
+    uint32_t refusedHeapFloorDiag;
+    uint32_t tcpAcceptRejectRate;
+    uint32_t tcpAcceptRejectHeap;
+    uint32_t refusedInflightCap;
+    uint32_t busyRecoveryPagesServed;
+    uint32_t responseDeadlineClosures;
+
+    DomeUploadOutcome uploadOutcome;
+
+    // The owner loop (astropixels/src/owner_loop.h).
+    uint32_t loopMaxMs;
+    uint32_t loopOverruns;
+};
+
+// Room kept in the buffer for keys later changes add, so none of them has to
+// resize it: the health counters, the estop and asleep keys, and the network
+// keys. Proposal figures from the dome's plan; the health share is a cap.
+constexpr size_t kDomeStatusReservedHealthBytes = 450;
+constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\"asleep\":false") - 1;
+
+constexpr size_t kDomeStatusJsonBytes = 2048;
+
+// Writes the document into out. False, with out holding an empty string, when
+// it would not fit - never a truncated document.
+bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in);

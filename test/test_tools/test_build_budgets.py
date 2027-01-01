@@ -401,11 +401,18 @@ class BootHeapFigure(unittest.TestCase):
         self.assertIn("no baseline", detail)
 
     def test_every_env_with_a_ram_budget_records_a_boot_heap_baseline(self):
+        # Or says why it has none: the figure is computed from the body's
+        # per-chip task recipes, which do not describe the dome firmware's
+        # tasks (ADR 0072), so its row states that instead.
         budgets = json.loads((Path(slice_verify.ROOT) / "tools" / "build_budgets.json").read_text())
         for env, spec in budgets["envs"].items():
             if "ram_budget_bytes" not in spec:
                 continue
             with self.subTest(env=env):
+                if "boot_heap_baseline_bytes" not in spec:
+                    self.assertTrue(spec.get("boot_heap_rationale"),
+                                    "a row with no boot heap baseline says why")
+                    continue
                 self.assertIsInstance(spec.get("boot_heap_baseline_bytes"), int)
                 self.assertIsInstance(spec.get("boot_heap_threshold_bytes"), int)
                 self.assertTrue(spec.get("boot_heap_baseline_measured_at"))

@@ -1,0 +1,202 @@
+/* =============================================================================
+   dome.css
+
+   The dome's own pages: plain, in protoR2's palette (palette.css, generated
+   from data/style.css's :root). A frame, one title, sections divided by
+   seams, readings as tiles, one act per form.
+   ============================================================================= */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-body) / 1.4 system-ui, sans-serif;
+}
+
+.frame {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  height: var(--topbar-h);
+  padding: 0 var(--gutter);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.frame-name {
+  font-weight: 600;
+}
+
+.frame-role {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sect);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.frame nav {
+  display: flex;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+.frame nav a {
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+  text-decoration: none;
+}
+
+.frame nav a:hover,
+.frame nav a:focus-visible {
+  color: var(--text);
+}
+
+.frame nav a[aria-current="page"] {
+  background: var(--well);
+  color: var(--accent-bright);
+}
+
+main {
+  max-width: 960px;
+  padding: var(--space-xl) var(--gutter);
+}
+
+.title {
+  margin: 0 0 var(--space-lg);
+  font-size: var(--fs-h1);
+  font-weight: 600;
+}
+
+.sect {
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.sect h2 {
+  display: inline;
+  margin: 0;
+  font-size: var(--fs-h2);
+  font-weight: 600;
+}
+
+.sub {
+  margin: var(--space-3xs) 0 var(--space-md);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sect);
+}
+
+.readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-md);
+}
+
+.reading {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface);
+  border-radius: var(--radius-plate);
+}
+
+.reading-label {
+  color: var(--text-dim);
+  font-size: var(--fs-hint);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.reading-value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-readout);
+}
+
+.reading-detail {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2xs);
+  border-radius: var(--radius-round);
+  background: var(--text-faint);
+}
+
+.dot.ok {
+  background: var(--success);
+}
+
+.dot.down {
+  background: var(--danger);
+}
+
+.prose {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-md);
+}
+
+.upload {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.upload input[type="file"] {
+  color: var(--text-dim);
+}
+
+.btn {
+  padding: var(--space-xs) var(--space-lg);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+  color: var(--white);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover,
+.btn:focus-visible {
+  background: var(--accent-bright);
+}
+
+.btn:disabled {
+  background: var(--well);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.btn:focus-visible,
+.frame nav a:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.progress {
+  margin-top: var(--space-sm);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-cell);
+}
+
+.feedback {
+  min-height: 1.4em;
+  margin-top: var(--space-sm);
+  color: var(--text-dim);
+}
+
+.feedback.refused {
+  color: var(--danger);
+}
+
+.feedback.done {
+  color: var(--success);
+}
