@@ -30,12 +30,13 @@ struct DomeUpdateStatus {
 
 // setup(), before the owner loop's first pass and before the network: reads
 // both slots, and verifies the other slot's image once if Go back could use
-// it (a read of the whole image, about a tenth of a second).
+// it (a read and hash of the whole image; its time is not measured yet).
 void domeUpdateBegin();
 
 // The owner loop, every pass: loopMs is its time since its first pass. Marks
 // the image valid once it has proven itself; a flash write, once per update.
-void domeUpdateProofPass(uint32_t loopMs);
+// True on the pass that wrote, so the loop can leave that pass out of its timing.
+bool domeUpdateProofPass(uint32_t loopMs);
 
 // A start step of the dome's own failed (kDomeStartFault* bit). Any task.
 void domeUpdateReportStartFault(uint32_t fault);
@@ -44,10 +45,24 @@ void domeUpdateReportStartFault(uint32_t fault);
 // state vouches for, so Go back is gone until the next start. Any task.
 void domeUpdateNoteOtherSlotWritten();
 
+// An upload or an OTA push completed and set the other slot to boot: the
+// switch is latched until the restart. Any task.
+void domeUpdateNoteSlotsSwitchedByUpload();
+
+// Whether an HTTP upload must be refused at its first chunk, before Update is
+// touched: this image is still pending, or a switch is latched
+// (domeUploadRefused()). Any task.
+bool domeUpdateUploadRefused();
+
+// Whether ArduinoOTA may take a push now: the same rule. ArduinoOTA writes
+// before any callback can refuse, so it is not serviced while this is false.
+bool domeUpdateOtaMayRun();
+
 void domeUpdateStatusRead(DomeUpdateStatus* out);
 
 // POST /api/update/revert: decides, and for kBootOther or kRollBack has
 // already switched the slots when it returns; the caller answers, then asks
-// the owner loop for the restart. A switch the flash refused answers
-// kNoPreviousVersion. Web server task.
+// the owner loop for the restart. After a Go back this start, kRestartAgain:
+// nothing is written, and the caller asks for the restart again. A switch the
+// flash refused answers kNoPreviousVersion. Web server task.
 DomeRevert domeUpdateRevert();

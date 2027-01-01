@@ -42,6 +42,11 @@ char s_otherVersion[STATUS_VERSION_STAMP_MAX] = "";
 // Written from other tasks, under s_mux.
 uint32_t s_startFaults = 0;
 bool s_otherWritten = false;
+// otadata was switched this start (update_rules.h): latched until the restart.
+DomeSwitch s_switched = DomeSwitch::kNone;
+// An otadata write is in flight: the proof's or Go back's. Claimed under s_mux
+// before the write, released after it, so the two never write at once.
+bool s_claimed = false;
 
 // The owner loop's own.
 bool s_proofDone = false;
@@ -68,17 +73,19 @@ DomeSlotState slotState(const esp_partition_t* partition) {
     }
 }
 
-DomeRevertInputs revertInputs() {
+// Called with s_mux held.
+DomeRevertInputs revertInputsLocked(bool updateRunning) {
     DomeRevertInputs in = {};
-    in.updateRunning = Update.isRunning();
-    taskENTER_CRITICAL(&s_mux);
+    in.updateRunning = updateRunning;
     in.running = s_running;
     in.otherIntact = s_otherVerified && !s_otherWritten;
-    taskEXIT_CRITICAL(&s_mux);
     in.other = s_other;
     in.otherFirmware = s_otherFirmware;
+    in.switched = s_switched;
+    in.proofWriting = s_claimed;
     return in;
 }
+
 
 }  // namespace
 
@@ -101,7 +108,8 @@ void domeUpdateBegin() {
     // Verified only when the rule would offer it: a slot's state says nothing
     // about its bytes, and an upload that failed part-way leaves the old state
     // over a half-written image.
-    const DomeRevertInputs asIfIntact = {false, s_running, s_other, s_otherFirmware, true};
+    const DomeRevertInputs asIfIntact = {false, s_running, s_other, s_otherFirmware, true,
+                                         DomeSwitch::kNone, false};
     if (domeRevertDecide(asIfIntact) != DomeRevert::kNoPreviousVersion) {
         const esp_partition_pos_t position = {s_otherPartition->address, s_otherPartition->size};
         esp_image_metadata_t metadata;
@@ -121,47 +129,62 @@ void domeUpdateBegin() {
     }
 }
 
-void domeUpdateProofPass(uint32_t loopMs) {
+bool domeUpdateProofPass(uint32_t loopMs) {
     if (s_proofDone) {
-        return;
+        return false;
     }
     DomeProofInputs in = {};
+    in.loopStarted = true;
+    in.loopMs = loopMs;
+    bool claimedNow = false;
     taskENTER_CRITICAL(&s_mux);
     in.running = s_running;
     in.startFaults = s_startFaults;
+    in.switched = s_switched;
+    const DomeProof step = domeProofStep(in);
+    // A Go back writing right now: wait a pass and decide again, when it has
+    // either switched (the proof then does nothing) or failed.
+    if (step == DomeProof::kProven && !s_claimed) {
+        s_claimed = true;
+        claimedNow = true;
+    }
     taskEXIT_CRITICAL(&s_mux);
-    in.loopStarted = true;
-    in.loopMs = loopMs;
 
-    switch (domeProofStep(in)) {
+    switch (step) {
         case DomeProof::kWaiting:
-            return;
+            return false;
         case DomeProof::kNothingToProve:
             s_proofDone = true;
-            return;
+            return false;
         case DomeProof::kHeld:
             s_proofDone = true;
             PA_LOG_WARN(TAG,
                         "start-up fault (the web server did not start): this firmware stays "
                         "unproven, and the next restart returns the previous one");
-            return;
-        case DomeProof::kProven: {
-            s_proofDone = true;
-            const esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
-            if (err != ESP_OK) {
-                PA_LOG_ERROR(TAG,
-                             "could not mark this firmware proven (%s); the next restart "
-                             "returns the previous one",
-                             esp_err_to_name(err));
-                return;
-            }
-            taskENTER_CRITICAL(&s_mux);
-            s_running = DomeSlotState::kValid;
-            taskEXIT_CRITICAL(&s_mux);
-            PA_LOG_INFO(TAG, "new firmware proven and kept");
-            return;
-        }
+            return false;
+        case DomeProof::kProven:
+            break;
     }
+    if (!claimedNow) {
+        return false;
+    }
+    s_proofDone = true;
+    const esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    taskENTER_CRITICAL(&s_mux);
+    if (err == ESP_OK) {
+        s_running = DomeSlotState::kValid;
+    }
+    s_claimed = false;
+    taskEXIT_CRITICAL(&s_mux);
+    if (err != ESP_OK) {
+        PA_LOG_ERROR(TAG,
+                     "could not mark this firmware proven (%s); the next restart returns the "
+                     "previous one",
+                     esp_err_to_name(err));
+    } else {
+        PA_LOG_INFO(TAG, "new firmware proven and kept");
+    }
+    return true;
 }
 
 void domeUpdateReportStartFault(uint32_t fault) {
@@ -176,11 +199,31 @@ void domeUpdateNoteOtherSlotWritten() {
     taskEXIT_CRITICAL(&s_mux);
 }
 
+void domeUpdateNoteSlotsSwitchedByUpload() {
+    taskENTER_CRITICAL(&s_mux);
+    s_switched = DomeSwitch::kUpload;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+bool domeUpdateUploadRefused() {
+    taskENTER_CRITICAL(&s_mux);
+    const bool refused = domeUploadRefused(s_running, s_switched);
+    taskEXIT_CRITICAL(&s_mux);
+    return refused;
+}
+
+bool domeUpdateOtaMayRun() {
+    return !domeUpdateUploadRefused();
+}
+
 void domeUpdateStatusRead(DomeUpdateStatus* out) {
     if (out == nullptr) {
         return;
     }
-    const DomeRevertInputs in = revertInputs();
+    const bool updateRunning = Update.isRunning();
+    taskENTER_CRITICAL(&s_mux);
+    const DomeRevertInputs in = revertInputsLocked(updateRunning);
+    taskEXIT_CRITICAL(&s_mux);
     const DomeRevert verdict = domeRevertDecide(in);
     out->canGoBack = verdict == DomeRevert::kBootOther || verdict == DomeRevert::kRollBack;
     out->state = domeUpdateStateWord(in.running);
@@ -188,21 +231,33 @@ void domeUpdateStatusRead(DomeUpdateStatus* out) {
 }
 
 DomeRevert domeUpdateRevert() {
-    const DomeRevert verdict = domeRevertDecide(revertInputs());
-    esp_err_t err = ESP_OK;
-    if (verdict == DomeRevert::kBootOther) {
-        err = esp_ota_set_boot_partition(s_otherPartition);
-    } else if (verdict == DomeRevert::kRollBack) {
-        err = esp_ota_mark_app_invalid_rollback();
-    } else {
+    const bool updateRunning = Update.isRunning();
+    taskENTER_CRITICAL(&s_mux);
+    const DomeRevert verdict = domeRevertDecide(revertInputsLocked(updateRunning));
+    const bool writes = verdict == DomeRevert::kBootOther || verdict == DomeRevert::kRollBack;
+    if (writes) {
+        s_claimed = true;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (!writes) {
         return verdict;
     }
+
+    const esp_err_t err = verdict == DomeRevert::kBootOther
+                              ? esp_ota_set_boot_partition(s_otherPartition)
+                              : esp_ota_mark_app_invalid_rollback();
+    taskENTER_CRITICAL(&s_mux);
+    if (err == ESP_OK) {
+        s_switched = DomeSwitch::kGoBack;
+    } else {
+        // Released, so a failed switch blocks nothing until the next start.
+        s_otherVerified = false;
+    }
+    s_claimed = false;
+    taskEXIT_CRITICAL(&s_mux);
     if (err != ESP_OK) {
         PA_LOG_WARN(TAG, "Go back to %s refused by the flash (%s)", s_otherVersion,
                     esp_err_to_name(err));
-        taskENTER_CRITICAL(&s_mux);
-        s_otherVerified = false;
-        taskEXIT_CRITICAL(&s_mux);
         return DomeRevert::kNoPreviousVersion;
     }
     PA_LOG_WARN(TAG, "going back to %s at the restart", s_otherVersion);

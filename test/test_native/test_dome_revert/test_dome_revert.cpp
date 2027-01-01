@@ -23,13 +23,18 @@ DomeRevertInputs inputsFor(const OtaBootloaderModel& m) {
     return in;
 }
 
-// Carries a verdict out as the device does, then starts again.
-void goBack(OtaBootloaderModel& m, DomeRevert verdict) {
+// Carries a verdict's flash write out as the device does.
+void switchSlots(OtaBootloaderModel& m, DomeRevert verdict) {
     if (verdict == DomeRevert::kBootOther) {
-        m.setBoot(m.other());
+        TEST_ASSERT_TRUE(m.setBoot(m.other()));
     } else if (verdict == DomeRevert::kRollBack) {
-        m.markInvalid();
+        TEST_ASSERT_TRUE(m.markInvalid());
     }
+}
+
+// ...then starts again.
+void goBack(OtaBootloaderModel& m, DomeRevert verdict) {
+    switchSlots(m, verdict);
     m.boot();
 }
 
@@ -154,6 +159,41 @@ void test_the_two_images_cannot_undo_each_other(void) {
     TEST_ASSERT_EQUAL_INT(0, m.running);
 }
 
+void test_going_back_twice_before_the_restart_writes_once(void) {
+    // The restart comes half a second after the answer; a second press in
+    // that window must not write otadata again, or the running image's own
+    // entry is overwritten and a failing older image has nothing left to
+    // return to.
+    OtaBootloaderModel m = provenAfterAnUpdate();
+    DomeRevertInputs in = inputsFor(m);
+    const DomeRevert first = domeRevertDecide(in);
+    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kBootOther, (int)first);
+    switchSlots(m, first);
+
+    in.switched = DomeSwitch::kGoBack;
+    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kRestartAgain, (int)domeRevertDecide(in));
+
+    m.boot();
+    TEST_ASSERT_EQUAL_INT(0, m.running);
+    m.boot();  // the older image fails before it is proven
+    TEST_ASSERT_EQUAL_INT(1, m.running);
+    TEST_ASSERT_EQUAL_INT((int)DomeSlotState::kValid, (int)m.runningState());
+}
+
+void test_after_a_completed_upload_there_is_nothing_to_go_back_to_until_the_restart(void) {
+    OtaBootloaderModel m = provenAfterAnUpdate();
+    DomeRevertInputs in = inputsFor(m);
+    in.switched = DomeSwitch::kUpload;
+    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kNoPreviousVersion, (int)domeRevertDecide(in));
+}
+
+void test_it_answers_busy_while_the_proof_writes(void) {
+    OtaBootloaderModel m = provenAfterAnUpdate();
+    DomeRevertInputs in = inputsFor(m);
+    in.proofWriting = true;
+    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kBusy, (int)domeRevertDecide(in));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_it_boots_only_a_valid_other_slot);
@@ -163,5 +203,8 @@ int main(int, char**) {
     RUN_TEST(test_it_answers_busy_during_an_upload);
     RUN_TEST(test_going_back_from_a_pending_image_keeps_the_previous_one_proven);
     RUN_TEST(test_the_two_images_cannot_undo_each_other);
+    RUN_TEST(test_going_back_twice_before_the_restart_writes_once);
+    RUN_TEST(test_after_a_completed_upload_there_is_nothing_to_go_back_to_until_the_restart);
+    RUN_TEST(test_it_answers_busy_while_the_proof_writes);
     return UNITY_END();
 }

@@ -36,13 +36,14 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     // ArduinoOTA starts beside the server, as on the body, whatever the
     // server's own start came to.
     domeOtaBegin();
-    if (initPsychicWebServer()) {
+    const bool started = initPsychicWebServer();
+    if (started) {
         domeOwnerReportWebListening();
-    } else {
-        // A server that was asked to start and could not is a start-up fault:
-        // a new image is not kept. A network that never came up asks nothing.
-        domeUpdateReportStartFault(kDomeStartFaultWebServer);
     }
+    // Asked to start here, once the access point is up: a server that could
+    // not start is a start-up fault and a new image is not kept. A dome still
+    // waiting for its network never reaches this, and asks nothing.
+    domeUpdateReportStartFault(domeWebStartFault(/*askedToStart=*/true, started));
 }
 
 }  // namespace

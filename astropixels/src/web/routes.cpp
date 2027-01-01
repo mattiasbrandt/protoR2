@@ -62,6 +62,12 @@ constexpr uint32_t kDomeRebootDelayMs = 500;
 // ignored, and the completion answers 403. Written and read only on the web
 // server task.
 bool s_uploadRefused = false;
+// An upload refused at its first chunk because this image is still pending or
+// the slots were switched this start (domeUpdateUploadRefused()). Latched at
+// the first chunk and answered from the completion, never read again there:
+// the proof can turn the image proven mid-upload, and the shared handler would
+// then see a body that reached it with no chunk. Web server task only.
+bool s_uploadBusy = false;
 
 DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
     switch (outcome) {
@@ -111,9 +117,11 @@ void revertAct(WebRequest& req) {
             return;
         case DomeRevert::kBootOther:
         case DomeRevert::kRollBack:
+        case DomeRevert::kRestartAgain:
             domeReply(req, DomeResult::kOk);
             // Already switched: any later restart goes back, so a full queue
-            // is said in the log rather than undone.
+            // is said in the log rather than undone, and a second press asks
+            // again (kRestartAgain) without writing otadata twice.
             requestSystemRestart(kDomeRebootDelayMs);
             return;
     }
@@ -212,8 +220,9 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
                                    const uint8_t* data, size_t len, bool final) {
     if (index == 0) {
         s_uploadRefused = !originAllowed(req);
+        s_uploadBusy = !s_uploadRefused && domeUpdateUploadRefused();
     }
-    if (s_uploadRefused) {
+    if (s_uploadRefused || s_uploadBusy) {
         return;
     }
     handleFirmwareUploadChunk(req, filename, index, data, len, final);
@@ -227,12 +236,23 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
 void domeHandleFirmwareUploadDone(WebRequest& req) {
     // Read again here: a request that carried no chunk never set the flag.
     const bool refused = s_uploadRefused || !originAllowed(req);
+    const bool busy = s_uploadBusy;
     s_uploadRefused = false;
+    s_uploadBusy = false;
     if (refused) {
         refuseForeignOrigin(req);
         return;
     }
+    if (busy) {
+        char body[kDomeResultJsonMax];
+        domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
+        req.send(503, "application/json", body);
+        return;
+    }
     handleFirmwareUploadDone(req);
+    if (uploadLastFirmwareOutcome() == UploadOutcome::kComplete) {
+        domeUpdateNoteSlotsSwitchedByUpload();
+    }
 }
 
 void domeHandleNotFound(WebRequest& req) {

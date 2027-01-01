@@ -6,8 +6,12 @@
 
 #include "update_rules.h"
 
+uint32_t domeWebStartFault(bool askedToStart, bool started) {
+    return askedToStart && !started ? kDomeStartFaultWebServer : 0;
+}
+
 DomeProof domeProofStep(const DomeProofInputs& in) {
-    if (in.running != DomeSlotState::kPending) {
+    if (in.running != DomeSlotState::kPending || in.switched != DomeSwitch::kNone) {
         return DomeProof::kNothingToProve;
     }
     if ((in.startFaults & kDomeStartFaultsAll) != 0) {
@@ -31,7 +35,13 @@ const char* domeUpdateStateWord(DomeSlotState running) {
 }
 
 DomeRevert domeRevertDecide(const DomeRevertInputs& in) {
-    if (in.updateRunning) {
+    if (in.switched == DomeSwitch::kGoBack) {
+        return DomeRevert::kRestartAgain;
+    }
+    if (in.switched == DomeSwitch::kUpload) {
+        return DomeRevert::kNoPreviousVersion;
+    }
+    if (in.updateRunning || in.proofWriting) {
         return DomeRevert::kBusy;
     }
     const bool vouched = in.other == DomeSlotState::kValid || in.other == DomeSlotState::kUndefined;
@@ -39,4 +49,8 @@ DomeRevert domeRevertDecide(const DomeRevertInputs& in) {
         return DomeRevert::kNoPreviousVersion;
     }
     return in.running == DomeSlotState::kPending ? DomeRevert::kRollBack : DomeRevert::kBootOther;
+}
+
+bool domeUploadRefused(DomeSlotState running, DomeSwitch switched) {
+    return running == DomeSlotState::kPending || switched != DomeSwitch::kNone;
 }

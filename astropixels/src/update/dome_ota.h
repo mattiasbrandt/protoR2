@@ -6,6 +6,11 @@
 // the same logging. ArduinoOTA writes whatever it is sent and never passes the
 // upload handler's identity check, so tools/ota_upload.py's image check is the
 // only guard on this path. A pushed image proves itself like an uploaded one.
+//
+// It opens only once the running image is not pending, and takes nothing after
+// a switch this start (dome_update.h domeUpdateOtaMayRun()). It asks a fixed
+// password, which only stops a push that did not come through
+// tools/ota_upload.py.
 // =============================================================================
 #pragma once
 

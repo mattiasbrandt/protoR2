@@ -65,8 +65,8 @@ void test_30_s_with_no_fault_proves_the_image_and_the_second_start_keeps_it(void
 
 void test_a_web_server_that_could_not_start_leaves_it_pending_and_the_second_start_returns_the_previous(void) {
     OtaBootloaderModel m = afterAnUpdate();
-    TEST_ASSERT_EQUAL_INT((int)DomeProof::kHeld,
-                          (int)runProof(m, kDomeStartFaultWebServer, 2 * kDomeProofMs));
+    const uint32_t fault = domeWebStartFault(/*askedToStart=*/true, /*started=*/false);
+    TEST_ASSERT_EQUAL_INT((int)DomeProof::kHeld, (int)runProof(m, fault, 2 * kDomeProofMs));
     TEST_ASSERT_EQUAL_STRING("pending", domeUpdateStateWord(m.runningState()));
 
     m.boot();
@@ -75,9 +75,11 @@ void test_a_web_server_that_could_not_start_leaves_it_pending_and_the_second_sta
 
 void test_a_web_server_not_started_for_want_of_a_network_is_proven_and_kept(void) {
     // A dome still waiting for its network has asked nothing of the web
-    // server, so no start step failed: nothing sets a fault.
+    // server, so its start step sets no fault.
+    const uint32_t fault = domeWebStartFault(/*askedToStart=*/false, /*started=*/false);
+    TEST_ASSERT_EQUAL_UINT32(0, fault);
     OtaBootloaderModel m = afterAnUpdate();
-    runProof(m, 0, kDomeProofMs);
+    runProof(m, fault, kDomeProofMs);
     TEST_ASSERT_EQUAL_STRING("proven", domeUpdateStateWord(m.runningState()));
 
     m.boot();
@@ -104,11 +106,46 @@ void test_nothing_marks_the_image_invalid_for_a_network_reason(void) {
     TEST_ASSERT_EQUAL_UINT32(kDomeStartFaultWebServer, kDomeStartFaultsAll);
 }
 
+void test_an_upload_while_pending_is_refused_and_the_proven_image_survives(void) {
+    OtaBootloaderModel m = afterAnUpdate();
+    TEST_ASSERT_TRUE(domeUploadRefused(m.runningState(), DomeSwitch::kNone));
+    // Refused, nothing is written: the pending image failing returns the
+    // image behind it.
+    m.boot();
+    TEST_ASSERT_EQUAL_INT(0, m.running);
+    // A bootloader without rollback leaves a running image NEW: nothing to protect.
+    TEST_ASSERT_FALSE(domeUploadRefused(DomeSlotState::kNew, DomeSwitch::kNone));
+    TEST_ASSERT_FALSE(domeUploadRefused(DomeSlotState::kValid, DomeSwitch::kNone));
+}
+
+void test_an_upload_after_a_switch_is_refused(void) {
+    TEST_ASSERT_TRUE(domeUploadRefused(DomeSlotState::kValid, DomeSwitch::kGoBack));
+    TEST_ASSERT_TRUE(domeUploadRefused(DomeSlotState::kValid, DomeSwitch::kUpload));
+    TEST_ASSERT_TRUE(domeUploadRefused(DomeSlotState::kUndefined, DomeSwitch::kGoBack));
+}
+
+void test_the_proof_falling_due_after_a_go_back_from_pending_does_nothing(void) {
+    OtaBootloaderModel m = afterAnUpdate();
+    DomeRevertInputs revert = {false, m.runningState(), m.otherState(),
+                               ImageFirmware::kProtor2Astropixels, true, DomeSwitch::kNone, false};
+    TEST_ASSERT_EQUAL_INT((int)DomeRevert::kRollBack, (int)domeRevertDecide(revert));
+    TEST_ASSERT_TRUE(m.markInvalid());
+
+    // The device still holds this image as pending until the restart.
+    const DomeProofInputs due = {DomeSlotState::kPending, true, kDomeProofMs, 0, DomeSwitch::kGoBack};
+    TEST_ASSERT_EQUAL_INT((int)DomeProof::kNothingToProve, (int)domeProofStep(due));
+    m.boot();
+    TEST_ASSERT_EQUAL_INT(0, m.running);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_30_s_with_no_fault_proves_the_image_and_the_second_start_keeps_it);
     RUN_TEST(test_a_web_server_that_could_not_start_leaves_it_pending_and_the_second_start_returns_the_previous);
     RUN_TEST(test_a_web_server_not_started_for_want_of_a_network_is_proven_and_kept);
     RUN_TEST(test_nothing_marks_the_image_invalid_for_a_network_reason);
+    RUN_TEST(test_an_upload_while_pending_is_refused_and_the_proven_image_survives);
+    RUN_TEST(test_an_upload_after_a_switch_is_refused);
+    RUN_TEST(test_the_proof_falling_due_after_a_go_back_from_pending_does_nothing);
     return UNITY_END();
 }

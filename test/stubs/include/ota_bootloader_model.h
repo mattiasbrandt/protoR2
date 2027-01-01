@@ -11,15 +11,21 @@
 //     with no valid entry and no factory app, ota_0 boots.
 //   - valid: bootloader_common_ota_select_valid(): a sequence that is not
 //     0xFFFFFFFF, a state that is neither INVALID nor ABORTED, a good CRC.
-//   - setBoot(): esp_ota_ops.c esp_rewrite_ota_data(): the entry that is not
-//     the active one gets the first sequence at or above the active one's that
-//     maps to the slot, state NEW.
-//   - markValid() / markInvalid(): esp_ota_current_ota_is_workable().
-//   - usbInstall(): what a USB install leaves, boot_app0.bin at 0xe000 (the
-//     Arduino builder's FLASH_EXTRA_IMAGES): ota_0 at sequence 1 with state
-//     0xFFFFFFFF (UNDEFINED) and a good CRC, and the second entry blank.
+//   - stateOf(): esp_ota_get_state_partition(): the entry whose sequence maps
+//     to the slot and whose CRC is good, else ESP_ERR_NOT_FOUND.
+//   - setBoot(): esp_ota_set_boot_partition(): image_validate() of the slot,
+//     then esp_rewrite_ota_data(): the entry that is not the active one gets
+//     the first sequence at or above the active one's that maps to the slot,
+//     state NEW.
+//   - markValid() / markInvalid(): esp_ota_current_ota_is_workable(); marking
+//     invalid first asks esp_ota_check_rollback_is_possible(): the entry that
+//     is not active must be valid and its slot's image must validate.
+//   - usbInstall(): boot_app0.bin at 0xe000 (the Arduino builder's
+//     FLASH_EXTRA_IMAGES): entry 0 is sequence 1, state 0xFFFFFFFF (UNDEFINED),
+//     a good CRC; entry 1 is sequence 0, state and CRC 0xFFFFFFFF, so its CRC
+//     does not match.
 //
-// Sequence 0 here stands for the erased 0xFFFFFFFF; slot = (seq - 1) % 2.
+// slot = (seq - 1) % 2.
 // =============================================================================
 #pragma once
 
@@ -27,19 +33,24 @@
 
 #include "../../../astropixels/src/update/update_rules.h"
 
+constexpr uint32_t kOtaSeqErased = 0xFFFFFFFFu;
+
 struct OtaEntryModel {
     uint32_t seq;
     DomeSlotState state;
+    bool crcOk;
 };
 
 struct OtaBootloaderModel {
-    OtaEntryModel entry[2];
-    int running;  // the slot this start booted
+    OtaEntryModel entry[2] = {{kOtaSeqErased, DomeSlotState::kUndefined, false},
+                              {kOtaSeqErased, DomeSlotState::kUndefined, false}};
+    bool imageOk[2] = {true, true};  // whether each slot's image validates
+    int running = 0;                 // the slot this start booted
 
     static int slotOf(const OtaEntryModel& e) { return (int)((e.seq - 1) % 2); }
 
     static bool valid(const OtaEntryModel& e) {
-        return e.seq != 0 && e.state != DomeSlotState::kInvalid &&
+        return e.seq != kOtaSeqErased && e.crcOk && e.state != DomeSlotState::kInvalid &&
                e.state != DomeSlotState::kAborted;
     }
 
@@ -53,14 +64,14 @@ struct OtaBootloaderModel {
     }
 
     void usbInstall() {
-        entry[0] = {1, DomeSlotState::kUndefined};
-        entry[1] = {0, DomeSlotState::kNone};
+        entry[0] = {1, DomeSlotState::kUndefined, true};
+        entry[1] = {0, DomeSlotState::kUndefined, false};
         boot();
     }
 
     void boot() {
         for (OtaEntryModel& e : entry) {
-            if (e.seq != 0 && e.state == DomeSlotState::kPending) {
+            if (e.crcOk && e.state == DomeSlotState::kPending) {
                 e.state = DomeSlotState::kAborted;
             }
         }
@@ -75,11 +86,9 @@ struct OtaBootloaderModel {
         }
     }
 
-    // esp_ota_get_state_partition(): the entry that maps to the slot, else
-    // ESP_ERR_NOT_FOUND (kNone).
     DomeSlotState stateOf(int slot) const {
         for (const OtaEntryModel& e : entry) {
-            if (e.seq != 0 && slotOf(e) == slot) {
+            if (e.crcOk && slotOf(e) == slot) {
                 return e.state;
             }
         }
@@ -90,29 +99,42 @@ struct OtaBootloaderModel {
     int other() const { return running == 0 ? 1 : 0; }
     DomeSlotState otherState() const { return stateOf(other()); }
 
-    void setBoot(int slot) {
+    bool setBoot(int slot) {
+        if (!imageOk[slot]) {
+            return false;
+        }
         const int a = active();
         if (a < 0) {
-            entry[0] = {(uint32_t)slot + 1, DomeSlotState::kNew};
-            return;
+            entry[0] = {(uint32_t)slot + 1, DomeSlotState::kNew, true};
+            return true;
         }
         uint32_t seq = ((uint32_t)slot + 1) % 2;
         while (entry[a].seq > seq) {
             seq += 2;
         }
-        entry[a == 0 ? 1 : 0] = {seq, DomeSlotState::kNew};
+        entry[a == 0 ? 1 : 0] = {seq, DomeSlotState::kNew, true};
+        return true;
     }
 
     // An upload into the other slot, finished: Update.end() sets it to boot.
-    void upload() { setBoot(other()); }
+    bool upload() {
+        imageOk[other()] = true;
+        return setBoot(other());
+    }
 
     void markValid() {
         const int a = active();
         if (a >= 0) entry[a].state = DomeSlotState::kValid;
     }
 
-    void markInvalid() {
+    bool markInvalid() {
         const int a = active();
-        if (a >= 0) entry[a].state = DomeSlotState::kInvalid;
+        if (a < 0) return false;
+        const OtaEntryModel& last = entry[a == 0 ? 1 : 0];
+        if (!valid(last) || !imageOk[slotOf(last)]) {
+            return false;  // ESP_ERR_OTA_ROLLBACK_FAILED
+        }
+        entry[a].state = DomeSlotState::kInvalid;
+        return true;
     }
 };
