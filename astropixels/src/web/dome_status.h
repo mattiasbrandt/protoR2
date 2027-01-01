@@ -20,7 +20,7 @@
 #include "version_stamp.h"
 
 // What the last firmware upload came to, as `uploadOutcome` names it.
-enum class DomeUploadOutcome : uint8_t { kNone, kComplete, kOversize, kFailed, kNoImage };
+enum class DomeUploadOutcome : uint8_t { kNone, kComplete, kOversize, kFailed, kNoImage, kWrongFirmware };
 
 const char* domeUploadOutcomeWord(DomeUploadOutcome outcome);
 
@@ -38,7 +38,13 @@ struct DomeStatusInputs {
     uint32_t failedAllocs;
 
     int httpSocketsOpen;
+
+    // The event stream (include/web_event_stream.h): open now, the most at
+    // once, evicted by the send deadline, refused at the cap.
     uint32_t sseClients;
+    uint32_t sseClientsPeak;
+    uint32_t sseEvicted;
+    uint32_t refusedSseCap;
 
     // The web server's protections (include/web_admission.h,
     // include/web_response_deadline.h).
@@ -51,6 +57,11 @@ struct DomeStatusInputs {
     uint32_t responseDeadlineClosures;
 
     DomeUploadOutcome uploadOutcome;
+
+    // The self-proving update (astropixels/src/update/dome_update.h).
+    const char* updateState;      // pending, proven or unknown
+    const char* previousVersion;  // at most STATUS_VERSION_STAMP_MAX - 1 characters are written
+    bool canGoBack;
 
     // The owner loop (astropixels/src/owner_loop.h).
     uint32_t loopMaxMs;

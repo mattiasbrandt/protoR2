@@ -15,6 +15,7 @@
 #include <freertos/task.h>
 
 #include "logging.h"
+#include "update/dome_update.h"
 
 static const char* TAG = "main";
 
@@ -45,6 +46,10 @@ int64_t s_lastStartUs = 0;
 // comes up between the two, far longer than one tick, and a first tick taken
 // before it would count an overrun on every boot.
 bool s_started = false;
+// The first pass's time: the update proof counts owner-loop time from here.
+uint32_t s_firstPassMs = 0;
+// The pass before wrote otadata for the update proof: its gap is not timed.
+bool s_skipNextGap = false;
 bool s_restartArmed = false;
 uint32_t s_restartAtMs = 0;
 
@@ -55,6 +60,7 @@ void loopHookWork(uint32_t workUs) {
     const uint32_t workMs = workUs / 1000u;
     if (workMs > s_working.loopMaxMs) {
         s_working.loopMaxMs = workMs;
+        s_working.changes++;
     }
 }
 
@@ -62,6 +68,7 @@ void loopHookGap(uint32_t gapUs, bool overran) {
     (void)gapUs;
     if (overran) {
         s_working.loopOverruns++;
+        s_working.changes++;
     }
 }
 
@@ -105,6 +112,7 @@ void domeOwnerPass() {
     if (first) {
         s_started = true;
         s_lastWake = xTaskGetTickCount();
+        s_firstPassMs = millis();
     }
     // xTaskDelayUntil() returns pdFALSE, without waiting, when the tick was
     // already past: the pass before overran. It then advances the wake time by
@@ -116,9 +124,10 @@ void domeOwnerPass() {
     }
 
     const int64_t startUs = esp_timer_get_time();
-    if (!first) {
+    if (!first && !s_skipNextGap) {
         loopHookGap((uint32_t)(startUs - s_lastStartUs), overran);
     }
+    s_skipNextGap = false;
     s_lastStartUs = startUs;
 
     esp_task_wdt_reset();
@@ -132,7 +141,14 @@ void domeOwnerPass() {
         esp_restart();
     }
 
-    loopHookWork((uint32_t)(esp_timer_get_time() - startUs));
+    // The pass that proves a new image writes otadata once, a flash erase and
+    // write of tens of milliseconds. It is left out of the loop's work time and
+    // of the next gap, so a healthy dome shows no slow loop after each update.
+    if (domeUpdateProofPass(millis() - s_firstPassMs)) {
+        s_skipNextGap = true;
+    } else {
+        loopHookWork((uint32_t)(esp_timer_get_time() - startUs));
+    }
 
     taskENTER_CRITICAL(&s_snapshotMux);
     s_published = s_working;

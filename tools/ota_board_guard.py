@@ -24,6 +24,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import check_image_identity  # tools/, beside this module
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BUDGETS_PATH = REPO_ROOT / "tools" / "build_budgets.json"
 DEFAULT_PLATFORMIO_INI = REPO_ROOT / "platformio.ini"
@@ -39,6 +41,11 @@ BOARD_FIREBEETLE2 = "firebeetle2"
 # otherwise read as an artoo-esp32 build and pass against the body.
 BOARD_ASTROPIXELS = "astropixels"
 DOME_FIRMWARE = "protor2astropixels"
+# The dome's ArduinoOTA password (astropixels/src/update/dome_ota.cpp). Not a
+# secret: it is in this public repository. It turns away a push that did not
+# come through tools/ota_upload.py, such as a plain `pio run -t upload` of a
+# body env aimed at 192.168.4.1, the default address of both access points.
+DOME_OTA_PASSWORD = "protor2astropixels"
 
 # docs/api.md and the boot-log evidence in #252 both show the dashboard HTTP
 # server on port 80 (src/web/web_request_psychic.cpp:660); ArduinoOTA's own
@@ -205,3 +212,47 @@ def enforce_board_match(
             f"that builds for {reported!r} to match {host}."
         )
     return reported
+
+
+def enforce_image_matches_board(image_path: Path, board: str) -> str:
+    """Refuse the push unless the image's own identity suits the board it goes to.
+
+    ArduinoOTA writes whatever it is sent and never passes through the upload
+    handler's first-chunk check (src/web/api_upload.cpp), so this is the only
+    guard on that path. The rule is the handler's, uploadFirmwareAllowed() in
+    include/api_upload.h: the dome takes only protoR2astropixels, and a body
+    board refuses only protoR2astropixels, so a body image built before the
+    marker still goes. Firmware images only: a filesystem image has no marker.
+
+    Returns the image's firmware name on success.
+    """
+    try:
+        firmware, version = check_image_identity.read_file_identity(image_path)
+    except OSError as error:
+        raise OtaBoardGuardError(
+            f"could not read {image_path} to check which firmware it is; refusing "
+            f"to push blind ({error})"
+        ) from error
+    shown = f"{firmware} {version}" if version else firmware
+    if board == BOARD_ASTROPIXELS:
+        allowed = firmware == check_image_identity.PROTOR2ASTROPIXELS
+    else:
+        allowed = firmware != check_image_identity.PROTOR2ASTROPIXELS
+    if not allowed:
+        raise OtaBoardGuardError(
+            f"refusing to push: {image_path} reads as {shown}, and the target answered "
+            f"as board {board!r}. The dome takes only protor2astropixels images and a "
+            "body board never takes one; build the env for this board and push its image."
+        )
+    return firmware
+
+
+def ota_auth_for_board(board: str, given: str = "") -> str:
+    """The ArduinoOTA password to send to a confirmed board.
+
+    An explicit ``--auth`` wins. Otherwise the dome gets its fixed password and
+    a body board none, as its ArduinoOTA asks none.
+    """
+    if given:
+        return given
+    return DOME_OTA_PASSWORD if board == BOARD_ASTROPIXELS else ""

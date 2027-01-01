@@ -5,6 +5,10 @@
 //   POST /upload/firmware    - firmware image (U_FLASH)
 //   POST /upload/filesystem  - LittleFS image (U_SPIFFS)
 //
+// Both firmwares build this file (ADR 0072). A firmware image's identity is
+// read at its first chunk, before Update begins, and one that
+// uploadFirmwareAllowed() turns away never reaches the flash.
+//
 // Split out of api_system.cpp when ported. These land early in the migration
 // on purpose: without a working HTTP upload path, later work needs a physical
 // serial reflash rather than an over-the-air one.
@@ -45,11 +49,25 @@ struct UploadSession {
     // parser abandoned leaves every one of them untouched, which is also what
     // an empty POST leaves. Kept separately so the two can be told apart.
     bool sawChunk;
+    ImageFirmware file;  // what a kWrongFirmware image read as
+    // This session's Update.begin() succeeded. Update is a global singleton
+    // that ArduinoOTA also drives from its own task: only an update this
+    // session began is ours to abort.
+    bool begun;
+    // This session's Update.end() succeeded: the new image is set to boot,
+    // whatever the answer then says.
+    bool ended;
 };
 
 UploadSession s_firmwareSession = {};
 UploadOutcome s_lastFirmwareOutcome = UploadOutcome::kInProgress;
 UploadSession s_filesystemSession = {};
+
+// Which firmware this image is, from its own marker: the rule in
+// uploadFirmwareAllowed() depends on it.
+ImageFirmware selfFirmware() {
+    return imageMarkerRead(kImageMarker.text, sizeof(kImageMarker.text)).firmware;
+}
 
 size_t firmwarePartitionSize() {
     const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
@@ -67,6 +85,9 @@ void beginSession(UploadSession& session) {
     session.bytesWritten = 0;
     session.minHeapFree = heapReadInternalDataFree();
     session.startMs = millis();
+    session.file = ImageFirmware::kUnknown;
+    session.begun = false;
+    session.ended = false;
 }
 
 void observeHeap(UploadSession& session) {
@@ -96,6 +117,17 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
             return;
         }
 
+        if (target == UploadTarget::kFirmware) {
+            const ImageFirmware file = imageIdentityRead(data, len).firmware;
+            if (!uploadFirmwareAllowed(selfFirmware(), file)) {
+                PA_LOG_WARN(TAG, "firmware upload refused: the file is %s, this controller runs %s",
+                            imageFirmwareName(file), imageFirmwareName(selfFirmware()));
+                session.outcome = UploadOutcome::kWrongFirmware;
+                session.file = file;
+                return;
+            }
+        }
+
         PA_LOG_INFO(TAG, "OTA %s upload started: %s (%u bytes incl. multipart framing)", label,
                     filename != nullptr ? filename : "", (unsigned)contentLength);
 
@@ -108,6 +140,7 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
             session.outcome = UploadOutcome::kFailed;
             return;
         }
+        session.begun = true;
     }
 
     // A rejected upload still has its body drained: the transfer is already in
@@ -140,6 +173,7 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
             session.outcome = UploadOutcome::kFailed;
             return;
         }
+        session.ended = true;
         session.outcome = UploadOutcome::kComplete;
         PA_LOG_INFO(TAG, "OTA %s upload complete: %u bytes in %u ms, min free heap %u", label,
                     (unsigned)session.bytesWritten, (unsigned)(millis() - session.startMs),
@@ -161,11 +195,13 @@ UploadOutcome handleUploadDone(UploadSession& session, UploadTarget target, cons
     // upload: Update is a global singleton, and begin() against a transaction a
     // failed upload left open refuses until the device reboots. Covers every
     // failure path at once -- write failure, end() failure, and a body the
-    // parser abandoned after begin() -- and is a no-op when begin() never ran
-    // or the failure path already aborted.
-    if (effective != UploadOutcome::kComplete && Update.isRunning()) {
+    // parser abandoned after begin() -- and is a no-op when this session's
+    // begin() never ran (an update ArduinoOTA is running is not this handler's
+    // to tear down) or the failure path already aborted.
+    if (effective != UploadOutcome::kComplete && session.begun && Update.isRunning()) {
         Update.abort();
     }
+    session.begun = false;
 
     // Rearm here rather than at the start of the next upload: the chunk handler
     // is the only thing that runs at the start of one, and the case that has to
@@ -187,7 +223,9 @@ UploadOutcome handleUploadDone(UploadSession& session, UploadTarget target, cons
     }
 
     if (effective != UploadOutcome::kComplete) {
-        const UploadResponse response = uploadFailureResponse(target, effective);
+        const UploadResponse response = effective == UploadOutcome::kWrongFirmware
+                                            ? uploadWrongFirmwareResponse(session.file)
+                                            : uploadFailureResponse(target, effective);
         PA_LOG_ERROR(TAG, "POST /upload/%s failed with %d", label, response.code);
         req.send(response.code, "application/json", response.body);
         return effective;
@@ -226,6 +264,10 @@ void handleFirmwareUploadDone(WebRequest& req) {
 
 UploadOutcome uploadLastFirmwareOutcome() {
     return s_lastFirmwareOutcome;
+}
+
+bool uploadFirmwareEnded() {
+    return s_firmwareSession.ended;
 }
 
 // U_SPIFFS targets the spiffs/littlefs partition; the Update library unmounts

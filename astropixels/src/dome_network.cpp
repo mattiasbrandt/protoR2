@@ -12,6 +12,8 @@
 
 #include "logging.h"
 #include "owner_loop.h"
+#include "update/dome_ota.h"
+#include "update/dome_update.h"
 #include "web_server_psychic.h"
 
 static const char* TAG = "WiFi";
@@ -31,9 +33,17 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
         return;
     }
     s_serverStarted = true;
-    if (initPsychicWebServer()) {
+    // ArduinoOTA starts beside the server, as on the body, whatever the
+    // server's own start came to.
+    domeOtaBegin();
+    const bool started = initPsychicWebServer();
+    if (started) {
         domeOwnerReportWebListening();
     }
+    // Asked to start here, once the access point is up: a server that could
+    // not start is a start-up fault and a new image is not kept. A dome still
+    // waiting for its network never reaches this, and asks nothing.
+    domeUpdateReportStartFault(domeWebStartFault(/*askedToStart=*/true, started));
 }
 
 }  // namespace

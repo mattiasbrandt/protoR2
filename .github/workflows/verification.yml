@@ -271,7 +271,10 @@ jobs:
         # whatever the verdict. protoR2astropixels, the Dome Controller
         # firmware, builds here too: it shares artoo-esp32's platform and
         # framework pool (ADR 0072), so it needs no job and no toolchain of
-        # its own.
+        # its own. Each image is read with tools/check_image_identity.py
+        # straight after its own build and must name its firmware
+        # (protor2 for artoo_esp32, protor2astropixels for astropixels), so
+        # the image checked is the one just built.
         run: |
           set +e
           python3 tools/check_build_budgets.py --env artoo_esp32 --env astropixels --summary headroom.md
@@ -302,7 +305,7 @@ jobs:
           {
             echo 'rows<<ROWS_EOF'
             printf '%s\t%s\t%s\t%s\n' "$PROFILER_OUTCOME" "Profiler build" "pio run -e artoo_esp32_profiler" boards
-            printf '%s\t%s\t%s\t%s\n' "$BUDGETS_OUTCOME" "artoo_esp32 and astropixels build and size budgets" "python3 tools/check_build_budgets.py --env artoo_esp32 --env astropixels" boards
+            printf '%s\t%s\t%s\t%s\n' "$BUDGETS_OUTCOME" "artoo_esp32 and astropixels build, size budgets and image identity" "python3 tools/check_build_budgets.py --env artoo_esp32 --env astropixels" boards
             echo 'ROWS_EOF'
           } >> "$GITHUB_OUTPUT"
 

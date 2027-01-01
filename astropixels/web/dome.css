@@ -190,6 +190,52 @@ main {
   outline-offset: 2px;
 }
 
+/* What the chosen file is, read from the file before anything is sent. */
+.chosen {
+  min-height: 1.4em;
+  margin: var(--space-sm) 0 0;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-cell);
+}
+
+.chosen.refused {
+  color: var(--danger);
+}
+
+.back {
+  margin: var(--space-sm) 0 0;
+}
+
+.back-note {
+  color: var(--text-dim);
+}
+
+/* A secondary act: text, not a box. */
+.btn-quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-bright);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-quiet:hover {
+  text-decoration: underline;
+}
+
+.btn-quiet:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.btn-quiet:disabled {
+  color: var(--text-faint);
+  cursor: default;
+  text-decoration: none;
+}
+
 .progress {
   margin-top: var(--space-sm);
   color: var(--text-dim);

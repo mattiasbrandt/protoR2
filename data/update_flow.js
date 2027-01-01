@@ -7,6 +7,11 @@
 // way and read the same answer (ADR 0072). Each call takes the controller's
 // base URL: "" for the page's own controller.
 //
+// Before any byte is sent, checkFirmware() reads the chosen file's own
+// identity, by the rule of include/image_identity.h, and says whether this
+// controller takes it: the dome takes only protoR2astropixels, the body
+// refuses only protoR2astropixels (uploadFirmwareAllowed(), include/api_upload.h).
+//
 // Writes:
 //   POST <base><path>   the image, as one multipart field
 // Reads:
@@ -20,6 +25,61 @@
   const POLL_MS = 2000;
   const POLL_ATTEMPTS = 30;
   const POLL_TIMEOUT_MS = 2000;
+
+  // The image marker's place and shape (include/image_identity.h): after the
+  // 24-byte image header, the first segment's 8-byte header and the 256-byte
+  // app description, "PA-FW:" <name> NUL <version> NUL in 153 bytes.
+  const IMAGE_MAGIC = 0xe9;
+  const APP_DESC_OFFSET = 32;
+  const APP_DESC_MAGIC = 0xabcd5432;
+  const MARKER_OFFSET = APP_DESC_OFFSET + 256;
+  const MARKER_TAG = "PA-FW:";
+  const MARKER_BYTES = MARKER_TAG.length + "protor2astropixels".length + 1 + 128;
+  const NAMES = ["protor2", "protor2astropixels"];
+
+  // { firmware, version } of an image's first bytes; firmware is "unknown",
+  // and version "", for anything that is not one of the two firmwares.
+  const readIdentity = (bytes) => {
+    const unknown = { firmware: "unknown", version: "" };
+    if (bytes.length < MARKER_OFFSET + MARKER_BYTES || bytes[0] !== IMAGE_MAGIC) return unknown;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(APP_DESC_OFFSET, true) !== APP_DESC_MAGIC) return unknown;
+    const marker = bytes.subarray(MARKER_OFFSET, MARKER_OFFSET + MARKER_BYTES);
+    for (let i = 0; i < MARKER_TAG.length; i++) {
+      if (marker[i] !== MARKER_TAG.charCodeAt(i)) return unknown;
+    }
+    const nameEnd = marker.indexOf(0, MARKER_TAG.length);
+    if (nameEnd < 0) return unknown;
+    const versionEnd = marker.indexOf(0, nameEnd + 1);
+    if (versionEnd <= nameEnd + 1) return unknown;
+    const text = (from, to) => String.fromCharCode(...marker.subarray(from, to));
+    const name = text(MARKER_TAG.length, nameEnd);
+    const versionBytes = marker.subarray(nameEnd + 1, versionEnd);
+    // Printable, no space, and neither " nor \ (imageVersionCharOk()).
+    const refused = (b) => b <= 0x20 || b > 0x7e || b === 0x22 || b === 0x5c;
+    if (!NAMES.includes(name) || versionBytes.some(refused)) return unknown;
+    return { firmware: name, version: text(nameEnd + 1, versionEnd) };
+  };
+
+  // Whether the controller running `self` takes a file, and the line the page
+  // shows for it: the file's version, or the mistake. Resolves, never rejects,
+  // with { ok, firmware, version, say }.
+  const checkFirmware = async (file, self) => {
+    let identity = { firmware: "unknown", version: "" };
+    try {
+      identity = readIdentity(new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
+    } catch {
+      // A file the browser cannot read is unknown, and refused where unknown is.
+    }
+    const { firmware, version } = identity;
+    if (self === "protor2astropixels") {
+      if (firmware === "protor2astropixels") return { ok: true, ...identity, say: `protoR2astropixels ${version}` };
+      const say = firmware === "protor2" ? "This is the body's firmware." : "This is not protoR2astropixels firmware.";
+      return { ok: false, ...identity, say };
+    }
+    if (firmware === "protor2astropixels") return { ok: false, ...identity, say: "This is the dome's firmware." };
+    return { ok: true, ...identity, say: firmware === "protor2" ? `protoR2 ${version}` : "" };
+  };
 
   // Posts one file. Resolves, never rejects, with what the controller said:
   // { ok, status, error, result, why }. `error` is the controller's own
@@ -101,5 +161,5 @@
     return (answer && answer.error) || "Upload failed.";
   };
 
-  window.PAUpdateFlow = { upload, waitForRestart, describe };
+  window.PAUpdateFlow = { upload, waitForRestart, describe, readIdentity, checkFirmware };
 })();

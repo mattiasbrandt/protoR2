@@ -108,7 +108,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=3232, help="ESP32 ArduinoOTA port.")
     parser.add_argument("--host-ip", default="0.0.0.0", help="Local host bind address for espota.")
     parser.add_argument("--host-port", type=int, help="Local host port for espota.")
-    parser.add_argument("--auth", default="", help="ArduinoOTA password, if configured.")
+    parser.add_argument(
+        "--auth",
+        default="",
+        help="ArduinoOTA password. Defaults to the dome's fixed one for an astropixels "
+        "target, and none for a body board.",
+    )
     parser.add_argument("--md5-target", action="store_true", help="Use MD5 password target mode.")
     parser.add_argument("--no-progress", action="store_true", help="Disable espota progress output.")
     parser.add_argument("--quiet", action="store_true", help="Disable espota debug output.")
@@ -160,6 +165,14 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"Build it first with: pio run -e {args.env} -t {build_target}\n")
         return 2
 
+    if not args.spiffs:
+        try:
+            firmware = ota_board_guard.enforce_image_matches_board(image, reported_board)
+        except ota_board_guard.OtaBoardGuardError as error:
+            sys.stderr.write(f"{error}\n")
+            return 3
+        print(f"OTA image check: {image} reads as {firmware}", flush=True)
+
     espota_args = [
         "-i",
         args.host,
@@ -176,8 +189,9 @@ def main(argv: list[str]) -> int:
         espota_args.append("-s")
     if args.host_port is not None:
         espota_args.extend(["-P", str(args.host_port)])
-    if args.auth:
-        espota_args.extend(["-a", args.auth])
+    auth = ota_board_guard.ota_auth_for_board(reported_board, args.auth)
+    if auth:
+        espota_args.extend(["-a", auth])
     if args.md5_target:
         espota_args.append("--md5-target")
     if not args.quiet:

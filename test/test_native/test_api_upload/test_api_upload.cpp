@@ -180,6 +180,67 @@ void test_a_finalized_image_with_a_latched_updater_error_is_not_success() {
         (int)uploadEffectiveOutcome(UploadOutcome::kComplete, true, 1549772, true));
 }
 
+// The first chunk of an upload as the multipart parser hands it over: an
+// ESP32 app image whose marker names `firmware`, or no marker at all.
+static uint8_t g_chunk[2048];
+
+static const uint8_t* firstChunk(const char* marker, size_t markerLength) {
+    memset(g_chunk, 0, sizeof(g_chunk));
+    g_chunk[0] = 0xE9;
+    const uint8_t descMagic[] = {0x32, 0x54, 0xCD, 0xAB};
+    memcpy(g_chunk + 32, descMagic, sizeof(descMagic));
+    memcpy(g_chunk + kImageMarkerOffset, marker, markerLength);
+    return g_chunk;
+}
+
+static ImageFirmware chunkFirmware(const char* marker, size_t markerLength) {
+    return imageIdentityRead(firstChunk(marker, markerLength), sizeof(g_chunk)).firmware;
+}
+
+static const char kDomeMarker[] = "PA-FW:protor2astropixels\0v1.12.0";
+static const char kBodyMarker[] = "PA-FW:protor2\0v1.12.0";
+
+void test_the_dome_refuses_a_body_image_at_the_first_chunk() {
+    const ImageFirmware file = chunkFirmware(kBodyMarker, sizeof(kBodyMarker));
+    TEST_ASSERT_FALSE(uploadFirmwareAllowed(ImageFirmware::kProtor2Astropixels, file));
+
+    const UploadResponse answer = uploadWrongFirmwareResponse(file);
+    TEST_ASSERT_EQUAL_INT(400, answer.code);
+    TEST_ASSERT_NOT_NULL(strstr(answer.body, "\"result\":\"blocked\""));
+    TEST_ASSERT_NOT_NULL(strstr(answer.body, "\"why\":\"wrong firmware\""));
+    TEST_ASSERT_NOT_NULL(strstr(answer.body, "\"is\":\"protor2\""));
+}
+
+void test_the_dome_refuses_an_unknown_image_and_takes_its_own() {
+    const ImageFirmware unknown = chunkFirmware("", 0);
+    TEST_ASSERT_EQUAL_INT((int)ImageFirmware::kUnknown, (int)unknown);
+    TEST_ASSERT_FALSE(uploadFirmwareAllowed(ImageFirmware::kProtor2Astropixels, unknown));
+    TEST_ASSERT_NOT_NULL(strstr(uploadWrongFirmwareResponse(unknown).body, "\"is\":\"unknown\""));
+
+    TEST_ASSERT_TRUE(uploadFirmwareAllowed(ImageFirmware::kProtor2Astropixels,
+                                           chunkFirmware(kDomeMarker, sizeof(kDomeMarker))));
+}
+
+void test_the_body_refuses_a_dome_image_and_takes_its_own_and_an_unknown_one() {
+    const ImageFirmware dome = chunkFirmware(kDomeMarker, sizeof(kDomeMarker));
+    TEST_ASSERT_FALSE(uploadFirmwareAllowed(ImageFirmware::kProtor2, dome));
+    const UploadResponse answer = uploadWrongFirmwareResponse(dome);
+    TEST_ASSERT_EQUAL_INT(400, answer.code);
+    TEST_ASSERT_NOT_NULL(strstr(answer.body, "\"why\":\"wrong firmware\""));
+    TEST_ASSERT_NOT_NULL(strstr(answer.body, "\"is\":\"protor2astropixels\""));
+
+    TEST_ASSERT_TRUE(uploadFirmwareAllowed(ImageFirmware::kProtor2,
+                                           chunkFirmware(kBodyMarker, sizeof(kBodyMarker))));
+    // A body build from before the marker still installs.
+    TEST_ASSERT_TRUE(uploadFirmwareAllowed(ImageFirmware::kProtor2, chunkFirmware("", 0)));
+}
+
+void test_a_refusal_decided_at_the_first_chunk_survives_the_mapping() {
+    TEST_ASSERT_EQUAL_INT(
+        (int)UploadOutcome::kWrongFirmware,
+        (int)uploadEffectiveOutcome(UploadOutcome::kWrongFirmware, true, 1549772, false));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_image_that_fits_the_partition_is_accepted);
@@ -196,5 +257,9 @@ int main() {
     RUN_TEST(test_a_parsed_body_carrying_no_image_is_no_image_not_a_parse_failure);
     RUN_TEST(test_outcomes_decided_during_the_body_survive_the_mapping);
     RUN_TEST(test_a_finalized_image_with_a_latched_updater_error_is_not_success);
+    RUN_TEST(test_the_dome_refuses_a_body_image_at_the_first_chunk);
+    RUN_TEST(test_the_dome_refuses_an_unknown_image_and_takes_its_own);
+    RUN_TEST(test_the_body_refuses_a_dome_image_and_takes_its_own_and_an_unknown_one);
+    RUN_TEST(test_a_refusal_decided_at_the_first_chunk_survives_the_mapping);
     return UNITY_END();
 }

@@ -17,6 +17,7 @@
 namespace {
 
 char g_version[STATUS_VERSION_STAMP_MAX];
+char g_previousVersion[STATUS_VERSION_STAMP_MAX];
 
 const char* longestResetReason() {
     const char* longest = "";
@@ -31,6 +32,8 @@ const char* longestResetReason() {
 DomeStatusInputs widestInputs() {
     memset(g_version, 'v', sizeof(g_version) - 1);
     g_version[sizeof(g_version) - 1] = '\0';
+    memset(g_previousVersion, 'p', sizeof(g_previousVersion) - 1);
+    g_previousVersion[sizeof(g_previousVersion) - 1] = '\0';
     DomeStatusInputs in = {};
     in.firmwareVersion = g_version;
     in.uptimeMs = UINT32_MAX;
@@ -42,6 +45,9 @@ DomeStatusInputs widestInputs() {
     in.failedAllocs = UINT32_MAX;
     in.httpSocketsOpen = INT_MIN;
     in.sseClients = UINT32_MAX;
+    in.sseClientsPeak = UINT32_MAX;
+    in.sseEvicted = UINT32_MAX;
+    in.refusedSseCap = UINT32_MAX;
     in.refusedHeapFloor = UINT32_MAX;
     in.refusedHeapFloorDiag = UINT32_MAX;
     in.tcpAcceptRejectRate = UINT32_MAX;
@@ -51,6 +57,10 @@ DomeStatusInputs widestInputs() {
     in.responseDeadlineClosures = UINT32_MAX;
     in.loopMaxMs = UINT32_MAX;
     in.loopOverruns = UINT32_MAX;
+    // The longest of pending, proven and unknown, and false over true.
+    in.updateState = "pending";
+    in.previousVersion = g_previousVersion;
+    in.canGoBack = false;
     return in;
 }
 
@@ -69,7 +79,8 @@ void test_every_key_at_its_longest_fits_with_the_room_kept(void) {
     size_t worst = 0;
     const DomeUploadOutcome outcomes[] = {DomeUploadOutcome::kNone, DomeUploadOutcome::kComplete,
                                           DomeUploadOutcome::kOversize, DomeUploadOutcome::kFailed,
-                                          DomeUploadOutcome::kNoImage};
+                                          DomeUploadOutcome::kNoImage,
+                                          DomeUploadOutcome::kWrongFirmware};
     for (DomeUploadOutcome outcome : outcomes) {
         DomeStatusInputs in = widest;
         in.uploadOutcome = outcome;
@@ -109,6 +120,9 @@ void test_the_keys_read_back_with_the_body_memory_names(void) {
     in.failedAllocs = 5;
     in.httpSocketsOpen = 3;
     in.uploadOutcome = DomeUploadOutcome::kNoImage;
+    in.updateState = "proven";
+    in.previousVersion = "v1.11.0";
+    in.canGoBack = true;
     TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
     JsonDocument doc;
     TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
@@ -121,7 +135,11 @@ void test_the_keys_read_back_with_the_body_memory_names(void) {
     TEST_ASSERT_EQUAL_UINT32(5, doc["failedAllocs"].as<uint32_t>());
     TEST_ASSERT_EQUAL_INT(3, doc["httpSocketsOpen"].as<int>());
     TEST_ASSERT_EQUAL_STRING("no image", doc["uploadOutcome"].as<const char*>());
-    const char* keys[] = {"uptimeMs", "resetReason", "sseClients", "refusedHeapFloor",
+    TEST_ASSERT_EQUAL_STRING("proven", doc["update"]["state"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("v1.11.0", doc["update"]["previousVersion"].as<const char*>());
+    TEST_ASSERT_TRUE(doc["update"]["canGoBack"].as<bool>());
+    const char* keys[] = {"uptimeMs", "resetReason", "sseClients", "sseClientsPeak", "sseEvicted",
+                          "refusedSseCap", "refusedHeapFloor",
                           "refusedHeapFloorDiag", "tcpAcceptRejectRate", "tcpAcceptRejectHeap",
                           "refusedInflightCap", "busyRecoveryPagesServed",
                           "responseDeadlineClosures", "loopMaxMs", "loopOverruns"};
