@@ -20,6 +20,11 @@ const DomeSettingsKey kDomeSettingsKeys[] = {
 
 const size_t kDomeSettingsKeyCount = sizeof(kDomeSettingsKeys) / sizeof(kDomeSettingsKeys[0]);
 
+bool domeSettingsKeyClearedOnNewLayout(const DomeSettingsKey& row) {
+    return strcmp(row.ns, kApxNetNamespace) == 0 && strcmp(row.key, kApxNetKeySchema) != 0 &&
+           strcmp(row.key, kApxNetKeyRecoveryCount) != 0;
+}
+
 const DomeSettingsKey* domeSettingsKeyFind(const char* ns, const char* key) {
     if (ns == nullptr || key == nullptr) {
         return nullptr;

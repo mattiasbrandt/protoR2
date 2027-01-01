@@ -51,3 +51,9 @@ extern const size_t kDomeSettingsKeyCount;
 
 // The row for ns and key, or null.
 const DomeSettingsKey* domeSettingsKeyFind(const char* ns, const char* key);
+
+// Whether a key of apx_net is cleared when the namespace holds a layout this
+// firmware did not write: every setting, so none is read in a meaning it was
+// not written in. The schema is written after, and the recovery gesture's count
+// is kept, so three power cycles still reach recovery across an update.
+bool domeSettingsKeyClearedOnNewLayout(const DomeSettingsKey& row);

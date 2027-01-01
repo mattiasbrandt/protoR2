@@ -46,9 +46,19 @@ bool domeNetStoreLoad(DomeNetSettings* out) {
         return false;
     }
     if (prefs.getUChar(kApxNetKeySchema, 0) != kApxNetSchema) {
-        // First boot, or a layout this firmware did not write: nothing in it
-        // is read, and the schema is written now for the keys a save adds.
-        if (prefs.putUChar(kApxNetKeySchema, kApxNetSchema) != 1) {
+        // First boot, or a layout this firmware did not write (a later image
+        // Go back left behind): its settings are cleared before this layout's
+        // number is written, so no boot ever reads them in this layout's
+        // meanings. The recovery count is kept. A key that could not be
+        // cleared leaves the old number standing, and the next boot tries again.
+        bool cleared = true;
+        for (size_t i = 0; i < kDomeSettingsKeyCount; i++) {
+            const DomeSettingsKey& row = kDomeSettingsKeys[i];
+            if (domeSettingsKeyClearedOnNewLayout(row) && prefs.isKey(row.key) && !prefs.remove(row.key)) {
+                cleared = false;
+            }
+        }
+        if (!cleared || prefs.putUChar(kApxNetKeySchema, kApxNetSchema) != 1) {
             PA_LOG_WARN(TAG, "the network settings layout could not be written");
         }
         prefs.end();
@@ -68,25 +78,40 @@ bool domeNetStoreLoad(DomeNetSettings* out) {
 }
 
 bool domeNetStoreWrite(const DomeNetSettings& before, const DomeNetSettings& after) {
+    DomeNetStoreStep steps[kDomeNetStoreStepsMax];
+    const size_t count = domeNetStorePlan(before, after, steps, kDomeNetStoreStepsMax);
+    if (count == 0) {
+        return true;
+    }
     Preferences prefs;
     if (!prefs.begin(kApxNetNamespace, false)) {
         return false;
     }
+    // In the plan's order, stopping at the first failure: every put commits on
+    // its own, and the order is what keeps a new name from standing beside the
+    // old network's password.
     bool ok = true;
-    if (after.mode != before.mode) {
-        ok = prefs.putUChar(kApxNetKeyMode, (uint8_t)after.mode) == 1 && ok;
-    }
-    if (strcmp(after.ssid, before.ssid) != 0) {
-        ok = writeString(prefs, kApxNetKeySsid, after.ssid) && ok;
-    }
-    if (strcmp(after.password, before.password) != 0) {
-        ok = writeString(prefs, kApxNetKeyPassword, after.password) && ok;
-    }
-    if (strcmp(after.apPassword, before.apPassword) != 0) {
-        ok = writeString(prefs, kApxNetKeyApPassword, after.apPassword) && ok;
-    }
-    if (after.bodyIp != before.bodyIp) {
-        ok = prefs.putUInt(kApxNetKeyBodyIp, after.bodyIp) == 4 && ok;
+    for (size_t i = 0; ok && i < count; i++) {
+        switch (steps[i]) {
+            case DomeNetStoreStep::kRemovePassword:
+                ok = writeString(prefs, kApxNetKeyPassword, "");
+                break;
+            case DomeNetStoreStep::kWriteSsid:
+                ok = writeString(prefs, kApxNetKeySsid, after.ssid);
+                break;
+            case DomeNetStoreStep::kWritePassword:
+                ok = writeString(prefs, kApxNetKeyPassword, after.password);
+                break;
+            case DomeNetStoreStep::kWriteApPassword:
+                ok = writeString(prefs, kApxNetKeyApPassword, after.apPassword);
+                break;
+            case DomeNetStoreStep::kWriteBodyIp:
+                ok = prefs.putUInt(kApxNetKeyBodyIp, after.bodyIp) == 4;
+                break;
+            case DomeNetStoreStep::kWriteMode:
+                ok = prefs.putUChar(kApxNetKeyMode, (uint8_t)after.mode) == 1;
+                break;
+        }
     }
     prefs.end();
     return ok;

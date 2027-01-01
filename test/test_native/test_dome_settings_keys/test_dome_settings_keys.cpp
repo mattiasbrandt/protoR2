@@ -78,6 +78,17 @@ void test_the_store_names_are_the_table_rows(void) {
     TEST_ASSERT_NULL(domeSettingsKeyFind("astro", kApxNetKeySsid));
 }
 
+void test_an_unknown_layout_clears_every_setting_but_the_recovery_count(void) {
+    size_t cleared = 0;
+    for (size_t i = 0; i < kDomeSettingsKeyCount; i++) {
+        const DomeSettingsKey& row = kDomeSettingsKeys[i];
+        const bool kept = strcmp(row.key, kApxNetKeySchema) == 0 || strcmp(row.key, kApxNetKeyRecoveryCount) == 0;
+        TEST_ASSERT_EQUAL_MESSAGE(!kept, domeSettingsKeyClearedOnNewLayout(row), row.key);
+        cleared += domeSettingsKeyClearedOnNewLayout(row) ? 1 : 0;
+    }
+    TEST_ASSERT_EQUAL_UINT(5, cleared);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_key_is_in_exactly_one_row);
@@ -85,5 +96,6 @@ int main(int, char**) {
     RUN_TEST(test_every_name_fits_the_nvs_limit_and_names_its_owner);
     RUN_TEST(test_every_key_of_the_network_namespace_is_never_exported);
     RUN_TEST(test_the_store_names_are_the_table_rows);
+    RUN_TEST(test_an_unknown_layout_clears_every_setting_but_the_recovery_count);
     return UNITY_END();
 }
