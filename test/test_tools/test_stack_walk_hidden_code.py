@@ -16,6 +16,12 @@ src/main.cpp sets ESP-IDF's log print hook with esp_log_set_vprintf(), and
 esp_log_va() and esp_log() call through the pointer it stores.
 `Image.stitch_pointer_calls()` finds those callers in the listing - a load of
 the pointer plus an indirect call - rather than taking them from a list.
+
+The WiFi libraries call through a pointer to a table of function pointers,
+`g_osi_funcs_p` -> `g_wifi_osi_funcs`, at a row offset each call site loads.
+`Image.stitch_pointer_table_calls()` gives a caller only the rows its `l32i`
+offsets name, and every row when it loads none (#696). A wrong filter makes a
+stack look safer than it is, so the rows a caller gets are pinned here.
 """
 
 import sys
@@ -35,6 +41,16 @@ LOG_VA = 0x40104000    # calls through the hook pointer
 SETTER = 0x40105000    # stores the hook pointer, calls nothing
 HOOK = 0x40106000      # the installed hook
 POINTER = 0x3FFB0470   # the pointer variable
+OSI_DECIMAL = 0x40107000  # calls through the table at offset 8, printed in decimal
+OSI_HEX = 0x40108000      # ... at offset 0x150, printed in hex
+OSI_NONE = 0x40109000     # calls through the table at no row offset it loads
+ROW_4 = 0x4010A000        # the table's rows: offset 4, 8 and 0x150
+ROW_8 = 0x4010B000
+ROW_150 = 0x4010C000
+TABLE_POINTER = 0x3FFB0480
+TABLE = 0x3FFB0500
+TABLE_SIZE = 0x154
+ROW_FRAMES = {ROW_4: 1024, ROW_8: 64, ROW_150: 256}
 
 HIDDEN_FRAME = 96
 DEEP_FRAME = 512
@@ -50,7 +66,29 @@ SYMBOLS = [
     f"{SETTER:08x} g     F .flash.text\t00000008 esp_log_set_vprintf",
     f"{HOOK:08x} l     F .flash.text\t00000005 paLogIdfVprintf(char const*, __va_list_tag)",
     f"{POINTER:08x} g     O .dram0.data\t00000004 esp_log_vprint_func",
+    f"{OSI_DECIMAL:08x} g     F .flash.text\t0000000e osiDecimal",
+    f"{OSI_HEX:08x} g     F .flash.text\t0000000e osiHex",
+    f"{OSI_NONE:08x} g     F .flash.text\t0000000b osiNone",
+    f"{ROW_4:08x} g     F .flash.text\t00000005 row4",
+    f"{ROW_8:08x} g     F .flash.text\t00000005 row8",
+    f"{ROW_150:08x} g     F .flash.text\t00000005 row150",
+    f"{TABLE_POINTER:08x} g     O .dram0.data\t00000004 g_osi_funcs_p",
+    f"{TABLE:08x} g     O .dram0.data\t{TABLE_SIZE:08x} g_wifi_osi_funcs",
 ]
+
+
+def table_dump():
+    """`objdump -s` of the table: a version word, then the three rows."""
+    words = [0] * (TABLE_SIZE // 4)
+    words[0] = 4
+    words[1], words[2], words[0x150 // 4] = ROW_4, ROW_8, ROW_150
+    raw = b"".join(w.to_bytes(4, "little") for w in words)
+    lines = ["Contents of section .dram0.data:"]
+    for at in range(0, len(raw), 16):
+        chunk = raw[at:at + 16]
+        groups = " ".join(chunk[i:i + 4].hex() for i in range(0, len(chunk), 4))
+        lines.append(f" {TABLE + at:08x} {groups}  ................")
+    return lines
 
 
 def body(addr, *insns):
@@ -88,6 +126,29 @@ COMMON = (
            (RETW, "retw.n", ""))
     + header(HOOK, "paLogIdfVprintf(char const*, __va_list_tag)")
     + body(HOOK, (ENTRY, "entry", f"a1, {HOOK_FRAME}"), (RETW, "retw.n", ""))
+    + header(OSI_DECIMAL, "osiDecimal")
+    + body(OSI_DECIMAL, (ENTRY, "entry", "a1, 32"),
+           ("fff931", "l32r", f"a3, 40100f08 <rootTask-0xf8> ({TABLE_POINTER:08x} <g_osi_funcs_p>)"),
+           ("0338", "l32i.n", "a3, a3, 0"),
+           ("022382", "l32i", "a8, a3, 8"),
+           ("0008e0", "callx8", "a8"))
+    + header(OSI_HEX, "osiHex")
+    + body(OSI_HEX, (ENTRY, "entry", "a1, 32"),
+           ("fff931", "l32r", f"a3, 40100f08 <rootTask-0xf8> ({TABLE_POINTER:08x} <g_osi_funcs_p>)"),
+           ("0338", "l32i.n", "a3, a3, 0"),
+           ("542382", "l32i", "a8, a3, 0x150"),
+           ("0008e0", "callx8", "a8"))
+    + header(OSI_NONE, "osiNone")
+    + body(OSI_NONE, (ENTRY, "entry", "a1, 32"),
+           ("fff931", "l32r", f"a3, 40100f08 <rootTask-0xf8> ({TABLE_POINTER:08x} <g_osi_funcs_p>)"),
+           ("0338", "l32i.n", "a3, a3, 0"),
+           ("0003e0", "callx8", "a3"))
+    + header(ROW_4, "row4")
+    + body(ROW_4, (ENTRY, "entry", f"a1, {ROW_FRAMES[ROW_4]}"), (RETW, "retw.n", ""))
+    + header(ROW_8, "row8")
+    + body(ROW_8, (ENTRY, "entry", f"a1, {ROW_FRAMES[ROW_8]}"), (RETW, "retw.n", ""))
+    + header(ROW_150, "row150")
+    + body(ROW_150, (ENTRY, "entry", f"a1, {ROW_FRAMES[ROW_150]}"), (RETW, "retw.n", ""))
 )
 
 # The product listing: hiddenBody is literal words, and deepCallee decodes as
@@ -127,6 +188,8 @@ class TwoListingImage(sur.Image):
             return iter([])
         if "-t" in argv:
             return iter(SYMBOLS)
+        if "-s" in argv:
+            return iter(table_dump())
         if any(arg.endswith("no-xt-prop.elf") for arg in argv):
             return iter(STRIPPED)
         return iter(PRODUCT)
@@ -218,6 +281,33 @@ class TheLogHookIsWalkedFromEveryCallThroughItsPointer(unittest.TestCase):
                           f"a5,-1780(gp) # {POINTER:08x} <esp_log_vprint_func>",
                           None, {})
         self.assertEqual(fn.refs, {POINTER})
+
+
+class ATableCallerGetsTheRowsItLoads(unittest.TestCase):
+    def setUp(self):
+        self.image = image()
+        self.callers = self.image.stitch_pointer_table_calls("g_osi_funcs_p",
+                                                             "g_wifi_osi_funcs")
+
+    def stitched(self, addr):
+        return sorted(c[0] for c in self.image.funcs[addr].calls
+                      if c[1] == "stitched via g_osi_funcs_p")
+
+    def test_the_callers_are_found_not_listed(self):
+        self.assertEqual([fn.name for fn in self.callers],
+                         ["osiDecimal", "osiHex", "osiNone"])
+
+    def test_a_decimal_offset_gets_that_row_only(self):
+        self.assertEqual(self.stitched(OSI_DECIMAL), [ROW_8])
+
+    def test_a_hex_offset_gets_that_row_only(self):
+        self.assertEqual(self.stitched(OSI_HEX), [ROW_150])
+
+    def test_a_caller_that_loads_no_row_offset_keeps_every_row(self):
+        self.assertEqual(self.stitched(OSI_NONE), [ROW_4, ROW_8, ROW_150])
+        walker = sur.Walker([self.image], sur.DEFAULT_PRUNE)
+        total, _chain, _ = walker.depth(self.image, self.image.funcs[OSI_NONE])
+        self.assertEqual(total, ROW_FRAMES[ROW_4])
 
 
 if __name__ == "__main__":
