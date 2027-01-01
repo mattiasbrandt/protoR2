@@ -585,6 +585,35 @@ class Image:
         callee, Fatal when the pointer's name is ambiguous or nothing in the
         image calls through it - the recipe no longer describes the image.
         """
+        targets: list[int] = []
+        for name in callees:
+            hit = self.by_name(name)
+            if not hit:
+                raise KeyError(name)
+            targets.extend(fn.addr for fn in hit)
+        return self._stitch_through(pointer, targets)
+
+    def stitch_pointer_table_calls(self, pointer: str, table: str) -> list[Function]:
+        """Add a call edge to every function `table` holds from every function
+        that calls through `pointer`.
+
+        For a pointer the program sets at run time to a table of function
+        pointers, which a closed library loads and calls through at many
+        offsets: the WiFi OS adapter, `g_osi_funcs_p`, which esp_wifi_init()
+        points at `g_wifi_osi_funcs` (esp_wifi's esp_adapter.c) and libnet80211
+        calls through for every OS service. Which row a call site picks is an
+        offset the listing does not resolve, so every row the table holds
+        becomes a callee of every caller (table_entries() reads them), the same
+        over-approximation as stitch_table(). Callers are found as in
+        stitch_pointer_calls(). Raises as that does, and Fatal when the table
+        holds no function entry.
+        """
+        targets = self.table_entries(table)
+        if not targets:
+            raise Fatal(f"{table} holds no function entry; it is not a table of pointers")
+        return self._stitch_through(pointer, targets)
+
+    def _stitch_through(self, pointer: str, targets: list[int]) -> list[Function]:
         found = self._data_objects().get(pointer)
         if not found:
             raise KeyError(pointer)
@@ -592,19 +621,13 @@ class Image:
             raise Fatal(f"{len(found)} data objects are named {pointer} in {self.elf}; "
                         "a stitched pointer must name one")
         addr = found[0][0]
-        targets: list[Function] = []
-        for name in callees:
-            hit = self.by_name(name)
-            if not hit:
-                raise KeyError(name)
-            targets.extend(hit)
         callers = [fn for fn in self.funcs.values() if addr in fn.refs and fn.indirect]
         if not callers:
             raise Fatal(f"nothing in {self.elf} calls through {pointer}; "
                         "the stitch no longer describes this image")
         for fn in callers:
             for target in targets:
-                fn.calls.append((target.addr, f"stitched via {pointer}", None))
+                fn.calls.append((target, f"stitched via {pointer}", None))
         return sorted(callers, key=lambda f: f.addr)
 
     def drop_infeasible_calls(self, caller: str, callees: list[str]) -> list[tuple[str, str]]:

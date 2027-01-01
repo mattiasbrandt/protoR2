@@ -70,7 +70,11 @@ run time that a library calls through from several places - ESP-IDF's log
 print hook, which src/main.cpp sets to paLogIdfVprintf. Every function the
 listing shows loading the pointer and calling indirectly gets an edge to the
 named callee (`Image.stitch_pointer_calls()`, #430), so every task that can
-reach an ESP-IDF log call walks the hook, on each chip the entry names. It is
+reach an ESP-IDF log call walks the hook, on each chip the entry names. An
+entry that names a `table` instead of `callees` is a pointer set at run time to
+a table of function pointers - the WiFi OS adapter, `g_osi_funcs_p` - and every
+function the table holds becomes the callee
+(`Image.stitch_pointer_table_calls()`, #696). It is
 applied after every arm's stitches and archive bodies, which rewrite a body's
 calls, and before the first walk.
 
@@ -568,6 +572,20 @@ def stitch_pointer_calls(img: sur.Image, recipes: dict, chip: str
     failures: list[str] = []
     for entry in recipes.get("pointer_calls", []):
         if chip not in entry["chips"]:
+            continue
+        if "table" in entry:
+            label = f"every row of {entry['table']}"
+            try:
+                callers = img.stitch_pointer_table_calls(entry["pointer"], entry["table"])
+            except KeyError as exc:
+                failures.append(
+                    f"pointer_calls {entry['pointer']} -> {label}: {exc.args[0]} is "
+                    "absent from the image -- re-record the stitch")
+                continue
+            except sur.Fatal as exc:
+                failures.append(f"pointer_calls {entry['pointer']} -> {label}: {exc}")
+                continue
+            applied.append((entry["pointer"], label, [fn.name for fn in callers]))
             continue
         for callee in entry["callees"]:
             try:

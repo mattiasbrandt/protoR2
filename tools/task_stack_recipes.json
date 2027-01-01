@@ -53,6 +53,14 @@
         "esp32p4"
       ],
       "reason": "src/drivers/foot_kill_line.cpp footKillLineBegin() installs footKillLineForceLow with failsafeSetLatchHook() when the Flipsky Mini V6 MK5 is the bound Foot Drive (#542), and failsafeTrigger() (src/failsafe_gate.cpp) calls through _latchHook for the ESTOP and WATCHDOG_RESET layers, so every task that can latch an estop walks the hook. It is one register store, writeLine() to GPIO.out1_w1tc, on a pin validated once at claim with gpio_set_level(); gpio_set_level() itself is kept off this path because its pin check carries an ESP_LOGE branch that would put the log and printf chain on every task that can latch an estop (ReactionTask walked 3728 B against its 4096 B stack with it). esp32p4 only: artoo-esp32 links no kill line, nothing sets the pointer there and the callee does not exist in that image."
+    },
+    {
+      "pointer": "g_osi_funcs_p",
+      "table": "g_wifi_osi_funcs",
+      "chips": [
+        "esp32"
+      ],
+      "reason": "The closed WiFi libraries (libnet80211, libpp, libcore) call every OS service through g_osi_funcs_p, which esp_wifi_init() sets from wifi_init_config_t.osi_funcs, &g_wifi_osi_funcs under WIFI_INIT_CONFIG_DEFAULT (ESP-IDF components/esp_wifi/include/esp_wifi.h:338; the table is components/esp_wifi/esp32/esp_adapter.c:623). A call site picks its row by an offset into the table, which the listing does not resolve, so every row g_wifi_osi_funcs holds is a callee of every function that loads the pointer and calls indirectly. It reaches a task through esp_wifi_stop, the shutdown handler esp_restart() runs on SafetyMonitor (#428), which this image decodes in full on platform 55.03.313 and which makes six indirect calls through the pointer. Until then esp_wifi_stop was emitted as data and walked from its archive member, with the same table as a pointer_tables entry (#696). esp32 only: on the ESP32-P4 esp_wifi_stop is ESP-Hosted's RPC wrapper and the image links no libnet80211."
     }
   ],
   "infeasible_calls": [
@@ -69,6 +77,18 @@
       "call_site": "ESP-IDF components/esp_mm/esp_cache_msync.c:281, the first line of esp_cache_get_alignment(): ESP_RETURN_ON_FALSE(out_alignment, ESP_ERR_INVALID_ARG, TAG, \"null pointer\"). Its ESP_LOGE is the esp_log_timestamp() and esp_log() calls, both on line 281 in the listing.",
       "proof_site": "Every caller in the linked images passes the address of a local, which is never null. artoo_esp32 has one caller: ESP-IDF components/esp_mm/heap_align_hw.c:54, esp_heap_adjust_alignment_to_hw(), esp_cache_get_alignment(caps, &cache_alignment_bytes). firebeetle2 has that one and components/esp_driver_sdmmc/src/sdmmc_host.c:1304, sdmmc_host_check_buffer_alignment(), esp_cache_get_alignment(cache_flags, &cache_alignment_bytes). Callers counted from each image's listing at #430; a new caller must be read before this entry is trusted again.",
       "reason": "Every malloc in the image reaches esp_cache_get_alignment() through heap_caps_aligned_alloc_base -> esp_heap_adjust_alignment_to_hw, so this one log statement sat under every task. With the IDF log hook stitched it carried the hook onto eleven of twelve artoo-esp32 chains, and it is also the 'ESP-IDF log/queue tail below esp_cache_get_alignment()' include/config.h names under AudioTask. It cannot run (#430)."
+    },
+    {
+      "caller": "ArduinoOTAClass::_onRx()",
+      "callees": [
+        "PBKDF2_HMACBuilder::calculate()"
+      ],
+      "chips": [
+        "esp32"
+      ],
+      "call_site": "arduino-esp32 3.3.13 libraries/ArduinoOTA/src/ArduinoOTA.cpp:298-301, in _onRx()'s `_state == OTA_WAITAUTH` branch: PBKDF2_HMACBuilder pbkdf2(&sha256, _password, salt, 10000); pbkdf2.calculate();",
+      "proof_site": "_onRx() enters OTA_WAITAUTH only under `if (_password.length())` (ArduinoOTA.cpp:252-263), and _password is empty unless setPassword() or setPasswordHash() (ArduinoOTA.cpp:87-124) stores one. protoR2 calls neither: src/web/web_server.cpp:505-507 sets only the hostname, mDNS and the timeout before begin(). A call to setPassword() or setPasswordHash() anywhere in src/ brings the route back, and this entry must then be removed.",
+      "reason": "The PBKDF2 password check is the deepest ArduinoOTA route on artoo-esp32 (otaServiceTask -> handle() -> _onRx() -> PBKDF2_HMACBuilder::calculate() -> pbkdf2_hmac() -> HMACBuilder::setKey() -> log_printf), and it cannot run on an image without an OTA password (#696). esp32 only: on the ESP32-P4 the same route fits its stack by the rule, and the walk there keeps it."
     }
   ],
   "tasks": [
@@ -383,10 +403,10 @@
               ]
             }
           ],
-          "stitch_reason": "This task carries out an operator-requested restart (#428), and esp_restart() runs every handler registered with esp_register_shutdown_handler() on the calling task, through a pointer array filled at run time. This image registers two: esp_sync_timekeeping_timers (esp_timer's system_time.c, because both CONFIG_ESP_TIME_FUNCS_USE_ESP_TIMER and _RTC_TIMER are set) and esp_wifi_stop (esp_wifi's wifi_default.c:273). libbt's handler is not linked (CONFIG_BT_ENABLED=n) and the Arduino core's usb_persist_shutdown_handler is registered only by usb_persist_restart(), which nothing calls. esp_wifi_stop is libnet80211.a's (ieee80211_api.o) and objdump emits its body in this image as data, so it and every closed body it reaches are walked from their archive members; the closed code calls the OS adapter through g_osi_funcs_p, which esp_wifi_init() points at g_wifi_osi_funcs at run time. esp_wifi_stop's error paths reach the IDF log hook, which the top-level pointer_calls entry walks.",
-          "chain_bytes": 2880,
+          "stitch_reason": "This task carries out an operator-requested restart (#428), and esp_restart() runs every handler registered with esp_register_shutdown_handler() on the calling task, through a pointer array filled at run time. This image registers two: esp_sync_timekeeping_timers (esp_timer's system_time.c, because both CONFIG_ESP_TIME_FUNCS_USE_ESP_TIMER and _RTC_TIMER are set) and esp_wifi_stop (esp_wifi's wifi_default.c:273). libbt's handler is not linked (CONFIG_BT_ENABLED=n) and the Arduino core's usb_persist_shutdown_handler is registered only by usb_persist_restart(), which nothing calls. esp_wifi_stop is libnet80211.a's (ieee80211_api.o); on platform 55.03.313 the image decodes its body in full, so it is walked from the image, and its calls through the WiFi OS adapter pointer g_osi_funcs_p are followed into every row of g_wifi_osi_funcs by the image-wide pointer_calls entry (#696). esp_wifi_stop's error paths reach the IDF log hook, which the other pointer_calls entry walks.",
+          "chain_bytes": 3152,
           "stack_bytes": 4608,
-          "note": "Deepest route: safetyMonitorTask -> failedAllocTrackerInit() -> paLogf() -> paLogLine() -> consoleSerialEmitFramedLine() -> emitFramedLineCounted() -> writeFrameCounted() -> HardwareSerial::write() -> uartWriteBuf -> ... (25 more); widest frames emitFramedLineCounted() 432 B, paLogf() 336 B, paLogIdfVprintf() 320 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 2896 -> 2880 B; still above the rule at 4608 B.",
+          "note": "Deepest route: safetyMonitorTask -> EspClass::restart() -> esp_restart -> esp_wifi_stop -> ieee80211_ioctl -> ieee80211_ioctl_process -> pm_wake_done -> pm_sleep -> ppCheckTxIdle -> ... (36 more); widest frames set_rx_gain_table 416 B, register_chipv7_phy 256 B, phy_printf 176 B, _svfiprintf_r 176 B. A log line on this route formats in paLogf() (src/logging.cpp, 336 B with its 256 B line buffer), which is on the chain only while the line is written; since #491 no function that logs carries that buffer in its own frame. Re-walked with the WiFi OS adapter followed (#696): esp_wifi_stop decodes in the image on platform 55.03.313, and the image-wide g_osi_funcs_p entry makes every row of g_wifi_osi_funcs a callee of the closed code that calls through it; 2880 -> 3152 B, still above the rule at 4608 B.",
           "reason": "Kept one step above the rule (4608 against 4096) as a standing operator decision of 2026-10-06 (#355 grilling Q1). Measured on artoo: 2,696 B free with 3 event streams open (profiler, 2026-09-28) and 2,908 B free idle (1c158e3e). The 512 B is 1.2% of artoo's 43,008 B idle heap, and no restart has been run on 4096.",
           "created": "always"
         },
@@ -663,9 +683,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4752,
+          "chain_bytes": 5488,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> formatStatusJson() -> formatLitWiresJson() -> sniprintf -> _svfiprintf_r -> _printf_float -> __cvt -> _dtoa_r -> ... (14 more); widest frames buildStatusJson() 1504 B, formatStatusJson() 1360 B, eventStreamTask 624 B, sniprintf 192 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626). Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4848 -> 4752 B; still inside 6144 B by the rule.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> WiFiAPClass::softAPgetStationNum() -> APClass::stationCount() -> esp_wifi_ap_get_sta_list -> ieee80211_ioctl -> ieee80211_ioctl_process -> ... (39 more); widest frames buildStatusJson() 1504 B, eventStreamTask 624 B, set_rx_gain_table 416 B, register_chipv7_phy 256 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626). Re-walked with the WiFi OS adapter followed (#696): the AP station count reaches ieee80211_ioctl, and every row of g_wifi_osi_funcs under it is now walked; 4752 -> 5488 B, which the rule sizes at 7168 B against this 6144 B stack, the operator's decision. The rows may over-approximate here: ieee80211_ioctl calls current_task_is_wifi_task and branches on it, so the calling task may hand the work to the WiFi task rather than run ieee80211_ioctl_process itself; which branch reaches it was not traced in the closed library (inference, #696).",
           "created": "always"
         },
         "esp32p4": {
@@ -706,9 +726,9 @@
             "otaServiceTask"
           ],
           "frames": [],
-          "chain_bytes": 3280,
+          "chain_bytes": 3312,
           "stack_bytes": 4096,
-          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_onRx() -> PBKDF2_HMACBuilder::calculate() -> PBKDF2_HMACBuilder::pbkdf2_hmac() -> HMACBuilder::setKey() -> log_printf -> log_printfv -> vsniprintf -> ... (19 more); widest frames ArduinoOTAClass::_onRx() 912 B, PBKDF2_HMACBuilder::pbkdf2_hmac() 624 B, HMACBuilder::setKey() 192 B, _svfiprintf_r 176 B. Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 3200 -> 3280 B; now past the rule: it wants 4608 B against this 4096 B stack, which is the operator's decision (#696).",
+          "note": "Deepest route: otaServiceTask -> ArduinoOTAClass::handle() -> ArduinoOTAClass::_runUpdate() -> EspClass::restart() -> esp_restart -> esp_wifi_stop -> ieee80211_ioctl -> ieee80211_ioctl_process -> pm_wake_done -> ... (38 more); widest frames set_rx_gain_table 416 B, register_chipv7_phy 256 B, phy_printf 176 B, _svfiprintf_r 176 B. The password route (_onRx() -> PBKDF2_HMACBuilder::calculate()) cannot run without an OTA password and is left out by infeasible_calls; this is the route that runs, the restart after a finished update. Re-walked with the WiFi OS adapter followed (#696): 3312 B, which the rule sizes at 4608 B against this 4096 B stack, the operator's decision; without the adapter rows it walks 3216 B.",
           "created": "only once WiFi comes up: startHttpServerOnce() runs from the WiFi event handler on AP start or STA got-IP, and a WiFi Client Mode boot that never connects never reaches it"
         },
         "esp32p4": {
