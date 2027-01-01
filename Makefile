@@ -52,13 +52,15 @@ OTA_HOST_PORT ?= 32320
 RESOLVE_PORT = python3 tools/resolve_upload_port.py --origin '$(origin UPLOAD_PORT)'
 
 # ── Toolchain isolation: artoo-esp32 vs ESP32-P4 ─────────────────────────────
-# The two chip targets pin different pioarduino platform versions, and those
-# versions require *different versions of the same packages*
-# (framework-arduinoespressif32 3.3.7 vs 3.3.11, tool-esptoolpy 5.1.2 vs 5.3.0,
-# tool-cppcheck 2.11.0 vs 2.20.1). PlatformIO installs packages into
-# unversioned directories under its core dir, so a shared core dir means every
-# switch between the targets swaps the whole Arduino core in place — slow when
-# serialized, and corrupting when two builds overlap.
+# Both chip targets pin the same pioarduino platform, but each rebuilds the one
+# framework-arduinoespressif32-libs package under its core dir for its own chip
+# (custom_sdkconfig). pioarduino reinstalls that whole package whenever the
+# project's sdkconfig.defaults stamp does not match the env being built, and the
+# stamp's hash includes the chip (matching_custom_sdkconfig() and
+# check_reinstall_frwrk() in builder/frameworks/arduino.py, 55.03.313). So a
+# shared core dir means every switch between the targets deletes the other
+# chip's rebuilt libs and rebuilds them — slow when serialized, and corrupting
+# when two builds overlap.
 #
 # Each chip target therefore gets its own PLATFORMIO_CORE_DIR. The Makefile
 # selects it from BUILD_ENV using the explicit P4_ENVS list below; it does not

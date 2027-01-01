@@ -436,8 +436,8 @@ static_assert(firebeetlePinUseCount(PIN_FOOT_KILL) == 0,
 // this bound a board claiming a controller its chip does not have compiles
 // clean and fails only at runtime: HardwareSerial::begin() rejects
 // _uart_nr >= SOC_UART_NUM with a log_e and returns, so the lane is simply
-// silent. (No line cite: the two chip targets pin different Arduino core
-// versions, so that guard sits at a different line in each.)
+// silent (arduino-esp32 3.3.13 cores/esp32/HardwareSerial.cpp:316-317, the
+// core both chip targets build with).
 //
 // `#if defined` rather than `#if`: PA_CHIP_TARGET_* are presence macros defined
 // only for the selected chip, not 0/1 gates -- see "Chip target mapping" above.
