@@ -212,26 +212,26 @@ class PenvPreflight(unittest.TestCase):
         )
 
     def test_a_self_upgraded_penv_is_refused_with_the_fix(self):
-        fake_penv(self.tmp, "6, 2, 0", '"~4.41100.0"')
+        fake_penv(self.tmp, "6, 2, 3", '"~4.41200.0"')
         proc = self.run_locked()
         self.assertEqual(proc.returncode, pio_lock.EXIT_PENV, proc.stderr)
-        self.assertIn("holds PlatformIO Core 6.2.0", proc.stderr)
+        self.assertIn("holds PlatformIO Core 6.2.3", proc.stderr)
         self.assertIn(f"{self.tmp}/penv/bin/uv pip install --python {self.tmp}/penv/bin/python "
-                      "--reinstall-package pioarduino pioarduino==6.1.19", proc.stderr)
+                      "--reinstall-package pioarduino pioarduino==6.2.2", proc.stderr)
         # Refused before the lock: the next agent's record is not ours.
         self.assertFalse(self.lock.exists() and self.lock.read_text().strip())
 
-    def test_both_spellings_of_scons_481_pass(self):
-        for scons in ('"~4.40801.0"',
+    def test_both_spellings_of_scons_4111_pass(self):
+        for scons in ('"~4.41101.0"',
                       '(\n "https://github.com/pioarduino/scons/releases/"\n'
-                      ' "download/4.8.1/scons-local-4.8.1.tar.gz"\n )'):
+                      ' "download/4.11.1/scons-local-4.11.1.tar.gz"\n )'):
             with self.subTest(scons=scons):
                 shutil.rmtree(self.tmp / "penv", ignore_errors=True)
-                fake_penv(self.tmp, "6, 1, 19", scons)
+                fake_penv(self.tmp, "6, 2, 2", scons)
                 self.assertIsNone(pio_lock.penv_problem(self.tmp))
 
     def test_a_core_pinning_another_scons_is_refused(self):
-        fake_penv(self.tmp, "6, 1, 19", '"~4.41100.0"')
+        fake_penv(self.tmp, "6, 2, 2", '"~4.40801.0"')
         self.assertIn("pins tool-scons", pio_lock.penv_problem(self.tmp))
 
     def test_a_core_dir_with_no_penv_yet_is_not_a_fault(self):
@@ -358,7 +358,7 @@ class CliCoreDir(unittest.TestCase):
         mine = self.tmp / "mine"
         self.core_seen_by("firebeetle2", PLATFORMIO_CORE_DIR=str(mine))
         record = self.lock.read_text()
-        self.assertIn(f"pool: {mine}/packages/framework-arduinoespressif32-libs/", record)
+        self.assertIn(f"pool: {mine}/packages/framework-arduinoespressif32-libs\n", record)
         self.assertNotIn(".platformio-p4", record)
 
 
@@ -377,6 +377,8 @@ class AmbiguousEnvSpelling(unittest.TestCase):
         (["run", "-se", "firebeetle2"], "-se"),
         (["run", "-sefirebeetle2"], "-sefirebeetle2"),
         (["run", "-a", "-eartoo_esp32"], "-eartoo_esp32"),
+        # -p/--port takes a value since PlatformIO Core 6.2 (run/cli.py).
+        (["run", "-p", "-eartoo_esp32"], "-eartoo_esp32"),
         (["test", "-a", "--environment=artoo_esp32"], "--environment=artoo_esp32"),
         (["check", "--flags", "-eartoo_esp32"], "-eartoo_esp32"),
     )

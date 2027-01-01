@@ -131,13 +131,19 @@ EXIT_TIMEOUT = 4
 EXIT_PENV = 5
 EXIT_CANNOT_EXEC = 127
 
-# The PlatformIO Core this tree is verified with. .github/workflows/verification.yml
-# pins the same version and says why: 6.2.0's tool-scons 4.11 fails every env at
-# the link step. Bump both together, deliberately, with a green run.
-PINNED_PIO_VERSION = (6, 1, 19)
-# tool-scons 4.8.1, in either form a 6.1.19 penv spells it: PlatformIO's own
-# "~4.40801.0", or the pioarduino URL ending in scons-local-4.8.1.tar.gz.
-PINNED_SCONS_MARKERS = ("40801", "4.8.1")
+# The PlatformIO Core the penv builds with: the `pioarduino` dist, the newest
+# stable release (PyPI, 2027-01-01). It is not the `platformio` dist on PATH,
+# which .github/actions/setup/action.yml pins at its own newest release, 6.2.0.
+# The platform (55.03.313, builder/penv_setup.py) asks only for
+# "pioarduino>=6.2.0" and installs whatever is newest, so the exact version is
+# held here and in action.yml's penv step. Bump all three together,
+# deliberately, with a green run (#696).
+PINNED_PIO_VERSION = (6, 2, 2)
+# tool-scons 4.11.1, which platform 55.03.313 needs, in either form a 6.2 Core
+# spells it: PlatformIO's own "~4.41101.0", or the pioarduino URL ending in
+# scons-local-4.11.1.tar.gz.
+PINNED_SCONS_MARKERS = ("41101", "4.11.1")
+PINNED_SCONS = "4.11.1"
 TOOLS_DIR = Path(__file__).resolve().parent
 BUDGETS = TOOLS_DIR / "build_budgets.json"
 DEFAULT_CORE_DIR = "~/.platformio"
@@ -238,9 +244,9 @@ def unread_env_token(command: list[str] | None) -> str | None:
 
 
 # The options of `pio run`, `pio test` and `pio check` (PIO_ENV_SUBCOMMANDS)
-# that take a value, as click declares them in PlatformIO Core 6.1.19:
-# platformio/run/cli.py (-e, -t, --upload-port, --monitor-port, -d, -c, -j,
-# -a), platformio/test/cli.py (-e, -f, -i, --upload-port, --test-port, -d, -c,
+# that take a value, as click declares them in PlatformIO Core 6.2.0 and the
+# penv's 6.2.2: platformio/run/cli.py (-e, -t, --upload-port, --monitor-port,
+# -p/--port, -d, -c, -j, -a), platformio/test/cli.py (-e, -f, -i, --upload-port, --test-port, -d, -c,
 # --monitor-rts, --monitor-dtr, -a, --json-output-path, --junit-output-path)
 # and platformio/check/cli.py (-e, -d, -c, --pattern, -f/--src-filters,
 # --flags, --severity, --fail-on-defect; `make check` sends `pio check` through
@@ -248,9 +254,9 @@ def unread_env_token(command: list[str] | None) -> str | None:
 # ...). One table for all three: a letter only one of them knows makes the
 # others fail in their own parsers anyway. It holds for these three only, so
 # nothing reads it for another subcommand.
-PIO_VALUE_SHORT_OPTIONS = frozenset("etdcjafi")
+PIO_VALUE_SHORT_OPTIONS = frozenset("etpdcjafi")
 PIO_VALUE_LONG_OPTIONS = frozenset((
-    "--environment", "--target", "--upload-port", "--monitor-port",
+    "--environment", "--target", "--upload-port", "--monitor-port", "--port",
     "--project-dir", "--project-conf", "--jobs", "--program-arg", "--filter",
     "--ignore", "--test-port", "--monitor-rts", "--monitor-dtr",
     "--json-output-path", "--junit-output-path",
@@ -546,23 +552,24 @@ def penv_problem(core: Path) -> str | None:
         scons = re.search(r'"tool-scons"\s*:\s*(\(.*?\)|"[^"]*")', deps, re.S)
         if scons and not any(marker in scons.group(1) for marker in PINNED_SCONS_MARKERS):
             spec = " ".join(scons.group(1).split())
-            return f"{penv} is Core {want} but pins tool-scons {spec}, not 4.8.1"
+            return f"{penv} is Core {want} but pins tool-scons {spec}, not {PINNED_SCONS}"
     return None
 
 
 def refuse_bad_penv(core: Path, problem: str) -> None:
     note(f"refusing to build: {problem}.")
     note("The build runs inside that penv, not the `pio` on PATH, so `pio --version`")
-    note("does not show this. Left alone, every env fails at the link step with")
+    note("does not show this. A Core and SCons pair this tree was not verified with")
+    note("is how every env once failed at the link step with")
     note("\"No module named 'SCons.Tool.FortranCommon'\". The fix:")
     pin = ".".join(map(str, PINNED_PIO_VERSION))
     # Through the penv's own uv, on the `pioarduino` dist. pioarduino creates
     # the penv with `uv venv`, which has no pip, and the P4 platform decides
     # whether to upgrade by reading that dist's version, so `pip install
-    # platformio==` either fails or leaves the 6.2.0 dist listed. Both penvs
+    # platformio==` either fails or leaves another dist listed. Both penvs
     # on the bench carry uv (2026-10-06). --reinstall-package rewrites the
-    # files even when the dist already reads 6.1.19 but platformio/ moved
-    # under it, which a plain install leaves alone (#473).
+    # files even when the dist already reads the pinned version but
+    # platformio/ moved under it, which a plain install leaves alone (#473).
     penv = core / "penv" / "bin"
     note(f"  {penv / 'uv'} pip install --python {penv / 'python'} "
          f"--reinstall-package pioarduino pioarduino=={pin}")

@@ -134,8 +134,17 @@ class ResolvedPathTest(unittest.TestCase):
         artoo = cfe.resolved_sdkconfig_path("artoo_esp32")
         p4 = cfe.resolved_sdkconfig_path("firebeetle2")
         self.assertNotEqual(artoo, p4)
-        self.assertIn("esp32p4", str(p4))
         self.assertIn(".platformio-p4", str(p4))
+
+    def test_both_read_the_libs_packages_own_top_level_sdkconfig(self):
+        """A chip directory's sdkconfig is the stock template again once a
+        55.03.313 build ends, so reading it reports every override as violated
+        on a correct image (#696). The file is the package's own."""
+        for env in ("artoo_esp32", "firebeetle2"):
+            with self.subTest(env=env):
+                path = cfe.resolved_sdkconfig_path(env)
+                self.assertEqual(path.name, "sdkconfig")
+                self.assertEqual(path.parent.name, "framework-arduinoespressif32-libs")
 
 
 if __name__ == "__main__":

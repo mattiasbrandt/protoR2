@@ -271,8 +271,9 @@ static void logEscStatus(uint8_t i) {
 // tick late enough while it arrives loses the tail and the read reports
 // NoAnswer. 1024 B holds a whole reply and one tick's read
 // (kVescUartLinkRxBytesPerTick) with room to spare. The core sets the size
-// only before begin() (HardwareSerial::setRxBufferSize(), the same in
-// arduino-esp32 3.3.7 and 3.3.11) and begin() allocates it once, in
+// only before begin() (HardwareSerial::setRxBufferSize(), which refuses once
+// the UART runs, arduino-esp32 3.3.13 HardwareSerial.cpp:672-677) and begin()
+// allocates it once, in
 // uart_driver_install(); this runs once, from DriveTask before its loop, never
 // from the 50 Hz tick. The cost is 768 B more heap, only while this backend is
 // bound.

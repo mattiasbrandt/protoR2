@@ -18,6 +18,14 @@ inputs:
       the change turns on none of the native, analysis and tooling classes).
     required: false
     default: ''
+  board:
+    description: >-
+      An env whose platform this job loads (`artoo_esp32`, `firebeetle2`), in
+      `pool`: a firmware build, or `pio check`, which loads the platform too.
+      Its platform's penv is created and pinned first. Empty for a job that
+      loads no ESP32 platform.
+    required: false
+    default: ''
   cache-name:
     description: >-
       Names this job's cache entry inside the pool. Two jobs on one core dir
@@ -60,14 +68,15 @@ runs:
         cache-dependency-path: tools/requirements.txt
 
     - name: 📦 Install PlatformIO
-      # Pinned to the core the tree is verified with. An unpinned install
-      # picked up PlatformIO 6.2.0 on 2026-09-06, whose tool-scons 4.11
-      # fails every env at the link step with "No module named
-      # 'SCons.Tool.FortranCommon'"; 6.1.19 with tool-scons 4.8 links all
-      # of them. Bump deliberately, with a green run, not by drift.
+      # Pinned to the core the tree is verified with, the newest stable
+      # `platformio` release (PyPI, 2027-01-01). Platform 55.03.313 needs 6.2
+      # or newer. An unpinned install once picked up a Core whose SCons the
+      # platform of the day could not link with ("No module named
+      # 'SCons.Tool.FortranCommon'", 2026-09-06), so bump deliberately, with
+      # a green run, not by drift; `make outdated` lists a newer release.
       if: inputs.pool != ''
       shell: bash
-      run: pip install platformio==6.1.19
+      run: pip install platformio==6.2.0
 
     - name: 📦 Install Python tools
       # Always: the drift checks run on every change, including a
@@ -86,34 +95,39 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ${{ steps.pool.outputs.core-dir }}
-        key: ${{ runner.os }}-pio-v1-py${{ steps.python.outputs.python-version }}-${{ inputs.pool }}-${{ inputs.cache-name }}-${{ hashFiles('platformio.ini') }}
-        restore-keys: ${{ runner.os }}-pio-v1-py${{ steps.python.outputs.python-version }}-${{ inputs.pool }}-${{ inputs.cache-name }}-
+        # v2 (#696): a v1 entry holds platform 55.03.37 or 55.03.311 and a
+        # penv on Core 6.1.19, which restore-keys would otherwise bring back.
+        key: ${{ runner.os }}-pio-v2-py${{ steps.python.outputs.python-version }}-${{ inputs.pool }}-${{ inputs.cache-name }}-${{ hashFiles('platformio.ini') }}
+        restore-keys: ${{ runner.os }}-pio-v2-py${{ steps.python.outputs.python-version }}-${{ inputs.pool }}-${{ inputs.cache-name }}-
 
-    - name: 📌 Pin the ESP32-P4 penv's PlatformIO Core
-      # The P4 platform (pioarduino 55.03.311, builder/penv_setup.py) builds
-      # inside its own ~/.platformio-p4/penv, created on first use with
-      # `uv pip install --upgrade "pioarduino>=6.1.19"`. That resolved to
-      # Core 6.2.0 from 2026-09-15, whose tool-scons 4.11.1 fails the P4
-      # link with "No module named 'SCons.Tool.FortranCommon'"; every
-      # Verification run was red from then until this step (#473). On a cold
-      # runner the penv is created inside the build, after the build lock's
-      # penv check has passed, so it has to exist and be pinned before then.
-      # `pio pkg install -e` installs the platform and runs its package
-      # configuration, which creates the penv, without building. The penv
-      # is a uv venv with no pip, and the platform reads the `pioarduino`
-      # dist, so the pin goes through the penv's own uv on that dist. Once
-      # it holds 6.1.19, ">=6.1.19" is satisfied and nothing upgrades it.
-      # A restored cache already holds the pinned penv; the step re-pins it
-      # anyway, which is a no-op then and costs seconds.
-      if: inputs.pool == 'p4'
+    - name: 📌 Pin the penv's PlatformIO Core
+      # The platform (pioarduino 55.03.313, builder/penv_setup.py) builds
+      # inside its own <core dir>/penv, created on first use with
+      # `uv pip install --upgrade "pioarduino>=6.2.0"`, which takes whatever
+      # pioarduino release is newest that day. tools/pio_lock.py refuses a
+      # build in a penv on any Core but the one it pins, so the penv is pinned
+      # to that same version here. On a cold runner the penv is created inside
+      # the build, after the build lock's penv check has passed, so it has to
+      # exist and be pinned before then (#473). `pio pkg install -e` installs
+      # the platform and runs its package configuration, which creates the
+      # penv, without building. The penv is a uv venv with no pip, and the
+      # platform reads the `pioarduino` dist, so the pin goes through the
+      # penv's own uv on that dist. Once it holds the pin, ">=6.2.0" is
+      # satisfied and nothing upgrades it. Every job that names a `board`
+      # pins, on either pool: both boards run the same platform. A restored
+      # cache already holds the
+      # pinned penv; the step re-pins it anyway, which is a no-op then and
+      # costs seconds. The version moves with PINNED_PIO_VERSION.
+      if: inputs.pool != '' && inputs.board != ''
       shell: bash
       env:
         PLATFORMIO_CORE_DIR: ${{ steps.pool.outputs.core-dir }}
+        BOARD: ${{ inputs.board }}
       run: |
         penv="$PLATFORMIO_CORE_DIR/penv"
-        pio pkg install -e firebeetle2
+        pio pkg install -e "$BOARD"
         "$penv/bin/uv" pip install --python "$penv/bin/python" \
-          --reinstall-package pioarduino pioarduino==6.1.19
+          --reinstall-package pioarduino pioarduino==6.2.2
         grep -m1 '^VERSION' "$penv"/lib/python*/site-packages/platformio/__init__.py
 
     # Pinned to the bench's own (node --version, 2026-10-06), as Python is.

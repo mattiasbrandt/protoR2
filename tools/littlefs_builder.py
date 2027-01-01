@@ -7,9 +7,8 @@ exactly as the platform's `build_fs_image()` (builder/main.py) does, so the
 geometry, the mount handling, the file order and the writer live here, once.
 
 What is read and what is restated. The `LittleFS(...)` call is parsed out of
-the installed builder: its `mount` argument is taken from it (the two pins this
-project builds disagree), and every other argument must equal
-EXPECTED_LITTLEFS, or the caller refuses to write. The writer restates the
+the installed builder, and every argument must equal EXPECTED_LITTLEFS, or the
+caller refuses to write. The writer restates the
 rest of build_fs_image - the 4-byte `t` mtime attribute on every entry and the
 block count it derives - and image_expression_problems() checks the builder
 still does both, so a platform update that changes either is a failure rather
@@ -24,11 +23,15 @@ import ast
 import os
 from pathlib import Path
 
-# Arguments of build_fs_image's LittleFS(...) that are the same on both pins.
+# Arguments of build_fs_image's LittleFS(...), the same on both boards' pin.
 # A name is an expression in the builder; a literal is the value it passes.
 # block_size is the partition's FS_BLOCK, which defaults to 4096, and
 # cache_size follows it. disk_version is (major << 16) | minor, default 2.1.
-# `mount` is not in this table: the pins disagree, and it is read per pin.
+# mount=False, then fs.format() and fs.mount(): platform 55.03.313 formats a
+# fresh instance. 55.03.37 passed mount=True and let the library format when
+# that first mount failed; this writer followed both while the two boards'
+# pins differed, and dropped the mounted form when both moved to 55.03.313
+# (#696).
 EXPECTED_LITTLEFS = {
     "block_size": "block_size",
     "block_count": "block_count",
@@ -39,6 +42,7 @@ EXPECTED_LITTLEFS = {
     "block_cycles": 500,
     "name_max": 64,
     "disk_version": "disk_version",
+    "mount": False,
 }
 
 # The rest of build_fs_image that write_image() restates: the block count it
@@ -70,27 +74,21 @@ def _build_fs_image(source):
 
 
 def littlefs_call(source):
-    """Read build_fs_image's LittleFS(...) call: return (mount, problems).
-
-    `mount` is the call's own LittleFS(mount=...). artoo's 55.03.37 passes
-    mount=True and never calls format(); the library formats when that first
-    mount fails. The P4 pin passes mount=False and then calls format() and
-    mount(). `problems` lists, as readable lines, every way the call differs
-    from what write_image() writes; empty when they agree.
-    """
+    """Read build_fs_image's LittleFS(...) call: every way it differs from what
+    write_image() writes, as readable lines; empty when they agree."""
     func, problem = _build_fs_image(source)
     if func is None:
-        return None, [problem]
+        return [problem]
     calls = [
         node for node in ast.walk(func)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "LittleFS"
     ]
     if len(calls) != 1:
-        return None, ["build_fs_image() makes %d LittleFS() calls" % len(calls)]
+        return ["build_fs_image() makes %d LittleFS() calls" % len(calls)]
     found = {}
     for keyword in calls[0].keywords:
         if keyword.arg is None:
-            return None, ["LittleFS() call has a positional argument"]
+            return ["LittleFS() call has a positional argument"]
         value = keyword.value
         if isinstance(value, ast.Constant):
             found[keyword.arg] = value.value
@@ -105,22 +103,15 @@ def littlefs_call(source):
     ]
     problems += [
         "LittleFS(%s=...) is not written by this writer" % name
-        for name in sorted(set(found) - set(EXPECTED_LITTLEFS) - {"mount"})
+        for name in sorted(set(found) - set(EXPECTED_LITTLEFS))
     ]
-    mount = found.get("mount", "<absent>")
     body = {ast.unparse(node) for node in ast.walk(func) if isinstance(node, ast.expr)}
-    if mount is True:
-        if "fs.format()" in body:
-            problems.append("LittleFS(mount=True) and build_fs_image() also calls fs.format()")
-    elif mount is False:
-        problems += [
-            "LittleFS(mount=False) but build_fs_image() has no `%s`" % expr
-            for expr in ("fs.format()", "fs.mount()")
-            if expr not in body
-        ]
-    else:
-        problems.append("LittleFS(mount=%r) is neither True nor False" % (mount,))
-    return (mount if mount in (True, False) else None), problems
+    problems += [
+        "build_fs_image() has no `%s` after LittleFS(mount=False)" % expr
+        for expr in ("fs.format()", "fs.mount()")
+        if expr not in body
+    ]
+    return problems
 
 
 def image_expression_problems(source):
@@ -187,24 +178,23 @@ def disk_version(raw):
 def geometry(block_size, block_count, disk_version):
     """The LittleFS(...) keyword arguments build_fs_image passes, but `mount`."""
     arguments = dict(EXPECTED_LITTLEFS)
+    del arguments["mount"]
     arguments.update(block_size=block_size, block_count=block_count,
                      cache_size=block_size, disk_version=disk_version)
     return arguments
 
 
-def write_image(source, block_size, block_count, disk_version, mount, order):
+def write_image(source, block_size, block_count, disk_version, order):
     """Image `source` the way build_fs_image() does, in `order`, and return the
-    mounted LittleFS. `mount` is the pin's own LittleFS(mount=...): mounted, the
-    library formats the blank buffer when the first mount fails; unmounted, the
-    builder formats and mounts a fresh instance, and so does this. Every
-    directory and file carries the `t` attribute the builder sets."""
+    mounted LittleFS: a fresh unmounted instance, formatted and then mounted, as
+    the builder makes it. Every directory and file carries the `t` attribute the
+    builder sets."""
     from littlefs import LittleFS
 
     source = Path(source)
-    fs = LittleFS(mount=mount, **geometry(block_size, block_count, disk_version))
-    if not mount:
-        fs.format()
-        fs.mount()
+    fs = LittleFS(mount=False, **geometry(block_size, block_count, disk_version))
+    fs.format()
+    fs.mount()
     for item in ordered_entries(source, order):
         rel = item.relative_to(source).as_posix()
         if item.is_dir():

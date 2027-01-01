@@ -287,7 +287,7 @@ def split_insn(line: str):
 
 class Function:
     __slots__ = ("addr", "name", "frame", "frame_kind", "calls", "indirect", "src",
-                 "decoded", "refs")
+                 "decoded", "refs", "loads")
 
     def __init__(self, addr: int, name: str):
         self.addr = addr
@@ -303,6 +303,10 @@ class Function:
         # literal's value, a RISC-V operand objdump resolves after `#`. What
         # `Image.stitch_pointer_calls()` finds a pointer's callers by.
         self.refs: set[int] = set()
+        # The offsets of this body's Xtensa `l32i`/`l32i.n` loads, whatever the
+        # base register: the rows of a table of pointers it can load, for
+        # `Image.stitch_pointer_table_calls()`. Not collected on RISC-V.
+        self.loads: set[int] = set()
 
 
 class Image:
@@ -465,7 +469,12 @@ class Image:
         return self._empty_sections
 
     def table_entries(self, table: str) -> list[int]:
-        """Function entries held by one data object in the image, in order.
+        """Function entries held by one data object in the image, in order."""
+        return [entry for _offset, entry in self.table_rows(table)]
+
+    def table_rows(self, table: str) -> list[tuple[int, int]]:
+        """(byte offset in the object, function entry) for every row of one
+        data object that holds a function entry, in order.
 
         A dispatch table is an array of rows in read-only data, and a row's
         function pointer is a word equal to some function's entry address. So
@@ -510,14 +519,14 @@ class Image:
                 continue
             for offset, value in enumerate(raw):
                 data[at + offset] = value
-        entries = []
+        rows = []
         for at in range(addr, addr + size, 4):
             if any(at + i not in data for i in range(4)):
                 raise Fatal(f"objdump -s did not cover {table} at 0x{at:08x}")
             word = int.from_bytes(bytes(data[at + i] for i in range(4)), "little")
             if word in self.funcs:
-                entries.append(word)
-        return entries
+                rows.append((at - addr, word))
+        return rows
 
     def stitch_table(self, caller: str, table: str) -> list[Function]:
         """Add a call edge from `caller` to every function `table` holds.
@@ -585,6 +594,49 @@ class Image:
         callee, Fatal when the pointer's name is ambiguous or nothing in the
         image calls through it - the recipe no longer describes the image.
         """
+        targets: list[int] = []
+        for name in callees:
+            hit = self.by_name(name)
+            if not hit:
+                raise KeyError(name)
+            targets.extend(fn.addr for fn in hit)
+        return self._stitch_through(pointer, targets)
+
+    def stitch_pointer_table_calls(self, pointer: str, table: str) -> list[Function]:
+        """Add a call edge from every function that calls through `pointer` to
+        the rows of `table` that function can load.
+
+        For a pointer the program sets at run time to a table of function
+        pointers, which a closed library loads and calls through at many
+        offsets: the WiFi OS adapter, `g_osi_funcs_p`, which esp_wifi_init()
+        points at `g_wifi_osi_funcs` (esp_wifi's esp_adapter.c) and libnet80211
+        calls through for every OS service. A call site picks its row as
+        `l32i aN, <base>, <row offset>` after loading the table's address
+        through the pointer, so a caller gets the rows whose byte offset is the
+        immediate of any `l32i`/`l32i.n` in its body (Function.loads, read
+        whatever the base register). Registers are not traced: the same number
+        may be a field of another struct, which only adds rows, the safe
+        direction for a floor. A caller that loads no row's offset keeps every
+        row. The filter assumes a row is picked by a constant offset from the
+        table's base. In the artoo-esp32 image of platform 55.03.313 none of
+        the callers adds to the base before its loads (a straight-line scan,
+        copies followed, #696); a library that indexes the table would need
+        every row again. Callers are found as in stitch_pointer_calls(), and
+        the rows are read from the table by table_rows(). Raises as that does,
+        and Fatal when the table holds no function entry.
+        """
+        rows = self.table_rows(table)
+        if not rows:
+            raise Fatal(f"{table} holds no function entry; it is not a table of pointers")
+        every = [entry for _offset, entry in rows]
+
+        def rows_for(fn: Function) -> list[int]:
+            loaded = [entry for offset, entry in rows if offset in fn.loads]
+            return loaded or every
+
+        return self._stitch_through(pointer, rows_for)
+
+    def _pointer_callers(self, pointer: str) -> list[Function]:
         found = self._data_objects().get(pointer)
         if not found:
             raise KeyError(pointer)
@@ -592,20 +644,20 @@ class Image:
             raise Fatal(f"{len(found)} data objects are named {pointer} in {self.elf}; "
                         "a stitched pointer must name one")
         addr = found[0][0]
-        targets: list[Function] = []
-        for name in callees:
-            hit = self.by_name(name)
-            if not hit:
-                raise KeyError(name)
-            targets.extend(hit)
         callers = [fn for fn in self.funcs.values() if addr in fn.refs and fn.indirect]
         if not callers:
             raise Fatal(f"nothing in {self.elf} calls through {pointer}; "
                         "the stitch no longer describes this image")
-        for fn in callers:
-            for target in targets:
-                fn.calls.append((target.addr, f"stitched via {pointer}", None))
         return sorted(callers, key=lambda f: f.addr)
+
+    def _stitch_through(self, pointer: str, targets) -> list[Function]:
+        """Add edges from each caller through `pointer` to `targets`: a list of
+        entry addresses, or a function from the caller to its list."""
+        callers = self._pointer_callers(pointer)
+        for fn in callers:
+            for target in (targets(fn) if callable(targets) else targets):
+                fn.calls.append((target, f"stitched via {pointer}", None))
+        return callers
 
     def drop_infeasible_calls(self, caller: str, callees: list[str]) -> list[tuple[str, str]]:
         """Remove the call edges from `caller` to each of `callees`.
@@ -1370,6 +1422,12 @@ class Image:
 
     # -- control flow -------------------------------------------------------
     def _xtensa_flow(self, fn, pc, mnem, ops, srcline, pending_lit) -> None:
+        if mnem in ("l32i", "l32i.n"):
+            # objdump prints the offset in decimal or as 0x hex.
+            m = re.match(r"^a\d+,\s*a\d+,\s*" + IMM_RE + r"$", ops.strip())
+            if m:
+                fn.loads.add(parse_imm(m.group(1)))
+            return
         if mnem == "l32r":
             m = re.match(r"^(a\d+),", ops)
             val = L32R_VALUE_RE.search(ops)
@@ -1572,7 +1630,20 @@ class ArchiveBodies:
 
 
 def resolve_archive_dir(env: str) -> Path:
-    """The framework archives the env's image is linked from."""
+    """The framework archives the env's image is linked from.
+
+    The libs directory is NOT always the platform name. The ESP32-P4 links
+    `esp32p4_es`, a silicon-revision variant selected by
+    CONFIG_ESP32P4_SELECTS_REV_LESS_V3, while a stale `esp32p4` sits beside it.
+    tools/check_framework_envelope.py once derived the directory from the
+    platform key, so every P4 check read a months-old file carrying stock
+    values and reported overrides as violated on a correctly built image. The
+    registry (tools/build_budgets.json) declares the directory explicitly
+    (`libs_dir`) for the same reason it declares `core_dir`: it is a platform
+    fact, and guessing it produces a confident wrong answer. Walking the wrong
+    directory's archives here would size closed bodies from another chip
+    variant's build.
+    """
     budgets = json.loads(BUDGETS.read_text())
     platform, rec = "esp32", budgets["platforms"]["esp32"]
     for name, r in budgets["platforms"].items():

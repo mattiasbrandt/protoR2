@@ -97,8 +97,7 @@ jobs:
         #
         # Each chip target has its own PlatformIO core dir, as in the
         # Makefile and verification.yml: `pool` picks it in the shared setup
-        # (classic ~/.platformio, p4 ~/.platformio-p4, a different pioarduino
-        # platform version), and `cache` names Verification's board job whose
+        # (classic ~/.platformio, p4 ~/.platformio-p4), and `cache` names Verification's board job whose
         # cache entry this build restores.
         include:
           - env: artoo_esp32
@@ -116,14 +115,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # Python, PlatformIO 6.1.19, the Python tools, Node with esbuild on
-      # PATH, zopfli, the cache and, for the P4, the penv pin: the same setup
+      # Python, the pinned PlatformIO, the Python tools, Node with esbuild on
+      # PATH, zopfli, the cache and the penv pin: the same setup
       # Verification builds on (#473). `cache` matches Verification's board
       # job, so a tag build restores the cache that job saved.
       - name: 🧰 Set up the build
         uses: ./.github/actions/setup
         with:
           pool: ${{ matrix.pool }}
+          board: ${{ matrix.env }}
           cache-name: ${{ matrix.cache }}
 
       # No secrets.h is provisioned here on purpose: release binaries must be

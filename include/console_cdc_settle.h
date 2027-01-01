@@ -11,8 +11,9 @@
 // (re)attach -- reset the line editor and reprint the banner.
 //
 // WHY THE HOLD-OFF EXISTS, read from the vendor driver, not assumed. On the
-// FireBeetle 2 `Serial` is HWCDC (~/.platformio-p4/.../cores/esp32/HWCDC.cpp,
-// stock arduino-esp32 3.3.11). `Serial` as a bool is isCDC_Connected(), and
+// FireBeetle 2 `Serial` is HWCDC (cores/esp32/HWCDC.cpp, as read in stock
+// arduino-esp32 3.3.11; see the 3.3.13 note below). `Serial` as a bool is
+// isCDC_Connected(), and
 // while the SOF watchdog says a host is plugged but the driver's `connected`
 // latch is still false -- which is the state right after the host's bus
 // reset -- EVERY call to it arms the IN-empty interrupt and calls
@@ -29,6 +30,14 @@
 // that is dead: `connected` is not a TX-liveness signal, which is why nothing
 // downstream of this unit can be trusted to notice the wedge and why it is
 // prevented here rather than recovered from later.
+//
+// 3.3.13 NOTE (#696). In arduino-esp32 3.3.13, the core both boards now build
+// with, isCDC_Connected() no longer calls usb_serial_jtag_ll_txfifo_flush(): it
+// re-arms IN-empty, reads the bus-reset state and decides from IN-token
+// timing, and its comment says it no longer flushes because that ACK looked
+// like the host opening the port. The wedge above was measured on 3.3.11.
+// Whether the hold-off is still needed on 3.3.13 has not been measured; it is
+// kept unchanged until a board shows it (#695).
 //
 // WHAT THE HOLD-OFF IS. On a genuine plugged false->true edge the Console task
 // makes no HWCDC call for CONSOLE_CDC_SETTLE_MS: no `Serial` as bool, no

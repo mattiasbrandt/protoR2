@@ -26,10 +26,9 @@ The LittleFS geometry is read from the installed platform builder for the
 env's own pin (`builder/main.py`, `build_fs_image`, its `LittleFS(...)`
 call). The unversioned `platforms/espressif32` directory is whichever pin
 was installed last, so it is not consulted unless its `.piopm` uri is this
-env's. The two pins disagree on `mount`: artoo's 55.03.37 constructs mounted
-and the library formats the blank image when that mount fails; the P4 pin
-constructs unmounted, then formats and mounts. A call whose other arguments
-are not the ones this script writes fails the run, with the builder path.
+env's. It constructs unmounted, then formats and mounts. A call whose
+arguments are not the ones this script writes fails the run, with the
+builder path.
 `littlefs` comes from that env's PlatformIO environment. A missing import
 exits with the path it tried; it does not fall through to system Python.
 
@@ -78,7 +77,6 @@ _REENC_ENV = "FS_PRICE_REEXEC"
 class PlatformLittleFS:
     """The installed builder this env's pin actually images with."""
 
-    mount: bool
     version: str
     builder: Path
 
@@ -212,19 +210,14 @@ def platform_dir_for_url(platforms_dir: Path, url: str) -> Path:
     die(f"more than one installed platform matches {url}: {joined}")
 
 
-def littlefs_mount(source: str, origin: str = "the platform builder") -> bool:
-    """Return build_fs_image's LittleFS(mount=...), or exit when the call drifted.
-
-    Both pins pass the same geometry and disagree only on mount. artoo's
-    55.03.37 passes mount=True and never calls format(); the library formats
-    when that first mount fails. The P4 pin passes mount=False and then calls
-    format() and mount(). Anything else is a builder this script would image
-    differently from, so the run stops. The reading is tools/littlefs_builder.py's.
+def check_littlefs_call(source: str, origin: str = "the platform builder") -> None:
+    """Exit when build_fs_image's LittleFS(...) call is not the one this script
+    writes: a builder it would image differently from. The reading is
+    tools/littlefs_builder.py's.
     """
-    mount, problems = littlefs_call(source)
+    problems = littlefs_call(source)
     if problems:
         die(f"{origin} LittleFS call does not match this pricer:\n  " + "\n  ".join(problems))
-    return mount
 
 
 def platform_littlefs(env_name: str) -> PlatformLittleFS:
@@ -246,11 +239,11 @@ def platform_littlefs(env_name: str) -> PlatformLittleFS:
     if not version:
         die(f"{directory / 'platform.json'} has no version")
     source = builder.read_text(encoding="utf-8")
-    mount = littlefs_mount(source, str(builder))
+    check_littlefs_call(source, str(builder))
     drift = image_expression_problems(source)
     if drift:
         die(f"{builder} does not match this pricer:\n  " + "\n  ".join(drift))
-    return PlatformLittleFS(mount=mount, version=version, builder=builder)
+    return PlatformLittleFS(version=version, builder=builder)
 
 
 def penv_python(env_name: str) -> Path:
@@ -291,14 +284,14 @@ def ensure_littlefs(env_name: str):
     os.execv(str(python), [str(python), *sys.argv])
 
 
-def image_directory(source: Path, block_count: int, order: str, disk_version: int, mount: bool) -> tuple[int, int]:
+def image_directory(source: Path, block_count: int, order: str, disk_version: int) -> tuple[int, int]:
     """Write `source` and return (written non-0xFF blocks, lfs_fs_size).
 
     Caller has already run ensure_littlefs, so the import inside write_image is
-    the PlatformIO one. `mount` is the pin's own LittleFS(mount=...).
+    the PlatformIO one.
     """
     block = LITTLEFS_BLOCK_SIZE
-    fs = write_image(source, block, block_count, disk_version, mount, order)
+    fs = write_image(source, block, block_count, disk_version, order)
     raw = bytes(fs.context.buffer)
     written = sum(
         1
@@ -326,14 +319,13 @@ def measure(source: Path, env_name: str, order: str) -> dict:
     built = platform_littlefs(env_name)
     blocks, csv_path = partition_blocks(env_name)
     version = disk_version_for(resolved_env(env_name))
-    written, fs_size = image_directory(source, blocks, order, version, built.mount)
+    written, fs_size = image_directory(source, blocks, order, version)
     rows = file_rows(source)
     return {
         "path": source,
         "env": env_name,
         "order": order,
         "platform_version": built.version,
-        "littlefs_mount": built.mount,
         "partition_blocks": blocks,
         "partition_csv": csv_path.relative_to(ROOT).as_posix(),
         "block_size": LITTLEFS_BLOCK_SIZE,
@@ -351,7 +343,6 @@ def format_report(report: dict) -> str:
         f"env: {report['env']}",
         f"order: {report['order']}",
         f"platform_version: {report['platform_version']}",
-        f"littlefs_mount: {str(report['littlefs_mount']).lower()}",
         f"partition_csv: {report['partition_csv']}",
         f"partition_blocks: {report['partition_blocks']}",
         f"block_size: {report['block_size']}",

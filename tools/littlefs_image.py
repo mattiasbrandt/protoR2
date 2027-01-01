@@ -51,14 +51,13 @@ IMAGE_ORDER = "size"
 
 
 def read_platform_builder(builder_source):
-    """Return (mount, drift) for the platform's build_fs_image(): its own
-    LittleFS(mount=...), and every way it differs from what write_ordered_image()
-    writes, as readable lines (empty when they agree)."""
-    mount, drift = littlefs_builder.littlefs_call(builder_source)
-    return mount, drift + littlefs_builder.image_expression_problems(builder_source)
+    """Every way the platform's build_fs_image() differs from what
+    write_ordered_image() writes, as readable lines (empty when they agree)."""
+    return (littlefs_builder.littlefs_call(builder_source)
+            + littlefs_builder.image_expression_problems(builder_source))
 
 
-def write_ordered_image(stage_dir, fs_size, block_size, disk_version, mount):
+def write_ordered_image(stage_dir, fs_size, block_size, disk_version):
     """Return the LittleFS image of `stage_dir`, written largest file first
     whatever order the host lists the directory in.
 
@@ -66,8 +65,7 @@ def write_ordered_image(stage_dir, fs_size, block_size, disk_version, mount):
     writes in Path.rglob order, which is the host filesystem's directory
     listing - creation order on btrfs, the reverse on tmpfs, hash order on
     ext4 - so one stage imaged to different bytes, and a different block
-    count, on different hosts. `mount` is the platform's own LittleFS(mount=...)
-    (the two pins differ; tools/littlefs_builder.py write_image()).
+    count, on different hosts.
 
     The image must mount on the droid, so it is mounted again here from its
     bytes, with the same geometry, and every file read back at its size before
@@ -76,7 +74,7 @@ def write_ordered_image(stage_dir, fs_size, block_size, disk_version, mount):
     from littlefs import LittleFS, UserContext  # the platform's penv provides it at build time
 
     block_count = fs_size // block_size
-    fs = littlefs_builder.write_image(stage_dir, block_size, block_count, disk_version, mount, IMAGE_ORDER)
+    fs = littlefs_builder.write_image(stage_dir, block_size, block_count, disk_version, IMAGE_ORDER)
     image = bytes(fs.context.buffer)
     check = LittleFS(context=UserContext(buffer=bytearray(image)), mount=True,
                      **littlefs_builder.geometry(block_size, block_count, disk_version))
@@ -109,13 +107,13 @@ def _rewrite_image_in_order(target, source, env):
     stage in the fixed order, replacing the platform's host-ordered copy."""
     builder = os.path.join(env.PioPlatform().get_dir(), "builder", "main.py")
     with open(builder, "r", encoding="utf-8") as fh:
-        mount, drift = read_platform_builder(fh.read())
+        drift = read_platform_builder(fh.read())
     if drift:
         print("[littlefs_image] the platform's filesystem image builder (%s) no longer "
               "matches the ordered writer:\n  %s" % (builder, "\n  ".join(drift)))
         return 1
     image = write_ordered_image(
-        str(source[0]), env["FS_SIZE"], env.get("FS_BLOCK", 4096), _littlefs_disk_version(env), mount
+        str(source[0]), env["FS_SIZE"], env.get("FS_BLOCK", 4096), _littlefs_disk_version(env)
     )
     with open(str(target[0]), "wb") as fh:
         fh.write(image)

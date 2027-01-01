@@ -136,28 +136,31 @@ def resolved_sdkconfig_path(env: str, core: Path | None = None) -> Path:
     path depends on which platform the env belongs to - reading the artoo core
     dir while checking a P4 env would silently check the wrong libs.
 
-    The libs directory is NOT always the platform name. The ESP32-P4 links
-    `esp32p4_es`, a silicon-revision variant selected by
-    CONFIG_ESP32P4_SELECTS_REV_LESS_V3, while a stale `esp32p4` sits beside it. This
-    function used to derive the directory from the platform key, so every P4 check
-    read a months-old file carrying stock values and reported overrides as violated
-    on a correctly built image. The registry declares the directory explicitly
-    (`libs_dir`) for the same reason it declares `core_dir`: it is a platform fact,
-    and guessing it produces a confident wrong answer.
+    The file is the libs package's top-level `sdkconfig`, not the one in the
+    chip's directory. pioarduino's idf_lib_copy() (builder/frameworks/espidf.py,
+    55.03.313) copies the project's resolved `sdkconfig.<env>` to both once the
+    rebuilt archives are in place, then puts the chip directory's copy back to
+    the stock template (restore_arduino_sdkconfig_template(), with the stock
+    file's mtime) when the build ends. The top-level copy stays: it is
+    pioarduino's own "these libs were rebuilt" marker
+    (flag_any_custom_sdkconfig in builder/frameworks/arduino.py), and the
+    reinstall that starts every rebuild removes it with the rest of the
+    package, so an unfinished rebuild leaves no file rather than a stale one.
+    Reading the chip directory's copy on 55.03.313 checks the stock values and
+    reports every override as violated on a correctly built image (#696).
     """
     budgets = json.loads(BUDGETS.read_text())
     platforms = budgets.get("platforms", {})
 
-    chip, core_dir = "esp32", "~/.platformio"
-    for name, spec in platforms.items():
+    core_dir = "~/.platformio"
+    for spec in platforms.values():
         if env in spec.get("envs", []):
-            chip = spec.get("libs_dir", name)
             core_dir = spec.get("core_dir", core_dir)
             break
 
     if core is None:
         core = Path(os.path.expanduser(core_dir))
-    return core / "packages" / "framework-arduinoespressif32-libs" / chip / "sdkconfig"
+    return core / "packages" / "framework-arduinoespressif32-libs" / "sdkconfig"
 
 
 def actual_value(resolved: str, key: str) -> str:

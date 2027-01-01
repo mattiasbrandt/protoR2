@@ -52,13 +52,15 @@ OTA_HOST_PORT ?= 32320
 RESOLVE_PORT = python3 tools/resolve_upload_port.py --origin '$(origin UPLOAD_PORT)'
 
 # ── Toolchain isolation: artoo-esp32 vs ESP32-P4 ─────────────────────────────
-# The two chip targets pin different pioarduino platform versions, and those
-# versions require *different versions of the same packages*
-# (framework-arduinoespressif32 3.3.7 vs 3.3.11, tool-esptoolpy 5.1.2 vs 5.3.0,
-# tool-cppcheck 2.11.0 vs 2.20.1). PlatformIO installs packages into
-# unversioned directories under its core dir, so a shared core dir means every
-# switch between the targets swaps the whole Arduino core in place — slow when
-# serialized, and corrupting when two builds overlap.
+# Both chip targets pin the same pioarduino platform, but each rebuilds the one
+# framework-arduinoespressif32-libs package under its core dir for its own chip
+# (custom_sdkconfig). pioarduino reinstalls that whole package whenever the
+# project's sdkconfig.defaults stamp does not match the env being built, and the
+# stamp's hash includes the chip (matching_custom_sdkconfig() and
+# check_reinstall_frwrk() in builder/frameworks/arduino.py, 55.03.313). So a
+# shared core dir means every switch between the targets deletes the other
+# chip's rebuilt libs and rebuilds them — slow when serialized, and corrupting
+# when two builds overlap.
 #
 # Each chip target therefore gets its own PLATFORMIO_CORE_DIR. The Makefile
 # selects it from BUILD_ENV using the explicit P4_ENVS list below; it does not
@@ -103,7 +105,7 @@ FLOCK := python3 tools/pio_lock.py
 
 -include user.mk
 
-.PHONY: all help build test test-web test-tools check precheck check-ascii check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
+.PHONY: all help build test test-web test-tools check precheck check-ascii check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift outdated check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
         flash-monitor \
         setup setup-wifi clean monitor console bench-rows bench-auto check-deps
 
@@ -267,6 +269,9 @@ check-color-drift: ## Check that no surface paints with a color :root has not
 # report-never-rewrite shape (#439). To regenerate: python3 tools/generate_servo_motion.py
 check-servo-motion-drift: ## Check the generated servo motion planners against docs/servo-motion.yaml
 	python3 tools/check_servo_motion_drift.py
+
+outdated: ## List each platform, library and PlatformIO pin beside its newest release (reports only; run before a release)
+	python3 tools/outdated.py
 
 check-build-budgets: ## Verify all supported envs stay within flash/RAM budgets
 	$(FLOCK) python3 tools/check_build_budgets.py
