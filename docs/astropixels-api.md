@@ -128,8 +128,9 @@ ring could not be allocated at boot.
 
 ### `POST /api/reboot`
 
-Restarts the dome about half a second after answering `ok`. Subject to the
-Origin rule.
+Restarts the dome about half a second after answering `ok`. Answers `busy`,
+and does not restart, when the dome could not take the request; ask again.
+Subject to the Origin rule.
 
 ## Firmware update
 

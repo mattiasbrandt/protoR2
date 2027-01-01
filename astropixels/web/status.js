@@ -26,6 +26,8 @@
 
   const render = (s) => {
     el("status-version").textContent = s.firmwareVersion;
+    // The reading is one line and may be cut; the whole version is its title.
+    el("status-version").title = s.firmwareVersion;
     el("status-uptime").textContent = uptime(s.uptimeMs);
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);
