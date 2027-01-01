@@ -601,8 +601,8 @@ serial logs as best-effort unless that build also deliberately funnels the
 framework log path through the project sink. Boot ROM and panic output can still
 write below the application logging layer.
 
-This caveat was checked against the pinned pioarduino platform `55.03.37`
-(arduino-esp32 `3.3.7`). Re-check Arduino core `log_printf` locking and
+This caveat was checked against the pinned pioarduino platform `55.03.313`
+(arduino-esp32 `3.3.13`). Re-check Arduino core `log_printf` locking and
 `HardwareSerial` debug-output behavior when changing the platform/framework pin.
 
 **A few framework log lines read `lu` or `zu` where a number belongs

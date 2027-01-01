@@ -1287,9 +1287,8 @@ Convenience aliases the variant defines, beyond what the silkscreen shows:
 ## PlatformIO Notes
 
 There is still **no DFRobot FireBeetle 2 ESP32-P4 board JSON** in
-pioarduino/platform-espressif32 as of release `55.03.311` (2026-07-24;
-re-checked 2026-08-21, still the latest release and still no DFRobot board
-JSON). Only
+pioarduino/platform-espressif32 as of release `55.03.313` (2026-11-17, the
+newest on ESP-IDF 5.5; re-checked 2027-01-01). Only
 generic and Espressif EV-board targets exist:
 
 | Board ID | `chip_variant` | `f_cpu` | Applies to this board? |
@@ -1299,7 +1298,7 @@ generic and Espressif EV-board targets exist:
 | `esp32-p4-evboard` | `esp32p4_es` | 360 MHz | Espressif EV board |
 | `esp32-p4_r3-evboard` | `esp32p4` | 400 MHz | Espressif EV board, v3.x |
 
-`55.03.311` bundles arduino-esp32 3.3.11 and ESP-IDF v5.5.5, so the
+`55.03.313` bundles arduino-esp32 3.3.13 and ESP-IDF v5.5.6, so the
 `dfrobot_firebeetle2_esp32p4` **variant** is present in the framework package
 even though no board JSON references it. Supply a project-local board definition
 to reach it.
@@ -1356,7 +1355,7 @@ Save as `boards/dfrobot_firebeetle2_esp32p4.json` in the project root:
 
 ```ini
 [env:firebeetle2_esp32p4]
-platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.311/platform-espressif32.zip
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip
 board = dfrobot_firebeetle2_esp32p4
 framework = arduino
 monitor_speed = 115200
@@ -1374,7 +1373,7 @@ ESP-IDF framework variant:
 
 ```ini
 [env:firebeetle2_esp32p4_idf]
-platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.311/platform-espressif32.zip
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip
 board = dfrobot_firebeetle2_esp32p4
 framework = espidf
 monitor_speed = 115200
@@ -1390,8 +1389,8 @@ Two items to verify on first build rather than assume:
 
 ## ESP-IDF Notes
 
-- Current stable is **v6.0.2**; the v5.5 LTS line is at **v5.5.5**. pioarduino
-  `55.03.311` bundles v5.5.5.
+- Current stable is **v6.1.1**; the v5.5 LTS line is at **v5.5.7**
+  (2027-01-01). pioarduino `55.03.313` bundles v5.5.6.
 - For **v3.x** silicon, ESP-IDF v5.5.3+ or v6.0+ is mandatory.
 - For the **v1.x** silicon on this board, set
   `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` in `sdkconfig`. The ESP-IDF default is

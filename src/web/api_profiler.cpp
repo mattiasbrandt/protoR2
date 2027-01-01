@@ -8,7 +8,7 @@
 //                       mode-scoped low-water marks, and (if CONFIG_HEAP_TASK_TRACKING)
 //                       per-task heap allocation stats.
 //
-// IDF 5.5 API usage (pioarduino 55.03.37 = IDF 5.5.2):
+// IDF 5.5 API usage (pioarduino 55.03.313 = IDF 5.5.6):
 //   Tier 1:
 //     heapReadInternalData()      - free, minimum, largest of the Internal Data
 //     heapReadInternalDataInfo()    Heap and its allocator counters; the mask is
