@@ -56,6 +56,16 @@ bool edgesDiffer(const DomeStatusEdges& a, const DomeStatusEdges& b) {
 char s_body[kDomeStatusJsonBytes];
 char s_line[LOG_LINE_MAX];
 
+// The payload goes out verbatim after "data: ", so a line break inside a log
+// line would end the event early and start new fields.
+void flattenLine(char* line) {
+    for (char* c = line; *c != '\0'; c++) {
+        if (*c == '\r' || *c == '\n') {
+            *c = ' ';
+        }
+    }
+}
+
 void eventsTask(void*) {
     DomeStatusEventClock clock = {};
     DomeStatusEdges sent = {};
@@ -97,6 +107,7 @@ void eventsTask(void*) {
 
         for (size_t i = 0; i < kDomeLogLinesPerTick && domeLogNextLine(&logCursor, s_line, sizeof(s_line));
              i++) {
+            flattenLine(s_line);
             webEventStreamBroadcast("log", s_line, nowMs);
         }
     }

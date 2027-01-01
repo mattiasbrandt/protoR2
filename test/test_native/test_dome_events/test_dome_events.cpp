@@ -3,8 +3,9 @@
 //
 // The dome's GET /api/events (astropixels/src/web/events.h): `status` goes out
 // when the snapshot changes, at most twice a second and at least every 5 s; a
-// third stream answers 503 `busy` before any upgrade; and a client that stops
-// reading is evicted by the deadline the body's stream uses.
+// third stream answers 503 `busy` before any upgrade. The eviction of a client
+// that stops reading is the body's broadcaster's (web_request_psychic.cpp),
+// which no host test reaches.
 // =============================================================================
 #include <unity.h>
 
@@ -99,22 +100,11 @@ void test_a_third_stream_answers_503_busy(void) {
     TEST_ASSERT_EQUAL_INT(0, second.sentCode);
 }
 
-void test_a_stalled_client_is_evicted_by_the_shared_deadline(void) {
-    TEST_ASSERT_EQUAL_UINT32(250, PA_SSE_SEND_DEADLINE_MS);
-    TEST_ASSERT_EQUAL_INT((int)WebEventSendVerdict::kContinue,
-                          (int)webEventSendDecide(WebEventWriteResult::kWouldBlock,
-                                                  PA_SSE_SEND_DEADLINE_MS - 1, PA_SSE_SEND_DEADLINE_MS));
-    TEST_ASSERT_EQUAL_INT((int)WebEventSendVerdict::kEvictDeadline,
-                          (int)webEventSendDecide(WebEventWriteResult::kWouldBlock,
-                                                  PA_SSE_SEND_DEADLINE_MS, PA_SSE_SEND_DEADLINE_MS));
-}
-
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_status_is_sent_on_change_at_most_twice_a_second);
     RUN_TEST(test_status_is_sent_at_least_every_5_s_without_a_change);
     RUN_TEST(test_a_change_after_a_quiet_spell_goes_out_at_once);
     RUN_TEST(test_a_third_stream_answers_503_busy);
-    RUN_TEST(test_a_stalled_client_is_evicted_by_the_shared_deadline);
     return UNITY_END();
 }
