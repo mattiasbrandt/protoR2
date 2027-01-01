@@ -668,12 +668,14 @@ void test_the_new_joins_own_failure_is_reported(void) {
     DomeNetState s = {};
     domeNetBegin(s, DomeWifiPosture::kStation, 0);
     domeNetRadioSet(s, true, "Garage", 0);
-    // Inside the settling time, with no success after it: reported when it ends.
+    // Inside the settling time a failure may be the stopped join's last word
+    // on the same network: dropped, not kept for later.
     domeNetOnEvent(s, failed("Garage", kDomeWifiReasonNoApFound), 400);
-    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
     domeNetTick(s, kDomeWifiJoinSettleMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+    // The new join's own failure comes after it: reported at once.
+    domeNetOnEvent(s, failed("Garage", kDomeWifiReasonNoApFound), 2500);
     TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNotFound, (int)s.lastError);
-    // After it: at once.
     domeNetOnEvent(s, failed("Garage", kDomeWifiReasonAuthFail), 5000);
     TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kWrongPassword, (int)s.lastError);
     // Asking a quiet station again keeps what it last reported until the new
@@ -719,6 +721,35 @@ void test_a_save_joins_when_the_posture_it_decides_is_not_the_live_one(void) {
     TEST_ASSERT_TRUE(domeNetSaveJoins(named, false, station, DomeWifiPosture::kRecovery));
     TEST_ASSERT_FALSE(domeNetSaveJoins(bodyOnly, false, station, DomeWifiPosture::kRecovery));
     TEST_ASSERT_FALSE(domeNetSaveJoins(apOnly, false, DomeWifiPosture::kAccessPoint, DomeWifiPosture::kRecovery));
+}
+
+void test_three_refused_sets_in_a_row_are_not_started_and_a_join_that_starts_clears_it(void) {
+    DomeNetState s = {};
+    domeNetBegin(s, DomeWifiPosture::kStation, 0);
+    uint32_t now = 0;
+    for (uint8_t i = 1; i < kDomeWifiRefusalsReported; i++) {
+        domeNetRadioSet(s, false, "Workshop", now);
+        TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+        now += kDomeWifiJoinAgainMs;
+        TEST_ASSERT_TRUE(domeNetTick(s, now).joinAgain);
+    }
+    domeNetRadioSet(s, false, "Workshop", now);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNotStarted, (int)s.lastError);
+    char text[kDomeWifiErrorTextMax];
+    domeWifiErrorText(s.lastError, s.lastReason, text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("not_started", text);
+    // Still asked every second.
+    TEST_ASSERT_TRUE(domeNetTick(s, now + kDomeWifiJoinAgainMs).joinAgain);
+    domeNetRadioSet(s, true, "Workshop", now + kDomeWifiJoinAgainMs);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)s.lastError);
+    // A refused access point is asked again too, but is no station's error.
+    DomeNetState ap = {};
+    domeNetBegin(ap, DomeWifiPosture::kAccessPoint, 0);
+    for (int i = 0; i < 5; i++) {
+        domeNetRadioSet(ap, false, "", (uint32_t)i * kDomeWifiJoinAgainMs);
+    }
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiError::kNone, (int)ap.lastError);
+    TEST_ASSERT_TRUE(domeNetTick(ap, 5 * kDomeWifiJoinAgainMs).joinAgain);
 }
 
 // --- Writing apx_net --------------------------------------------------------
@@ -828,6 +859,7 @@ int main(int, char**) {
     RUN_TEST(test_late_events_of_the_old_join_are_ignored);
     RUN_TEST(test_the_new_joins_own_failure_is_reported);
     RUN_TEST(test_recovery_to_the_own_network_keeps_the_address_and_the_flat_keys);
+    RUN_TEST(test_three_refused_sets_in_a_row_are_not_started_and_a_join_that_starts_clears_it);
     RUN_TEST(test_a_save_joins_when_the_posture_it_decides_is_not_the_live_one);
     RUN_TEST(test_no_interrupted_save_leaves_a_new_name_beside_the_old_password);
     RUN_TEST(test_a_failed_scan_says_so_and_is_not_asked_again_at_once);

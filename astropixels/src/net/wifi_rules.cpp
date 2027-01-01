@@ -178,6 +178,9 @@ void domeWifiErrorText(DomeWifiError error, uint8_t reason, char* out, size_t ou
         case DomeWifiError::kNoAddress:
             snprintf(out, outSize, "no_address");
             return;
+        case DomeWifiError::kNotStarted:
+            snprintf(out, outSize, "not_started");
+            return;
         case DomeWifiError::kOther:
         default:
             snprintf(out, outSize, "%u", (unsigned)reason);
@@ -203,26 +206,36 @@ DomeNetActions domeNetBegin(DomeNetState& s, DomeWifiPosture posture, uint32_t n
     s.lastStaEventMs = nowMs;
     s.joinSsid[0] = '\0';
     s.settling = false;
-    s.held = false;
+    s.refusals = 0;
     s.joinAgainArmed = false;
     changed(s);
     return a;
 }
 
 void domeNetRadioSet(DomeNetState& s, bool ok, const char* ssid, uint32_t nowMs) {
+    const bool station = s.posture == DomeWifiPosture::kStation;
     if (!ok) {
         s.joinAgainArmed = true;
         s.joinAgainAtMs = nowMs + kDomeWifiJoinAgainMs;
+        if (s.refusals < UINT8_MAX) {
+            s.refusals++;
+        }
+        if (station && s.refusals >= kDomeWifiRefusalsReported) {
+            setError(s, DomeWifiError::kNotStarted, 0);
+        }
         return;
     }
     s.joinAgainArmed = false;
-    if (s.posture != DomeWifiPosture::kStation) {
+    s.refusals = 0;
+    if (!station) {
         return;
+    }
+    if (s.lastError == DomeWifiError::kNotStarted) {
+        setError(s, DomeWifiError::kNone, 0);
     }
     copyText(s.joinSsid, ssid);
     s.settling = true;
     s.settleUntilMs = nowMs + kDomeWifiJoinSettleMs;
-    s.held = false;
     s.lastStaEventMs = nowMs;
 }
 
@@ -251,14 +264,12 @@ DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t n
         case DomeNetEventKind::kStaConnected:
             s.joined = true;
             s.joinedAtMs = nowMs;
-            // The new join is alive: whatever was held was the old one's.
+            // The new join is alive: what follows is its own.
             s.settling = false;
-            s.held = false;
             break;
         case DomeNetEventKind::kStaGotIp:
             s.joined = false;
             s.settling = false;
-            s.held = false;
             setIp(s, e.ip);
             setError(s, DomeWifiError::kNone, 0);
             if (s.everHadAddress) {
@@ -290,11 +301,8 @@ DomeNetActions domeNetOnEvent(DomeNetState& s, const DomeNetEvent& e, uint32_t n
             if (e.reason == kDomeWifiReasonAssocLeave) {
                 break;
             }
-            if (s.settling) {
-                s.held = true;
-                s.heldError = domeWifiErrorFromReason(e.reason);
-                s.heldReason = e.reason;
-            } else {
+            // While settling it may be the stopped join's last word.
+            if (!s.settling) {
                 setError(s, domeWifiErrorFromReason(e.reason), e.reason);
             }
             break;
@@ -315,10 +323,6 @@ DomeNetActions domeNetTick(DomeNetState& s, uint32_t nowMs) {
     }
     if (s.settling && (int32_t)(nowMs - s.settleUntilMs) >= 0) {
         s.settling = false;
-        if (s.held) {
-            s.held = false;
-            setError(s, s.heldError, s.heldReason);
-        }
     }
     if (s.posture != DomeWifiPosture::kStation || s.ip != 0 || s.joinAgainArmed) {
         return a;

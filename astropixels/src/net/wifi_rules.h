@@ -66,10 +66,15 @@ constexpr uint32_t kDomeWifiRetryQuietMs = 30000;
 // was still running, or the access point did not start - is asked again this
 // much later, with the settings as they are then, for as long as it takes.
 constexpr uint32_t kDomeWifiJoinAgainMs = 1000;
-// For this long after a join begins, a failure is held, not reported: the join
-// it stopped can still deliver its last events. One the new join does not
-// overtake with a success is reported when the time is up.
+// For this long after a join begins, a failure is dropped, not reported: the
+// join it stopped can still deliver its last events, and on the same network
+// their name cannot tell them apart. The new join posts its own failures:
+// each try scans and authenticates for longer than this.
 constexpr uint32_t kDomeWifiJoinSettleMs = 1000;
+// This many radio sets refused in a row are a lastError of their own,
+// not_started, so a builder sees why a station never joins. The dome keeps
+// asking every kDomeWifiJoinAgainMs.
+constexpr uint8_t kDomeWifiRefusalsReported = 3;
 
 // The ESP-IDF disconnect reasons this file names (wifi_err_reason_t,
 // esp_wifi_types_generic.h in the pinned framework). dome_net.cpp checks each
@@ -121,7 +126,7 @@ struct DomeWifiRadioPlan {
 DomeWifiRadioPlan domeWifiRadioPlan(const DomeNetSettings& settings, DomeWifiPosture posture);
 
 // lastError.
-enum class DomeWifiError : uint8_t { kNone, kWrongPassword, kNotFound, kNoAddress, kOther };
+enum class DomeWifiError : uint8_t { kNone, kWrongPassword, kNotFound, kNoAddress, kNotStarted, kOther };
 
 // Authentication failures and the handshake timeouts are wrong_password, the
 // four no-AP reasons not_found; any other is kOther, shown by its number.
@@ -169,9 +174,7 @@ struct DomeNetState {
     char joinSsid[kDomeSsidMax + 1];
     bool settling;             // inside kDomeWifiJoinSettleMs of the join
     uint32_t settleUntilMs;
-    bool held;                 // a failure held while settling
-    DomeWifiError heldError;
-    uint8_t heldReason;
+    uint8_t refusals;          // radio sets refused in a row
     bool joinAgainArmed;       // the radio set did not take; ask again at joinAgainAtMs
     uint32_t joinAgainAtMs;
 };
