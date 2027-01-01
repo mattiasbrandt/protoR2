@@ -7,6 +7,7 @@
 (() => {
   const PAGES = [
     ["/", "Status"],
+    ["/wifi.html", "WiFi"],
     ["/update.html", "Update"],
   ];
   const nav = document.getElementById("frame-nav");

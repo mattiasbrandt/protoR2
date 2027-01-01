@@ -12,6 +12,7 @@
 #include <freertos/task.h>
 
 #include "../dome_log.h"
+#include "../net/dome_net.h"
 #include "../owner_loop.h"
 #include "../update/dome_ota.h"
 #include "dome_status.h"
@@ -39,16 +40,17 @@ constexpr uint32_t kDomeEventsTaskStackBytes = 6144;
 constexpr size_t kDomeLogLinesPerTick = 8;
 
 // What a status is judged changed by: the owner loop's snapshot, the update,
-// the last upload. Never the uptime or the heap.
+// the last upload, the network. Never the uptime, the heap or the signal.
 struct DomeStatusEdges {
     uint32_t loopChanges;
+    uint32_t netChanges;
     const char* updateState;
     bool canGoBack;
     DomeUploadOutcome uploadOutcome;
 };
 
 bool edgesDiffer(const DomeStatusEdges& a, const DomeStatusEdges& b) {
-    return a.loopChanges != b.loopChanges || a.updateState != b.updateState ||
+    return a.loopChanges != b.loopChanges || a.netChanges != b.netChanges || a.updateState != b.updateState ||
            a.canGoBack != b.canGoBack || a.uploadOutcome != b.uploadOutcome;
 }
 
@@ -91,7 +93,10 @@ void eventsTask(void*) {
         domeStatusInputsRead(&in);
         DomeLoopSnapshot loop = {};
         domeOwnerSnapshotRead(&loop);
-        const DomeStatusEdges edges = {loop.changes, in.updateState, in.canGoBack, in.uploadOutcome};
+        DomeNetView net;
+        domeNetViewRead(&net);
+        const DomeStatusEdges edges = {loop.changes, net.changes, in.updateState, in.canGoBack,
+                                       in.uploadOutcome};
         if (domeStatusEventDue(clock, requested || edgesDiffer(edges, sent), nowMs)) {
             if (domeStatusFormat(s_body, sizeof(s_body), in)) {
                 webEventStreamBroadcast("status", s_body, nowMs);

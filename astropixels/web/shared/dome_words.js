@@ -3,7 +3,7 @@
 //
 // The one wording of the dome's answers (include/dome_result.h): each answer
 // word, and each reason a `blocked` answer gives, as the sentence a builder
-// reads. Shared by the dome's own pages and the body web's dome sections, so a
+// reads, and why the dome's last WiFi join failed. Shared by the dome's own pages and the body web's dome sections, so a
 // refusal reads the same wherever it is seen. A later change adds its reason's
 // sentence here, in the change that adds the reason.
 // =============================================================================
@@ -37,5 +37,21 @@
     return RESULTS[result] || "The dome answered with a word this page does not know. Update the page.";
   };
 
-  window.PADomeWords = { sentence };
+  // wifi.lastError (GET /api/status, GET /api/wifi): why the last join failed.
+  // Any other reason arrives as its number.
+  const WIFI_ERRORS = {
+    none: "",
+    wrong_password: "wrong password",
+    not_found: "network not found",
+    no_address: "joined, but got no address",
+    not_started: "the join would not start",
+  };
+
+  const wifiError = (lastError) => {
+    if (lastError === undefined || lastError === null) return "";
+    if (lastError in WIFI_ERRORS) return WIFI_ERRORS[lastError];
+    return `could not join (reason ${lastError})`;
+  };
+
+  window.PADomeWords = { sentence, wifiError };
 })();

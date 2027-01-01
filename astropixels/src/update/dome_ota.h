@@ -1,7 +1,9 @@
 // =============================================================================
 // astropixels/src/update/dome_ota.h
 //
-// ArduinoOTA on the dome, for `make ota`: port 3232, mDNS off, reached by IP.
+// ArduinoOTA on the dome, for `make ota`: port 3232, reached by IP, or as
+// astropixelsplus.local while the dome is on a network (the network task runs
+// mDNS, astropixels/src/net/dome_net.h; ArduinoOTA's own stays off).
 // The dome's copy of the body's otaServiceTask (src/web/web_server.cpp), with
 // the same logging. ArduinoOTA writes whatever it is sent and never passes the
 // upload handler's identity check, so tools/ota_upload.py's image check is the

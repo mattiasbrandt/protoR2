@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi - Dome Controller</title>
+<link rel="stylesheet" href="/palette.css">
+<link rel="stylesheet" href="/dome.css">
+</head>
+<body>
+<header class="frame">
+  <span class="frame-name">protoR2astropixels</span>
+  <span class="frame-role">Dome Controller</span>
+  <nav id="frame-nav" aria-label="Pages"></nav>
+</header>
+<main>
+  <h1 class="title">WiFi</h1>
+  <section class="sect" aria-labelledby="net-head">
+    <h2 id="net-head">Network</h2>
+    <p class="sub" id="wifi-now"><span class="dot" id="wifi-dot"></span><span id="wifi-now-text">-</span></p>
+    <div class="seg" role="radiogroup" aria-label="Network">
+      <label><input type="radio" name="mode" value="station" id="mode-station"><span>Join a network</span></label>
+      <label><input type="radio" name="mode" value="ap" id="mode-ap"><span>Own network</span></label>
+    </div>
+    <div id="join-fields">
+      <div class="nets-head">
+        <span class="field-label">Networks</span>
+        <button type="button" class="btn-quiet" id="scan-again">Look again</button>
+        <span class="field-hint" id="scan-state"></span>
+      </div>
+      <ul class="nets" id="nets" aria-label="Networks the dome can see"></ul>
+      <label class="field">
+        <span class="field-label">Or type a name</span>
+        <input type="text" id="ssid" maxlength="32" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span class="field-label">Password</span>
+        <input type="password" id="password" maxlength="63" autocomplete="new-password">
+        <span class="field-hint" id="password-hint"></span>
+      </label>
+    </div>
+    <label class="field">
+      <span class="field-label">Body address</span>
+      <input type="text" id="body-ip" maxlength="15" inputmode="decimal" autocomplete="off" placeholder="optional">
+      <span class="field-hint">only needed when the dome cannot find the body</span>
+    </label>
+    <p class="warn" id="wifi-default-pw" hidden>The dome's own network still has the default password. Change it below.</p>
+    <label class="field">
+      <span class="field-label">Own network password</span>
+      <input type="password" id="ap-password" maxlength="63" autocomplete="new-password">
+      <span class="field-hint" id="ap-password-hint"></span>
+    </label>
+    <p class="next" id="wifi-next"></p>
+    <button type="button" class="btn" id="wifi-save">Save</button>
+    <p class="feedback" id="wifi-feedback" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script src="/frame.js"></script>
+<script src="/shared/dome_words.js"></script>
+<script src="/wifi.js"></script>
+</body>
+</html>

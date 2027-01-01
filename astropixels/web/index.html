@@ -18,6 +18,7 @@
   <section class="sect" aria-labelledby="dome-head">
     <h2 id="dome-head">Dome</h2>
     <p class="sub" id="status-state"><span class="dot" id="status-dot"></span><span id="status-word">waiting</span></p>
+    <p class="warn" id="status-default-pw" hidden>The dome's own network still has the default password. Change it on the WiFi page.</p>
     <div class="readings">
       <div class="reading">
         <div class="reading-label">Firmware</div>
@@ -27,6 +28,11 @@
         <div class="reading-label">Update</div>
         <div class="reading-value" id="status-update">-</div>
         <div class="reading-detail" id="status-update-detail"></div>
+      </div>
+      <div class="reading">
+        <div class="reading-label">WiFi</div>
+        <div class="reading-value reading-text" id="status-wifi">-</div>
+        <div class="reading-detail" id="status-wifi-detail"></div>
       </div>
       <div class="reading">
         <div class="reading-label">Running for</div>
@@ -45,6 +51,7 @@
   </section>
 </main>
 <script src="/frame.js"></script>
+<script src="/shared/dome_words.js"></script>
 <script src="/status.js"></script>
 </body>
 </html>

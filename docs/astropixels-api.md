@@ -6,8 +6,10 @@ the dome directly over WiFi, and the dome's own pages use them too. Every
 route `astropixels/src/web/routes.cpp` registers is documented here.
 protoR2astropixels is in development.
 
-The dome serves on port 80 at its default access point address,
-`http://192.168.4.1` (network `AstroPixels`, passphrase `Astromech`).
+The dome serves on port 80. On the builder's network, the normal case, it is
+at the address the network gave it and at `http://astropixelsplus.local`. On
+its own network it is at `http://192.168.4.1` (network `AstroPixels`,
+passphrase `Astromech` until the builder changes it). See [WiFi](#wifi).
 
 ## Table of Contents
 
@@ -20,6 +22,7 @@ The dome serves on port 80 at its default access point address,
 - [Restart](#restart)
 - [Firmware update](#firmware-update)
 - [Go back](#go-back)
+- [WiFi](#wifi)
 - [Over-the-air push](#over-the-air-push)
 - [Pages and the body's sections](#pages-and-the-bodys-sections)
 - [Web server protections](#web-server-protections)
@@ -78,7 +81,9 @@ Every POST checks its `Origin` header before it acts:
 - A POST whose `Origin` is present and is not one of the dome's own origins
   answers `403` with `blocked` / `not from the body`, and does nothing.
 - The dome's own origins are `http://<its current IP>`,
-  `http://astropixelsplus.local` and `http://192.168.4.1`.
+  `http://astropixelsplus.local` and `http://192.168.4.1`. The current IP is
+  the address the dome has now, and follows it when the network gives it a
+  new one.
 - The `Host` header is never compared.
 - A POST with no `Origin` acts: tools such as curl send none.
 
@@ -110,6 +115,15 @@ firmwares.
 | `update.previousVersion` | The version [Go back](#go-back) returns to, read from the other slot's own image; empty when there is none. |
 | `update.canGoBack` | Whether Go back would act now. |
 | `loopMaxMs`, `loopOverruns` | The owner loop's longest pass, and passes that started late. The one pass that marks a new image kept writes flash and is not counted in either. |
+| `wifi.mode` | `station` (on the builder's network), `ap` (its own network) or `recovery` (its own network after the recovery gesture). |
+| `wifi.ssid` | The network joined, or the one hosted (`AstroPixels`). |
+| `wifi.ip` | The dome's address now; `""` while it has none. |
+| `wifi.rssi`, `wifiRssi` | The signal from the network joined, in dBm; 0 when not joined. |
+| `wifi.lastError` | Why the last join failed: `none`, `wrong_password`, `not_found`, `no_address` (joined, but no address within 15 s), `not_started` (the radio refused the join three times in a row; the dome keeps asking every second, and a join that starts clears it), or the ESP-IDF disconnect reason's number as text. |
+| `wifi.apPasswordIsDefault` | The dome's own network still has the passphrase `Astromech`. |
+| `wifi.reconnects` | Times the dome got its address back after losing the network. |
+| `wifiConnected` | On a network, or hosting one. The body's meaning. |
+| `wifiClientConnected` | A device is on the dome's own network. The body's meaning. |
 
 ## Events
 
@@ -120,7 +134,7 @@ pages. The dome's own pages do not open it.
 
 | Event | Data |
 |---|---|
-| `status` | The `GET /api/status` document. Sent when the dome's state, its update or its last upload changes, at most twice a second, and at least every 5 s. |
+| `status` | The `GET /api/status` document. Sent when the dome's state, its update, its last upload or its network changes, at most twice a second, and at least every 5 s. |
 | `log` | One new log line. |
 
 At most two streams are open at once. A third answers `503` with `busy`; poll
@@ -213,9 +227,88 @@ after answering `ok`. Subject to the Origin rule.
 | `blocked`, `no previous version` | There is nothing to go back to. |
 | `busy` | An upload is running, or the dome is marking its image kept; ask again. |
 
+## WiFi
+
+No route returns a password: each says only whether one is saved.
+
+### Postures
+
+- **On the builder's network** (`station`): every start once a network is
+  saved. The dome's own network is off. mDNS answers for
+  `astropixelsplus.local`.
+- **Its own network** (`ap`): `AstroPixels` at `192.168.4.1`, on first start
+  and when the builder chooses it, with the saved passphrase, `Astromech`
+  until one is set.
+- **Recovery** (`recovery`): power the dome on three times in a row, each
+  time within 20 s of the last. It hosts `AstroPixels` on `Astromech`, whatever
+  passphrase was set, and keeps the saved settings.
+
+Settings saved by a firmware with another layout of them are cleared when
+this one starts; the recovery gesture's count is kept.
+
+A network that cannot be joined never switches the dome to its own network:
+`wifi.lastError` says why, and the dome keeps trying. WiFi trouble never
+restarts the dome and never undoes a good update.
+
+### `GET /api/wifi`
+
+```json
+{"mode":"station","ssid":"Workshop","lastError":"none","bodyIp":"","staPasswordSet":true,"apPasswordSet":false,"apPasswordIsDefault":true}
+```
+
+| Key | Meaning |
+|---|---|
+| `mode` | The saved choice: `station` or `ap`. |
+| `ssid` | The saved network. |
+| `lastError` | As `wifi.lastError` in [Status](#status). |
+| `bodyIp` | The body's address set by hand; `""` when none. |
+| `staPasswordSet`, `apPasswordSet` | Whether a password is saved for the network, and for the dome's own network. |
+| `apPasswordIsDefault` | The dome's own network still has `Astromech`. |
+
+### `POST /api/wifi`
+
+Form fields, all optional; a field not sent keeps what is saved. Subject to
+the Origin rule. Answers in the shared table.
+
+| Field | Value |
+|---|---|
+| `mode` | `station` or `ap`. |
+| `ssid` | The network to join, up to 32 bytes. Empty keeps the saved one. |
+| `password` | Its password, up to 63 characters. Empty keeps the saved one, unless `ssid` names another network, which is then taken as open. |
+| `apPassword` | The dome's own network's passphrase, 8 to 63 characters. Empty keeps the saved one; it is used the next time the dome hosts its network. |
+| `bodyIp` | The body's address, dotted IPv4. Empty clears it. |
+
+| `result` | When |
+|---|---|
+| `ok` | Saved. The dome joins or hosts about a second after answering, without a restart, when the mode, the network or its password changed, or when the saved settings call for another network than the one it is on. A join still running is stopped first, and one the radio could not start yet is tried again each second. |
+| `bad value` | A value the dome cannot use, or nothing to change. Nothing is saved. |
+| `busy` | The settings could not be written; try again. A write cut short never leaves a new network name beside the old network's password. |
+
+In recovery, a save that names the network (`mode`, `ssid` or `password`)
+leaves recovery. One that only sets `bodyIp` or `apPassword` stays in it. The
+dome's own WiFi page always sends `mode`, so a save from it always leaves
+recovery, and a new `apPassword` is used at once.
+
+### `GET /api/wifi/scan`
+
+The networks the dome can see, at most 12, strongest first, one entry per
+name, hidden networks left out:
+
+```json
+{"scanning":false,"ageMs":1500,"networks":[{"ssid":"Workshop","rssi":-48}]}
+```
+
+The route never scans itself. While a scan runs, or when there is no list
+younger than 10 s, it asks for one and answers `{"scanning":true}` at once;
+ask again after about 3 s. A scan that failed (the radio was busy, most often
+joining) answers `"failed":true` with the last list, and is not tried again
+for 10 s. The answer is always under 1 KB; a list of long names is cut, never
+the answer.
+A device on the dome's own network may lose it briefly while the dome scans.
+
 ## Over-the-air push
 
-`make ota BUILD_ENV=astropixels OTA_IP=192.168.4.1` pushes a build over
+`make ota BUILD_ENV=astropixels OTA_IP=<the dome's address>` pushes a build over
 ArduinoOTA. `tools/ota_upload.py` first asks `GET /api/identity` for `board`
 and refuses unless it is `astropixels`, then refuses unless the image reads as
 protoR2astropixels. A pushed image proves itself like an uploaded one.
@@ -232,7 +325,7 @@ did not come through the tool, such as a plain PlatformIO upload aimed at
 `GET` of any other path is served from the pages embedded in the firmware, or
 answers 404 with `unknown`:
 
-- `/` (the Status page), `/update.html`, and their styles and scripts;
+- `/` (the Status page), `/wifi.html`, `/update.html`, and their styles and scripts;
 - `/shared/<module>`, the modules the dome's pages and the body's sections share;
 - `/body/<path>` and `/body/shared/<module>`, everything the body's web loads
   from the dome.
