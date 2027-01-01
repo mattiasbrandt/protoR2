@@ -35,7 +35,6 @@
 #include "web_admission.h"
 #include "web_event_stream.h"
 #include "web_response_deadline.h"
-#include "web_restart.h"
 
 #ifndef PA_FIRMWARE_VERSION
 #define PA_FIRMWARE_VERSION "v0.0.0-dev"
@@ -87,9 +86,10 @@ void refuseForeignOrigin(WebRequest& req) {
     req.send(403, "application/json", body);
 }
 
+// Asks the owner loop directly rather than through requestSystemRestart(),
+// so a restart the loop's queue did not take answers `busy`, not `ok`.
 void rebootAct(WebRequest& req) {
-    requestSystemRestart(kDomeRebootDelayMs);
-    domeReply(req, DomeResult::kOk);
+    domeReply(req, domeOwnerRequestRestart(kDomeRebootDelayMs) ? DomeResult::kOk : DomeResult::kBusy);
 }
 
 }  // namespace
