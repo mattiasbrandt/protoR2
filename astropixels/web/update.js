@@ -20,14 +20,34 @@
     feedback.className = `feedback${kind ? ` ${kind}` : ""}`;
   };
 
-  fetch("/api/status", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((s) => {
-      el("fw-running").textContent = s ? `running ${s.firmwareVersion}` : "not answering";
-    })
-    .catch(() => {
-      el("fw-running").textContent = "not answering";
+  // A refusal in the dome's words. An answer with no word - nothing reached
+  // the dome, or something before the route refused it - still gets one.
+  const refusal = (answer) => {
+    if (answer.status === 0) return "The dome did not answer. Check you are on its WiFi, then try again.";
+    if (answer.result) return flow.describe(answer);
+    const word = answer.status === 413 ? "too long" : answer.status === 503 ? "busy" : "bad value";
+    return window.PADomeWords.sentence(word);
+  };
+
+  // What the dome runs once it is back: true after a new install, a repeated
+  // one and one that did not take, so the page claims no more than that.
+  const readVersion = () =>
+    fetch("/api/status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => (s ? s.firmwareVersion : null))
+      .catch(() => null)
+      .then((version) => {
+        el("fw-running").textContent = version ? `running ${version}` : "not answering";
+        return version;
+      });
+
+  const sayBack = () =>
+    readVersion().then((version) => {
+      button.disabled = false;
+      say(version ? `The dome is back, running ${version}.` : "The dome is back.", "done");
     });
+
+  readVersion();
 
   button.addEventListener("click", async () => {
     const image = file.files && file.files[0];
@@ -42,16 +62,15 @@
     if (!answer.ok) {
       button.disabled = false;
       progress.textContent = "";
-      say(flow.describe(answer), "refused");
+      say(refusal(answer), "refused");
       return;
     }
     flow.waitForRestart("", {
       waiting: () => { progress.textContent = "Waiting for the dome to restart..."; },
       attempt: (left) => { progress.textContent = `Waiting for the dome... (${left} tries left)`; },
       back: () => {
-        progress.textContent = "The dome is back.";
-        say("Updated.", "done");
-        window.setTimeout(() => window.location.reload(), 1200);
+        progress.textContent = "";
+        sayBack();
       },
       gaveUp: () => {
         button.disabled = false;
