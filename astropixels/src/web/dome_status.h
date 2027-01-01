@@ -12,6 +12,10 @@
 // they mean on the body, so the bench tools read the dome as they read it.
 // No key carries a password.
 //
+// The link keys (astropixels/src/link/link_rules.h DomeLinkStatus) say how the
+// dome reaches the body: link.transport, the body's address and where it came
+// from, and fixed counters, never one per line.
+//
 // The buffer is sized from the worst case of every key at its longest, plus
 // room kept for the keys later dome changes add: the health counters, and the
 // estop and sleep keys. test_dome_status_fit fills every key at its longest and
@@ -22,6 +26,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../link/link_rules.h"
 #include "../net/wifi_rules.h"
 #include "version_stamp.h"
 
@@ -75,6 +80,9 @@ struct DomeStatusInputs {
 
     // The dome's WiFi (astropixels/src/net/dome_net.h).
     DomeWifiStatus wifi;
+
+    // protoR2link (astropixels/src/link/dome_link.h).
+    DomeLinkStatus link;
 };
 
 // Room kept in the buffer for keys later changes add, so none of them has to
@@ -83,7 +91,11 @@ struct DomeStatusInputs {
 constexpr size_t kDomeStatusReservedHealthBytes = 450;
 constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\"asleep\":false") - 1;
 
-constexpr size_t kDomeStatusJsonBytes = 2048;
+// The widest document with the link keys is 1,701 B; with the room kept it
+// needs 2,180 B, over the 2,048 B this was before them. The 256 B added cost
+// 512 B of static RAM: the event stream task's document and the web request
+// scratch are each this size.
+constexpr size_t kDomeStatusJsonBytes = 2304;
 
 // Writes the document into out. False, with out holding an empty string, when
 // it would not fit - never a truncated document.

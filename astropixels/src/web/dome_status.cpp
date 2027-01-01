@@ -36,12 +36,14 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
     char wifiSsid[kDomeSsidMax * kDomeJsonEscapeMax + 3];
     char wifiIp[kDomeIpTextMax];
     char wifiError[kDomeWifiErrorTextMax];
+    char bodyIp[kDomeIpTextMax];
     if (domeJsonString(wifiSsid, sizeof(wifiSsid), in.wifi.ssid) == 0) {
         out[0] = '\0';
         return false;
     }
     domeIpFormat(in.wifi.ip, wifiIp, sizeof(wifiIp));
     domeWifiErrorText(in.wifi.lastError, in.wifi.lastReason, wifiError, sizeof(wifiError));
+    domeIpFormat(in.link.bodyIp, bodyIp, sizeof(bodyIp));
     const int written = snprintf(
         out, outSize,
         "{\"firmware\":\"protor2astropixels\",\"firmwareVersion\":\"%.*s\",\"uptimeMs\":%lu,"
@@ -53,7 +55,11 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         "\"previousVersion\":\"%.*s\",\"canGoBack\":%s},\"loopMaxMs\":%lu,\"loopOverruns\":%lu,"
         "\"wifi\":{\"mode\":\"%s\",\"ssid\":%s,\"ip\":\"%s\",\"rssi\":%d,\"lastError\":\"%s\","
         "\"apPasswordIsDefault\":%s,\"reconnects\":%lu},\"wifiConnected\":%s,"
-        "\"wifiClientConnected\":%s,\"wifiRssi\":%d}",
+        "\"wifiClientConnected\":%s,\"wifiRssi\":%d,\"link\":{\"transport\":\"%s\",\"bodyIp\":\"%s\","
+        // bodyHost holds host-name characters only (dome_link_lines.h
+        // domeLinkReadPaId()), so it needs no escaping.
+        "\"bodyHost\":\"%.*s\",\"peerSource\":\"%s\",\"hbRxSerial\":%lu,\"hbRxUdp\":%lu,\"rxOverflow\":%lu,"
+        "\"rxUnrecognised\":%lu,\"mdnsLookupFails\":%lu},\"cmd\":{\"badLine\":%lu}}",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.firmwareVersion != nullptr ? in.firmwareVersion : "",
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
@@ -69,7 +75,12 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         (unsigned long)in.loopOverruns, domeWifiPostureWord(in.wifi.posture), wifiSsid, wifiIp,
         (int)in.wifi.rssi, wifiError, in.wifi.apPasswordIsDefault ? "true" : "false",
         (unsigned long)in.wifi.reconnects, in.wifi.wifiConnected ? "true" : "false",
-        in.wifi.wifiClientConnected ? "true" : "false", (int)in.wifi.rssi);
+        in.wifi.wifiClientConnected ? "true" : "false", (int)in.wifi.rssi,
+        domeLinkTransportWord(in.link.transport), bodyIp, (int)kDomeLinkHostMax, in.link.bodyHost,
+        domeLinkPeerSourceWord(in.link.peerSource), (unsigned long)in.link.hbRxSerial,
+        (unsigned long)in.link.hbRxUdp, (unsigned long)in.link.rxOverflow,
+        (unsigned long)in.link.rxUnrecognised, (unsigned long)in.link.mdnsLookupFails,
+        (unsigned long)in.link.cmdBadLine);
     if (written <= 0 || (size_t)written >= outSize) {
         out[0] = '\0';
         return false;

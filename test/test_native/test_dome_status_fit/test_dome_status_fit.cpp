@@ -3,7 +3,8 @@
 //
 // The dome's GET /api/status (astropixels/src/web/dome_status.h): every key at
 // its longest, plus the room kept for the keys later changes add, fits the one
-// buffer, and the document reads back with the body's memory and WiFi names.
+// buffer, and the document reads back with the body's memory and WiFi names
+// and the protoR2link readings.
 // =============================================================================
 #include <unity.h>
 
@@ -74,6 +75,19 @@ DomeStatusInputs widestInputs() {
     in.wifi.reconnects = UINT32_MAX;
     in.wifi.wifiConnected = false;
     in.wifi.wifiClientConnected = false;
+    // The longest transport and peer-source words, the longest address and
+    // host name, and every counter at its widest.
+    in.link.transport = DOME_LINK_TRANSPORT_DISCONNECTED;
+    in.link.bodyIp = domeIpPack(255, 255, 255, 255);
+    memset(in.link.bodyHost, 'h', kDomeLinkHostMax);
+    in.link.bodyHost[kDomeLinkHostMax] = '\0';
+    in.link.peerSource = DomeLinkPeerSource::kManual;
+    in.link.hbRxSerial = UINT32_MAX;
+    in.link.hbRxUdp = UINT32_MAX;
+    in.link.rxOverflow = UINT32_MAX;
+    in.link.rxUnrecognised = UINT32_MAX;
+    in.link.mdnsLookupFails = UINT32_MAX;
+    in.link.cmdBadLine = UINT32_MAX;
     return in;
 }
 
@@ -90,6 +104,29 @@ void test_every_key_at_its_longest_fits_with_the_room_kept(void) {
     static char bounded[kDomeStatusJsonBytes];
     DomeStatusInputs widest = widestInputs();
     size_t worst = 0;
+    const DomeLinkTransport transports[] = {DOME_LINK_TRANSPORT_DISCONNECTED, DOME_LINK_TRANSPORT_UART,
+                                            DOME_LINK_TRANSPORT_WIFI};
+    const DomeLinkPeerSource sources[] = {DomeLinkPeerSource::kNone, DomeLinkPeerSource::kManual,
+                                          DomeLinkPeerSource::kPaid, DomeLinkPeerSource::kSender,
+                                          DomeLinkPeerSource::kMdns};
+    for (DomeLinkTransport transport : transports) {
+        DomeStatusInputs in = widest;
+        in.link.transport = transport;
+        TEST_ASSERT_TRUE(domeStatusFormat(unbounded, sizeof(unbounded), in));
+        if (strlen(unbounded) > worst) {
+            worst = strlen(unbounded);
+            widest.link.transport = transport;
+        }
+    }
+    for (DomeLinkPeerSource source : sources) {
+        DomeStatusInputs in = widest;
+        in.link.peerSource = source;
+        TEST_ASSERT_TRUE(domeStatusFormat(unbounded, sizeof(unbounded), in));
+        if (strlen(unbounded) > worst) {
+            worst = strlen(unbounded);
+            widest.link.peerSource = source;
+        }
+    }
     const DomeUploadOutcome outcomes[] = {DomeUploadOutcome::kNone, DomeUploadOutcome::kComplete,
                                           DomeUploadOutcome::kOversize, DomeUploadOutcome::kFailed,
                                           DomeUploadOutcome::kNoImage,
@@ -195,11 +232,51 @@ void test_the_wifi_keys_read_back_with_the_body_flat_names(void) {
     TEST_ASSERT_EQUAL_STRING("", none["wifi"]["ip"].as<const char*>());
 }
 
+void test_the_link_keys_read_back(void) {
+    static char out[kDomeStatusJsonBytes];
+    DomeStatusInputs in = widestInputs();
+    in.link.transport = DOME_LINK_TRANSPORT_UART;
+    in.link.bodyIp = domeIpPack(10, 0, 0, 20);
+    strcpy(in.link.bodyHost, "artoo");
+    in.link.peerSource = DomeLinkPeerSource::kPaid;
+    in.link.hbRxSerial = 11;
+    in.link.hbRxUdp = 12;
+    in.link.rxOverflow = 13;
+    in.link.rxUnrecognised = 14;
+    in.link.mdnsLookupFails = 15;
+    in.link.cmdBadLine = 16;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("uart", doc["link"]["transport"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("10.0.0.20", doc["link"]["bodyIp"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("artoo", doc["link"]["bodyHost"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("paid", doc["link"]["peerSource"].as<const char*>());
+    TEST_ASSERT_EQUAL_UINT32(11, doc["link"]["hbRxSerial"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(12, doc["link"]["hbRxUdp"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(13, doc["link"]["rxOverflow"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(14, doc["link"]["rxUnrecognised"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(15, doc["link"]["mdnsLookupFails"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_UINT32(16, doc["cmd"]["badLine"].as<uint32_t>());
+
+    // No body known: an empty address and host.
+    in.link.bodyIp = 0;
+    in.link.bodyHost[0] = '\0';
+    in.link.peerSource = DomeLinkPeerSource::kNone;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument none;
+    TEST_ASSERT_TRUE(deserializeJson(none, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("", none["link"]["bodyIp"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("", none["link"]["bodyHost"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("none", none["link"]["peerSource"].as<const char*>());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_key_at_its_longest_fits_with_the_room_kept);
     RUN_TEST(test_a_document_that_would_not_fit_is_refused_not_cut);
     RUN_TEST(test_the_keys_read_back_with_the_body_memory_names);
     RUN_TEST(test_the_wifi_keys_read_back_with_the_body_flat_names);
+    RUN_TEST(test_the_link_keys_read_back);
     return UNITY_END();
 }
