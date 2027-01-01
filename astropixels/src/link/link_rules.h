@@ -1,0 +1,142 @@
+// =============================================================================
+// astropixels/src/link/link_rules.h
+//
+// The dome's side of protoR2link, pure: a step function over explicit state,
+// in the shape of the body's Arbiter (ADR 0005): no Arduino, no ESP-IDF, the
+// actions plain data. The link task (dome_link.h) reads the ports, calls the
+// step, and does what comes back.
+//
+//   - The heartbeat, #APHB,fw=p2a,v=<version>,w=<wifi>,ip=<address>
+//     (include/dome_link_lines.h): on the slip ring once a second always, and
+//     at once when the body's #PAHB arrives there, so the body finds the slip
+//     ring inside its 150 ms probe window; by UDP once a second to the body
+//     peer, when one is known.
+//   - The shown transport: uart while a serial #PAHB came within 5000 ms, else
+//     wifi while a UDP one did, else disconnected.
+//   - The UDP peer, in order: the manual body IP, the #PAID address, the last
+//     UDP #PAHB sender, then an mDNS answer for artoo or firebeetle2, asked in
+//     turn every 10000 ms while no peer is known.
+//   - "From the linked body" (domeLineFromBody()): the one definition, earned
+//     only through the slip ring. Later slices read the flag, and define no
+//     rule of their own.
+//
+// Losing the link changes nothing else: no estop, no movement. The actions
+// hold nothing that could act on a part.
+// =============================================================================
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "../net/wifi_rules.h"
+#include "dome_link_lines.h"
+#include "dome_link_transport.h"
+
+// Where a line came in.
+enum class DomeLineSource : uint8_t {
+    kSerial,  // the slip ring
+    kUdp,     // UDP 4901
+    kUsb,     // the USB port
+    kApiCmd,  // POST /api/cmd
+};
+
+constexpr uint16_t kDomeLinkUdpPort = 4901;
+constexpr uint32_t kDomeBodyLinkHeartbeatMs = 1000;
+// A heartbeat this old no longer holds its transport, nor the serial flag.
+constexpr uint32_t kDomeBodyLinkTimeoutMs = 5000;
+constexpr uint32_t kDomeBodyLinkLookupMs = 10000;
+// The longest line and its CR at 9600 8N1, ten bits a character, rounded up.
+// A beat sent this recently is still on the wire, and reaches the body inside
+// its probe window: a #PAHB then needs no second answer queued behind it.
+constexpr uint32_t kDomeSerialLineWireMs = ((uint32_t)(kDomeLinkLineMax + 1) * 10000u + 9599u) / 9600u;
+
+// The two names the body answers mDNS for: its two boards' default names.
+constexpr const char* const kDomeBodyMdnsNames[] = {"artoo", "firebeetle2"};
+constexpr size_t kDomeBodyMdnsNameCount = sizeof(kDomeBodyMdnsNames) / sizeof(kDomeBodyMdnsNames[0]);
+
+// Where the UDP peer came from: link.peerSource.
+enum class DomeLinkPeerSource : uint8_t { kNone, kManual, kPaid, kSender, kMdns };
+
+const char* domeLinkPeerSourceWord(DomeLinkPeerSource source);
+// uart, wifi or disconnected: the body's words for dome_link.transport.
+const char* domeLinkTransportWord(DomeLinkTransport transport);
+
+struct DomeBodyLinkState {
+    bool serialHbEver;
+    uint32_t lastSerialHbMs;  // the last serial #PAHB
+    bool udpHbEver;
+    uint32_t lastUdpHbMs;     // the last UDP #PAHB
+    uint32_t udpSenderIp;     // its sender; 0 is none
+    bool serialTxEver;
+    uint32_t lastSerialTxMs;
+    bool udpTxEver;
+    uint32_t lastUdpTxMs;
+    bool lookupEver;
+    uint32_t lastLookupMs;
+    uint8_t nextLookup;       // index into kDomeBodyMdnsNames
+    uint32_t mdnsIp;          // the last mDNS answer; 0 is none
+};
+
+struct DomeBodyLinkInputs {
+    uint32_t nowMs;
+    bool serialHbSeen;      // a #PAHB came on the slip ring since the last step
+    bool udpHbSeen;         // a #PAHB came by UDP since the last step
+    uint32_t udpSenderIp;   // and from this address
+    bool wifiUp;            // the dome has an address
+    bool lookupAllowed;     // mDNS runs: joined to a network
+    uint32_t manualBodyIp;  // set on the WiFi page; 0 is none
+    uint32_t paidBodyIp;    // heard on the slip ring; 0 is none
+    uint32_t mdnsAnswerIp;  // a lookup answered since the last step; 0 is none
+};
+
+struct DomeBodyLinkActions {
+    bool sendSerialHb;
+    bool sendUdpHb;
+    uint32_t udpPeerIp;  // where UDP lines go; 0 is nowhere
+    DomeLinkPeerSource peerSource;
+    bool lookupDue;      // start an mDNS lookup of lookupName
+    const char* lookupName;
+    DomeLinkTransport shown;
+};
+
+DomeBodyLinkActions domeBodyLinkStep(DomeBodyLinkState& s, const DomeBodyLinkInputs& in);
+
+// True while a serial #PAHB came within kDomeBodyLinkTimeoutMs.
+bool domeBodyLinkSerialFresh(const DomeBodyLinkState& s, uint32_t nowMs);
+
+// Whether a line counts as from the linked body. Only the entrance and its
+// sender decide it, never the line's text:
+//   - the slip ring, while serialFresh;
+//   - UDP or /api/cmd whose sender is the #PAID address or the manual body IP,
+//     which the slip ring going quiet does not change;
+//   - never USB, the last UDP sender or an mDNS answer: those are only where
+//     heartbeats go. A sender of 0 is one the dome could not name.
+bool domeLineFromBody(DomeLineSource source, uint32_t senderIp, bool serialFresh, uint32_t paidBodyIp,
+                      uint32_t manualBodyIp);
+
+// The heartbeat's w: in station mode it follows lastError (none is ok,
+// wrong_password auth, not_found nf, no_address noip, any other err); hosting
+// is ap, recovery rec.
+DomeLinkWifi domeLinkWifiWordOf(DomeWifiPosture posture, DomeWifiError lastError);
+
+// The heartbeat line, without its CR. ip is left out while ownIp is 0.
+size_t domeBodyLinkHeartbeat(char* out, size_t outSize, const char* version, DomeWifiPosture posture,
+                             DomeWifiError lastError, uint32_t ownIp);
+
+// What GET /api/status carries as link.* and cmd.*: fixed counters, nothing
+// per line.
+struct DomeLinkStatus {
+    DomeLinkTransport transport;
+    uint32_t bodyIp;                    // the UDP peer; 0 is none
+    char bodyHost[kDomeLinkHostMax + 1];  // from #PAID; host-name characters only
+    DomeLinkPeerSource peerSource;
+    uint32_t hbRxSerial;
+    uint32_t hbRxUdp;
+    uint32_t rxOverflow;      // lines dropped as too long, every entrance
+    uint32_t rxUnrecognised;  // lines no row takes, every entrance
+    uint32_t mdnsLookupFails;
+    uint32_t cmdBadLine;      // POST /api/cmd answered too long or bad value
+    // Moves with the transport, the peer and the body's address, never with a
+    // counter: the event stream sends a status on it.
+    uint32_t changes;
+};
