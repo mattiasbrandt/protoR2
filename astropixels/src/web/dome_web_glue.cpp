@@ -17,6 +17,11 @@ bool webLittleFsMounted() {
     return false;
 }
 
+// No filesystem by design, so its absence is not logged.
+bool webFilesystemExpected() {
+    return false;
+}
+
 // Static, not heap, for the same reason as the body's store
 // (src/web/web_request_scratch_layout.cpp).
 alignas(DomeRequestScratchLayout) unsigned char g_webRequestScratchStore[sizeof(DomeRequestScratchLayout)];

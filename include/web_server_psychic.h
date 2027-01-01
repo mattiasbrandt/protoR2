@@ -18,3 +18,9 @@ bool initPsychicWebServer();
 // (src/web/web_server.cpp), the dome as false, because its pages are embedded
 // in the firmware (ADR 0072).
 bool webLittleFsMounted();
+
+// Whether this firmware serves its pages from a filesystem at all, so that
+// webLittleFsMounted() being false is a fault worth a warning. The body's
+// pages are on LittleFS (true, src/web/web_server.cpp); the dome's are embedded
+// in its firmware and it has no filesystem by design (false).
+bool webFilesystemExpected();

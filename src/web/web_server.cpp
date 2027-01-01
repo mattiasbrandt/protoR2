@@ -323,6 +323,11 @@ bool webLittleFsMounted() {
     return littleFsReady;
 }
 
+// The body serves its pages from LittleFS, so a failed mount is worth a warning.
+bool webFilesystemExpected() {
+    return true;
+}
+
 bool webOtaActive() {
     return s_otaActive;
 }

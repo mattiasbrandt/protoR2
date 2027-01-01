@@ -1006,7 +1006,7 @@ bool initPsychicWebServer() {
         // endpoint matched (PsychicHttpServer::_process).
         s_server.addHandler(new WebpPictureHandler());
         s_server.serveStatic("/", LittleFS, "/")->setDefaultFile("index.html")->setCacheControl("no-cache");
-    } else {
+    } else if (webFilesystemExpected()) {
         PA_LOG_WARN(TAG, "LittleFS not mounted; static serving unavailable");
     }
 
