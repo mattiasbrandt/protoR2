@@ -8,9 +8,10 @@
 //
 //   - The heartbeat, #APHB,fw=p2a,v=<version>,w=<wifi>,ip=<address>
 //     (include/dome_link_lines.h): on the slip ring once a second always, and
-//     at once when the body's #PAHB arrives there, so the body finds the slip
-//     ring inside its 150 ms probe window; by UDP once a second to the body
-//     peer, when one is known.
+//     in the pass the body's #PAHB arrives there, so the body finds the slip
+//     ring inside its 150 ms probe window: the body listens only from its
+//     #PAHB on, so a beat already on the wire is not an answer. By UDP once a
+//     second to the body peer, when one is known.
 //   - The shown transport: uart while a serial #PAHB came within 5000 ms, else
 //     wifi while a UDP one did, else disconnected.
 //   - The UDP peer, in order: the manual body IP, the #PAID address, the last
@@ -18,7 +19,9 @@
 //     turn every 10000 ms while no peer is known.
 //   - "From the linked body" (domeLineFromBody()): the one definition, earned
 //     only through the slip ring. Later slices read the flag, and define no
-//     rule of their own.
+//     rule of their own. The dome trusts every line on the slip ring while the
+//     body's #PAHB is fresh there; keeping other hosts' link lines off it is
+//     the body's part.
 //
 // Losing the link changes nothing else: no estop, no movement. The actions
 // hold nothing that could act on a part.
@@ -47,10 +50,12 @@ constexpr uint32_t kDomeBodyLinkHeartbeatMs = 1000;
 constexpr uint32_t kDomeBodyLinkTimeoutMs = 5000;
 constexpr uint32_t kDomeBodyLinkLookupMs = 10000;
 // The longest line and its CR at the slip ring's baud, 8N1 being ten bits a
-// character, rounded up: 67 ms. A beat sent this recently is still on the
-// wire, and reaches the body inside its probe window: a #PAHB then needs no
-// second answer queued behind it.
-constexpr uint32_t kDomeSerialLineWireMs =
+// character, rounded up: 67 ms. Serial2 has no transmit ring buffer
+// (HardwareSerial's default), so a write waits whenever the UART's 128-byte
+// FIFO cannot take the line: two of the longest fit, a third may not. The step
+// sends a serial line only while at most one is still on the wire, so the
+// link task never waits on a write, whatever a run of #PAHB asks.
+constexpr uint32_t kDomeSerialLineMs =
     ((uint32_t)(kDomeLinkLineMax + 1) * 10u * 1000u + kBoardLaneWire_protor2link.baud - 1u) /
     kBoardLaneWire_protor2link.baud;
 
@@ -73,6 +78,8 @@ struct DomeBodyLinkState {
     uint32_t udpSenderIp;     // its sender; 0 is none
     bool serialTxEver;
     uint32_t lastSerialTxMs;
+    bool serialAnswerOwed;      // a serial #PAHB is not answered yet
+    uint32_t serialBusyUntilMs; // when the lines written so far are off the wire
     bool udpTxEver;
     uint32_t lastUdpTxMs;
     bool lookupEver;

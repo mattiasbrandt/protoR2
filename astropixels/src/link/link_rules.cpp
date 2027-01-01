@@ -92,14 +92,20 @@ DomeBodyLinkActions domeBodyLinkStep(DomeBodyLinkState& s, const DomeBodyLinkInp
         a.peerSource = DomeLinkPeerSource::kMdns;
     }
 
-    // The slip ring: once a second, and at once for a #PAHB unless a beat is
-    // still on the wire.
-    const bool answer =
-        in.serialHbSeen && !within(s.serialTxEver, s.lastSerialTxMs, in.nowMs, kDomeSerialLineWireMs);
-    if (answer || due(s.serialTxEver, s.lastSerialTxMs, in.nowMs, kDomeBodyLinkHeartbeatMs)) {
+    // The slip ring: once a second, and every #PAHB answered, at once while
+    // the wire has room for the line (kDomeSerialLineMs). A run of #PAHB owes
+    // one answer, not one each.
+    if (in.serialHbSeen) {
+        s.serialAnswerOwed = true;
+    }
+    const int32_t onWireMs = (int32_t)(s.serialBusyUntilMs - in.nowMs);
+    const bool room = onWireMs <= (int32_t)kDomeSerialLineMs;
+    if (room && (s.serialAnswerOwed || due(s.serialTxEver, s.lastSerialTxMs, in.nowMs, kDomeBodyLinkHeartbeatMs))) {
         a.sendSerialHb = true;
+        s.serialAnswerOwed = false;
         s.serialTxEver = true;
         s.lastSerialTxMs = in.nowMs;
+        s.serialBusyUntilMs = (onWireMs > 0 ? s.serialBusyUntilMs : in.nowMs) + kDomeSerialLineMs;
     }
 
     if (in.wifiUp && a.udpPeerIp != 0 && due(s.udpTxEver, s.lastUdpTxMs, in.nowMs, kDomeBodyLinkHeartbeatMs)) {
