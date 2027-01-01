@@ -10,6 +10,15 @@
 # protoR2
 
 <p align="center">
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/protoR2-wordmark.png">
+    <img src="docs/images/brand/protoR2-banner.png" alt="protoR2, open-source droid firmware" width="560">
+  </picture>
+  <br><br>
+</p>
+
+<p align="center">
   <a href="https://github.com/user-attachments/assets/68026100-142c-47a7-9ef6-d8fec28aad78">
     <img src="docs/images/brand/protoR2-demo.gif" alt="protoR2 in a browser: the Dashboard, Wiring, and a Sequence on the timeline. Press for the full video." width="820">
   </a>
