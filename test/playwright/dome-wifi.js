@@ -12,6 +12,10 @@
 //   d  With apPasswordIsDefault true the default-password line shows on the
 //      WiFi and Status pages; with false it does not.
 //   e  A 7-character apPassword answers `bad value`, in the dome's words.
+//   f  On the builder's network, the normal case, WiFi and Status name the
+//      network, the address and the signal.
+//   g  A wrong password reads as one on both pages.
+//   h  Recovery reads as hosting, in recovery.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
@@ -31,16 +35,24 @@ const DEFAULT_LINE = "The dome's own network still has the default password. Cha
 // Stand-ins for what the dome stores; the routes never return them.
 const SAVED_PASSWORDS = ['workshop-secret-1', 'Astromech'];
 
-const statusOf = (wifi) => ({
+// The status the dome would send for the saved settings and the radio's state.
+const statusOf = (wifi, radio) => {
+  const station = wifi.mode === 'station' && !radio.recovery;
+  const joined = station && radio.lastError === 'none';
+  return {
   firmware: 'protor2astropixels', firmwareVersion: 'v1.12.0-10-gabc1234', uptimeMs: 60000,
   resetReason: 'POWERON', heapFree: 151552, heapMin: 120832, heapLargestBlock: 110592,
   heapLargest8bit: 110592, failedAllocs: 0, httpSocketsOpen: 1, sseClients: 0,
   uploadOutcome: 'none', update: { state: 'proven', previousVersion: '', canGoBack: false },
   loopMaxMs: 1, loopOverruns: 0,
-  wifi: { mode: 'ap', ssid: 'AstroPixels', ip: '192.168.4.1', rssi: 0, lastError: 'none',
-    apPasswordIsDefault: wifi.apPasswordIsDefault, reconnects: 0 },
-  wifiConnected: true, wifiClientConnected: true, wifiRssi: 0,
-});
+  wifi: {
+    mode: radio.recovery ? 'recovery' : wifi.mode, ssid: station ? wifi.ssid : 'AstroPixels',
+    ip: station ? (joined ? '10.0.0.30' : '') : '192.168.4.1', rssi: joined ? -55 : 0,
+    lastError: station ? radio.lastError : 'none', apPasswordIsDefault: wifi.apPasswordIsDefault, reconnects: 0,
+  },
+  wifiConnected: !station || joined, wifiClientConnected: !station, wifiRssi: joined ? -55 : 0,
+  };
+};
 
 const source = (urlPath) => {
   if (urlPath === '/') return path.join(WEB, 'index.html');
@@ -62,13 +74,14 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     let wifi = { mode: 'ap', ssid: '', lastError: 'none', bodyIp: '', staPasswordSet: false,
       apPasswordSet: false, apPasswordIsDefault: true };
+    const radio = { lastError: 'none', recovery: false };
     let scans = 0;
     const posts = [];
     await context.route(`${BASE}/**`, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', body });
-      if (url.pathname === '/api/status') return json(JSON.stringify(statusOf(wifi)));
+      if (url.pathname === '/api/status') return json(JSON.stringify(statusOf(wifi, radio)));
       if (url.pathname === '/api/wifi/scan') {
         scans++;
         if (scans === 1) return json('{"scanning":true}');
@@ -174,6 +187,35 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     await page.screenshot({ path: path.join(ARTIFACTS, 'status-own-password.png'), fullPage: true });
     add('d2', 'apPasswordIsDefault false: the line shows on neither page', wifiHidden && statusHidden,
       `wifi hidden ${wifiHidden}, status hidden ${statusHidden}`);
+
+    // f, g, h: what both pages say in each posture.
+    const readBoth = async (shot) => {
+      await page.goto(`${BASE}/`);
+      await page.waitForFunction(() => document.getElementById('status-word').textContent === 'answering', null, { timeout: 5000 });
+      const status = `${await page.textContent('#status-wifi')} / ${await page.textContent('#status-wifi-detail')}`;
+      await page.screenshot({ path: path.join(ARTIFACTS, `status-${shot}.png`), fullPage: true });
+      await page.goto(`${BASE}/wifi.html`);
+      await page.waitForFunction(() => document.getElementById('wifi-now-text').textContent !== '-', null, { timeout: 5000 });
+      const now = await page.textContent('#wifi-now-text');
+      await page.screenshot({ path: path.join(ARTIFACTS, `wifi-${shot}.png`), fullPage: true });
+      return { status, now };
+    };
+    const joined = await readBoth('station');
+    add('f', 'on the builder\'s network, both pages name it, with address and signal',
+      joined.status === 'Workshop / 10.0.0.30 \u00b7 -55 dBm' && joined.now === 'on Workshop \u00b7 10.0.0.30',
+      `status "${joined.status}" wifi "${joined.now}"`);
+    radio.lastError = 'wrong_password';
+    const wrong = await readBoth('wrong-password');
+    add('g', 'a wrong password reads as one on both pages',
+      wrong.status === 'Workshop / wrong password' && wrong.now === 'joining Workshop \u00b7 wrong password',
+      `status "${wrong.status}" wifi "${wrong.now}"`);
+    radio.lastError = 'none';
+    radio.recovery = true;
+    const recovery = await readBoth('recovery');
+    add('h', 'recovery reads as hosting, in recovery',
+      recovery.status === 'AstroPixels / hosting \u00b7 recovery'
+        && recovery.now === 'hosting AstroPixels \u00b7 recovery',
+      `status "${recovery.status}" wifi "${recovery.now}"`);
     add('x', 'no page error', errors.length === 0, errors.join('; ') || 'none');
   } finally {
     await browser.close();
