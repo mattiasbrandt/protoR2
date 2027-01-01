@@ -377,6 +377,8 @@ class AmbiguousEnvSpelling(unittest.TestCase):
         (["run", "-se", "firebeetle2"], "-se"),
         (["run", "-sefirebeetle2"], "-sefirebeetle2"),
         (["run", "-a", "-eartoo_esp32"], "-eartoo_esp32"),
+        # -p/--port takes a value since PlatformIO Core 6.2 (run/cli.py).
+        (["run", "-p", "-eartoo_esp32"], "-eartoo_esp32"),
         (["test", "-a", "--environment=artoo_esp32"], "--environment=artoo_esp32"),
         (["check", "--flags", "-eartoo_esp32"], "-eartoo_esp32"),
     )
