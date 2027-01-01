@@ -794,8 +794,9 @@ void setup() {
     // stack (platformio.ini) back to the heap (#428).
     //
     // No esp_task_wdt_delete() first, deliberately: this task is not on the
-    // task watchdog. Both installed arduino-esp32 cores (3.3.7, 3.3.11) start
-    // it with loopTaskWDTEnabled = false and subscribe it only through
+    // task watchdog. arduino-esp32 3.3.13, the core both boards build with,
+    // starts it with loopTaskWDTEnabled = false (cores/esp32/main.cpp:125) and
+    // subscribes it only through
     // enableLoopWDT(), which nothing here calls, and neither sdkconfig sets
     // CONFIG_ARDUINO_LOOP_WDT. A task deleted while subscribed would trip the
     // watchdog; one never subscribed cannot.
