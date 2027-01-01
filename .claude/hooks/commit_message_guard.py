@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 ALLOWED_TYPES = "feat|fix|docs|refactor|chore|test|style|perf"
-ALLOWED_SCOPES = "drive|sbus|failsafe|dome|audio|servo|web|nvs|wifi|hw|plan|test|ci"
+ALLOWED_SCOPES = "drive|sbus|failsafe|dome|astropixels|audio|servo|web|nvs|wifi|hw|plan|test|ci"
 # The live convention per AGENTS.md "Commit scope format": plain
 # type(scope): summary. The phase-era type(phase:vX.Y.Z/TNN) token is
 # history only and no longer accepted.
