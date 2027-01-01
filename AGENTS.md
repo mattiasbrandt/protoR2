@@ -522,11 +522,17 @@ shell), when the command names one core: an exported `PLATFORMIO_CORE_DIR`, or
 `-e` envs on one chip. Otherwise `pio run|test|check` prints `penv not
 checked` and goes on. Another pio subcommand or wrapped command prints
 nothing: `make check-build-budgets` checks the penv on each pio call it makes.
-A penv that upgraded itself past 6.1.19 breaks every build with SCons errors,
-so the lock refuses it with exit 5 and prints the one fix line:
-`<core>/penv/bin/uv pip install --python <core>/penv/bin/python --reinstall-package pioarduino pioarduino==6.1.19`
+The platform installs whatever `pioarduino` release is newest when it creates
+the penv, and a Core and SCons pair this tree was not verified with once broke
+every build with SCons errors. So the lock refuses a penv on any Core but the
+one it pins (`PINNED_PIO_VERSION`: pioarduino 6.2.2, with SCons 4.11.1) with
+exit 5 and prints the one fix line:
+`<core>/penv/bin/uv pip install --python <core>/penv/bin/python --reinstall-package pioarduino pioarduino==6.2.2`
 (the penv is a `uv venv` with no pip, and the platform reads the `pioarduino`
 dist, #473). Run that line and nothing else, then re-run the build. Never `pacman -S scons`.
+The pin moves only with the platform, in the same change as
+`.github/actions/setup/action.yml`, which pins the `platformio` dist on PATH and
+the penv (#696).
 
 ## Per-slice suites are off (#464)
 
@@ -733,6 +739,10 @@ wrong with a minor UI change.
 - Write proper, quality code — not quick fixes. If the right solution is larger, do it right.
 - Recommend the latest stable version of any firmware, tool or library. An older one needs a
   clear, crucial, written reason.
+- A pin in the tree follows the same rule: the newest stable release, unless a clear and
+  crucial reason is written beside the pin. `make outdated` lists every PlatformIO platform and
+  library pin and PlatformIO itself against its newest release, and only reports; run it before
+  a release. Dependabot does not read PlatformIO, which is how the pins fell behind (#696).
 - Clean up after yourself: remove orphaned imports, variables, and functions your changes leave unused.
   Do not remove pre-existing dead code unless asked.
 - Preserve useful code comments. Remove or update them only when factually incorrect,
