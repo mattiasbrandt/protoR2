@@ -55,7 +55,9 @@
     const text = (from, to) => String.fromCharCode(...marker.subarray(from, to));
     const name = text(MARKER_TAG.length, nameEnd);
     const versionBytes = marker.subarray(nameEnd + 1, versionEnd);
-    if (!NAMES.includes(name) || versionBytes.some((b) => b <= 0x20 || b > 0x7e)) return unknown;
+    // Printable, no space, and neither " nor \ (imageVersionCharOk()).
+    const refused = (b) => b <= 0x20 || b > 0x7e || b === 0x22 || b === 0x5c;
+    if (!NAMES.includes(name) || versionBytes.some(refused)) return unknown;
     return { firmware: name, version: text(nameEnd + 1, versionEnd) };
   };
 

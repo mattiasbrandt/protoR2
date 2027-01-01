@@ -63,7 +63,9 @@ def read_identity(data: bytes) -> tuple[str, str]:
     name, version = fields[0], fields[1]
     if name.decode("ascii", "replace") not in FIRMWARE_NAMES or not version:
         return unknown
-    if any(byte <= 0x20 or byte > 0x7E for byte in version):
+    # Printable, no space, and neither " nor \: the version is written into
+    # JSON unescaped (include/image_identity.h imageVersionCharOk()).
+    if any(byte <= 0x20 or byte > 0x7E or byte in b'"\\' for byte in version):
         return unknown
     return name.decode("ascii"), version.decode("ascii")
 

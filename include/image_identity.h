@@ -81,8 +81,18 @@ struct ImageIdentity {
     const char* version;
 };
 
+// A version character the marker takes: printable, no space, and neither `"`
+// nor `\`, since the version is written into JSON (/api/status) unescaped.
+constexpr bool imageVersionCharOk(char c) {
+    return c > ' ' && c <= '~' && c != '"' && c != '\\';
+}
+
+constexpr bool imageVersionOk(const char* s) {
+    return *s == '\0' || (imageVersionCharOk(*s) && imageVersionOk(s + 1));
+}
+
 // Reads a marker's bytes: the tag, a name this project knows, and a version of
-// printable characters, each ended by a NUL inside the marker.
+// imageVersionCharOk() characters, each ended by a NUL inside the marker.
 inline ImageIdentity imageMarkerRead(const char* marker, size_t length) {
     const ImageIdentity unknown = {ImageFirmware::kUnknown, ""};
     if (marker == nullptr || length < kImageMarkerBytes ||
@@ -108,7 +118,7 @@ inline ImageIdentity imageMarkerRead(const char* marker, size_t length) {
         return unknown;
     }
     for (const char* c = version; c < versionEnd; c++) {
-        if (*c <= ' ' || *c > '~') {
+        if (!imageVersionCharOk(*c)) {
             return unknown;
         }
     }
@@ -141,11 +151,13 @@ inline ImageIdentity imageIdentityRead(const uint8_t* data, size_t length) {
 extern const ImageMarker kImageMarker;
 
 // Defines kImageMarker for the firmware named `name`, with this build's
-// PA_FIRMWARE_VERSION. A version too long for the marker fails the build
-// rather than being cut.
+// PA_FIRMWARE_VERSION. A version too long for the marker, or holding a
+// character the readers refuse, fails the build rather than being cut.
 #define PA_IMAGE_MARKER_DEFINE(name)                                                   \
     static_assert(sizeof("PA-FW:" name "\0" PA_FIRMWARE_VERSION) <= kImageMarkerBytes, \
                   "the version does not fit the image marker");                        \
+    static_assert(imageVersionOk(PA_FIRMWARE_VERSION),                                 \
+                  "the version holds a character the image marker refuses");           \
     extern const ImageMarker kImageMarker                                              \
         __attribute__((section(".rodata_custom_desc"), used)) = {                      \
             "PA-FW:" name "\0" PA_FIRMWARE_VERSION}

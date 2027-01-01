@@ -105,6 +105,14 @@ void test_a_marker_naming_another_firmware_or_no_version_is_unknown(void) {
     buildImage(noVersion, sizeof(noVersion));
     TEST_ASSERT_EQUAL_INT((int)ImageFirmware::kUnknown, (int)imageIdentityRead(g_image, sizeof(g_image)).firmware);
 
+    // A version holding a character /api/status would have to escape.
+    const char quoted[] = "PA-FW:protor2\0v1.12.0+\"x\"";
+    buildImage(quoted, sizeof(quoted));
+    TEST_ASSERT_EQUAL_INT((int)ImageFirmware::kUnknown, (int)imageIdentityRead(g_image, sizeof(g_image)).firmware);
+    const char slashed[] = "PA-FW:protor2\0v1.12.0\\x";
+    buildImage(slashed, sizeof(slashed));
+    TEST_ASSERT_EQUAL_INT((int)ImageFirmware::kUnknown, (int)imageIdentityRead(g_image, sizeof(g_image)).firmware);
+
     // A version that runs to the marker's end with no terminator.
     buildImage(kDomeMarker, sizeof(kDomeMarker));
     memset(g_image + kImageMarkerOffset + 25, 'v', kImageMarkerBytes - 25);
