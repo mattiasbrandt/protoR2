@@ -598,9 +598,9 @@ The command is routed based on its prefix:
 - `400` `{"ok":false,"error":"cmd is a protoR2link line or holds a control character"}` --
   a line headed `#PAID`, `#PAWF` or `#PAHB`, which only the body's own link task sends, or a
   line with a CR, LF or other control character inside it. Nothing is sent. The same lines are
-  refused everywhere else a line reaches the dome queue: the Console and `POST /api/marcduino`
-  answer that the line was not run, and a sequence step or RC action carrying one sends
-  nothing
+  refused everywhere else a line reaches the dome queue: the Console and
+  `POST /api/manual-command` refuse it as an unsupported command, and a sequence step or RC
+  action carrying one sends nothing
 - `409` with the reason, the answer `POST /api/seq/test` gives, when `cmd` names a Learned or
   factory sequence while the estop is latched or the droid is asleep
 - `503` `{"ok":false,"error":"sequence queue full"}` (when `cmd` starts with `DM:`)
