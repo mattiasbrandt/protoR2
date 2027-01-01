@@ -14,6 +14,7 @@
   const file = el("fw-file");
   const button = el("fw-upload");
   const chosen = el("fw-chosen");
+  const held = el("fw-held");
   const back = el("fw-back");
   const backButton = el("fw-back-button");
   const progress = el("fw-progress");
@@ -35,7 +36,13 @@
   };
 
   // The proof of the running image, as the page words it.
-  const PROOF = { pending: "being proven", proven: "proven" };
+  const PROOF = { pending: "being proven", proven: "kept" };
+  const HELD_POLL_MS = 5000;
+
+  // An upload in flight, or a restart asked for: the buttons stay off.
+  let working = false;
+  let pending = false;
+  let heldTimer = null;
 
   // What the dome runs, how far its proof is, and what Go back returns to.
   // Resolves with the status, or null when the dome does not answer.
@@ -52,11 +59,19 @@
         const canGoBack = Boolean(update.canGoBack && update.previousVersion);
         back.hidden = !canGoBack;
         if (canGoBack) backButton.textContent = `Go back to ${update.previousVersion}`;
+        // While the new image is being proven the dome takes no upload: it
+        // would overwrite the kept image behind it. Look again until it is kept.
+        pending = update.state === "pending";
+        held.hidden = !pending;
+        button.disabled = working || pending;
+        window.clearTimeout(heldTimer);
+        if (pending) heldTimer = window.setTimeout(readStatus, HELD_POLL_MS);
         return s;
       });
 
   const busy = (on) => {
-    button.disabled = on;
+    working = on;
+    button.disabled = on || pending;
     backButton.disabled = on;
   };
 
@@ -126,6 +141,13 @@
     if (!answer.ok) {
       busy(false);
       progress.textContent = "";
+      if (answer.result === "busy") {
+        // Still being proven, or already set to restart into another version.
+        await readStatus();
+        say(pending ? held.textContent
+          : "The dome is about to restart into another version. Upload once it is back.", "refused");
+        return;
+      }
       say(refusal(answer), "refused");
       return;
     }

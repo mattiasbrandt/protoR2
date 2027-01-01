@@ -207,6 +207,10 @@ main {
   margin: var(--space-sm) 0 0;
 }
 
+.back-note {
+  color: var(--text-dim);
+}
+
 /* A secondary act: text, not a box. */
 .btn-quiet {
   padding: 0;

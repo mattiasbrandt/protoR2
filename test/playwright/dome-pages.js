@@ -7,13 +7,15 @@
 //      numbers, and no servo controller line.
 //   b  Update posts the image to /upload/firmware, field `firmware`, then
 //      waits for /api/status and says which version the dome is back on, and
-//      whether it is proven.
+//      whether it is kept.
 //   c  A refused upload reads in the dome's words (dome_words.js).
 //   d  Update shows the chosen file's version from its marker, though its app
 //      description says -dirty (#657).
 //   e  Update refuses a body image, and one it cannot read, without sending it.
 //   f  Go back appears only when canGoBack is true, and posts /api/update/revert.
-//   g  Status shows pending (being proven) and proven, and the previous version.
+//   g  Status shows pending (being proven) and proven (kept), and the previous version.
+//   h  Update keeps Upload off while the image is being proven, says why, and
+//      turns it on by itself once the image is kept.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
@@ -120,7 +122,7 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     await page.screenshot({ path: path.join(ARTIFACTS, 'update.png'), fullPage: true });
     await page.click('#fw-upload');
     const updated = await page.waitForFunction(
-      (version) => document.getElementById('fw-feedback').textContent === `The dome is back, running ${version}, proven.`,
+      (version) => document.getElementById('fw-feedback').textContent === `The dome is back, running ${version}, kept.`,
       STATUS.firmwareVersion, { timeout: 12000 }).then(() => true, () => false);
     const sent = uploads[0];
     const multipart = Boolean(sent) && sent.type.startsWith('multipart/form-data') && sent.body.includes('name="firmware"; filename="firmware.bin"');
@@ -170,17 +172,31 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     // g: Status, pending then proven.
     status = { ...STATUS, update: { state: 'pending', previousVersion: 'v1.11.0-9-g1234abc', canGoBack: true } };
     await page.goto(`${BASE}/`);
-    await page.waitForFunction(() => document.getElementById('status-update').textContent === 'pending', null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById('status-update').textContent === 'being proven', null, { timeout: 5000 }).catch(() => {});
     const pending = `${await page.textContent('#status-update')} / ${await page.textContent('#status-update-detail')}`;
     await page.screenshot({ path: path.join(ARTIFACTS, 'status-pending.png'), fullPage: true });
     status = { ...STATUS, update: { state: 'proven', previousVersion: 'v1.11.0-9-g1234abc', canGoBack: true } };
     await page.goto(`${BASE}/`);
-    await page.waitForFunction(() => document.getElementById('status-update').textContent === 'proven', null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById('status-update').textContent === 'kept', null, { timeout: 5000 }).catch(() => {});
     const proven = `${await page.textContent('#status-update')} / ${await page.textContent('#status-update-detail')}`;
     await page.screenshot({ path: path.join(ARTIFACTS, 'status-proven.png'), fullPage: true });
     add('g', 'Status shows pending (being proven) and proven, with the previous version',
-      pending === 'pending / being proven \u00b7 previous v1.11.0-9-g1234abc' && proven === 'proven / previous v1.11.0-9-g1234abc',
+      pending === 'being proven / previous v1.11.0-9-g1234abc' && proven === 'kept / previous v1.11.0-9-g1234abc',
       `${pending} | ${proven}`);
+
+    // h: Upload waits while the image is being proven.
+    status = { ...STATUS, update: { state: 'pending', previousVersion: 'v1.11.0-9-g1234abc', canGoBack: true } };
+    await page.goto(`${BASE}/update.html`);
+    await page.waitForFunction(() => !document.getElementById('fw-held').hidden, null, { timeout: 5000 }).catch(() => {});
+    const heldOff = await page.isDisabled('#fw-upload');
+    const heldLine = await page.isVisible('#fw-held') ? await page.textContent('#fw-held') : '';
+    await page.screenshot({ path: path.join(ARTIFACTS, 'update-held.png'), fullPage: true });
+    status = { ...STATUS, update: { state: 'proven', previousVersion: 'v1.11.0-9-g1234abc', canGoBack: true } };
+    const reopened = await page.waitForFunction(() => !document.getElementById('fw-upload').disabled
+      && document.getElementById('fw-held').hidden, null, { timeout: 8000 }).then(() => true, () => false);
+    add('h', 'Upload is off while the image is being proven, says why, and comes back by itself once kept',
+      heldOff && heldLine.startsWith('Upload opens once the dome has kept its new firmware') && reopened,
+      `off: ${heldOff}; "${heldLine.slice(0, 60)}..."; back on: ${reopened}`);
     add('x', 'no page error', errors.length === 0, errors.join('; ') || 'none');
   } finally {
     await browser.close();

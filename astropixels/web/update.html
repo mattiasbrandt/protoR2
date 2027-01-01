@@ -23,8 +23,9 @@
       <input type="file" id="fw-file" accept=".bin" aria-label="Firmware file">
       <button type="button" class="btn" id="fw-upload">Upload</button>
     </div>
+    <p class="chosen" id="fw-held" hidden>Upload opens once the dome has kept its new firmware, 30 s after it started; if it is never kept, restart the dome to return to the previous one.</p>
     <p class="chosen" id="fw-chosen"></p>
-    <p class="back" id="fw-back" hidden><button type="button" class="btn-quiet" id="fw-back-button"></button></p>
+    <p class="back" id="fw-back" hidden><button type="button" class="btn-quiet" id="fw-back-button"></button> <span class="back-note">The dome restarts into it.</span></p>
     <p class="progress" id="fw-progress"></p>
     <p class="feedback" id="fw-feedback" role="status" aria-live="polite"></p>
   </section>

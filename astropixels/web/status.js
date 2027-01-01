@@ -19,6 +19,9 @@
 
   const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 
+  // update.state in the page's words.
+  const UPDATE_STATE = { pending: "being proven", proven: "kept" };
+
   const show = (answering, word) => {
     el("status-dot").className = `dot ${answering ? "ok" : "down"}`;
     el("status-word").textContent = word;
@@ -28,13 +31,10 @@
     el("status-version").textContent = s.firmwareVersion;
     // The reading is one line and may be cut; the whole version is its title.
     el("status-version").title = s.firmwareVersion;
-    // pending or proven; the previous version is what Go back returns to.
+    // The proof, as a phrase; the previous version is what Go back returns to.
     const update = s.update || {};
-    const known = update.state === "pending" || update.state === "proven";
-    el("status-update").textContent = known ? update.state : "-";
-    const previous = update.previousVersion ? `previous ${update.previousVersion}` : "";
-    el("status-update-detail").textContent =
-      [update.state === "pending" ? "being proven" : "", previous].filter(Boolean).join(" \u00b7 ");
+    el("status-update").textContent = UPDATE_STATE[update.state] || "-";
+    el("status-update-detail").textContent = update.previousVersion ? `previous ${update.previousVersion}` : "";
     el("status-uptime").textContent = uptime(s.uptimeMs);
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);

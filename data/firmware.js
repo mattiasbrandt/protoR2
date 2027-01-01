@@ -128,7 +128,7 @@
     if (!file) return null;
     const verdict = await window.PAUpdateFlow.checkFirmware(file, "protor2");
     if (verdict.say) {
-      feedback.className = "feedback";
+      feedback.className = verdict.ok ? "feedback" : "feedback error";
       feedback.textContent = verdict.say;
     }
     return verdict;
@@ -147,6 +147,7 @@
     }
     const verdict = await checkFile();
     if (!verdict.ok) {
+      feedback.className = "feedback error";
       feedback.textContent = `${verdict.say} Nothing was sent.`;
       return;
     }
