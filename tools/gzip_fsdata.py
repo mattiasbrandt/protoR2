@@ -183,6 +183,10 @@ SCRIPT_BUNDLES = (
     ("/bundle_rehearsal.js", "sequence rehearsal", ("/servo_motion.js", "/seq_rehearsal.js")),
     ("/bundle_seq_moves.js", "sequence timing", ("/seq_tempo.js", "/seq_gesture.js")),
     ("/bundle_seq_editor.js", "sequence editor", ("/seq_timeline.js", "/seq.js")),
+    # update_flow.js is shared with the dome firmware's Update page (ADR 0072);
+    # in the body's image it rides with the one page that loads it, so it costs
+    # no file of its own.
+    ("/bundle_firmware.js", "firmware update", ("/update_flow.js", "/firmware.js")),
 )
 BUNDLE_OF_MEMBER = {
     member: bundle for bundle, _label, members in SCRIPT_BUNDLES for member in members
