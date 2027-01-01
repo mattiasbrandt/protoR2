@@ -37,7 +37,10 @@ DomeWifiShareStep domeWifiShareTake(DomeWifiShareAssembly& share, const char* li
         share.active = true;
         share.count = part.count;
         share.next = 1;
-    } else if (!read || !share.active || part.index != share.next || part.count != share.count ||
+    } else if (!share.active) {
+        domeWipe(&part, sizeof(part));
+        return DomeWifiShareStep::kIgnored;
+    } else if (!read || part.index != share.next || part.count != share.count ||
                (uint32_t)(nowMs - share.lastMs) > kDomeWifiShareGapMs) {
         domeWifiShareAssemblyWipe(share);
         domeWipe(&part, sizeof(part));

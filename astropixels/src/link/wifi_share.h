@@ -12,7 +12,8 @@
 // A share starts at its first line, and any first line starts it again. It is
 // dropped on a gap of more than kDomeWifiShareGapMs, a line out of its place
 // or with another count, a part too long, a byte a name cannot hold, or a
-// wrong CRC; a dropped share is wiped at once. Nothing here logs: the link
+// wrong CRC; a dropped share is wiped at once, and answered once: the lines of
+// it still to come are ignored. Nothing here logs: the link
 // task logs only "WiFi settings received from the body" or "... dropped".
 // =============================================================================
 #pragma once
@@ -42,6 +43,8 @@ enum class DomeWifiShareStep : uint8_t {
     kPart,      // taken; more to come
     kComplete,  // the whole share is in the assembly, for the network task
     kDropped,   // dropped and wiped: answer #APWF,bad
+    kIgnored,   // a line of no share in progress - the rest of one dropped
+                // already, or a stray - taken and not answered
 };
 
 // One #PAWF line from the slip ring's linked body.

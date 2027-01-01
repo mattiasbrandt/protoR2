@@ -275,7 +275,7 @@ void test_nothing_of_a_share_goes_over_udp(void) {
     TEST_ASSERT_TRUE(a.abortShare);
     DomeWifiShare share = {};
     domeWifiShareStart(share, kNow);
-    domeWifiShareGiveUp(share, kNow);
+    domeWifiShareGiveUp(share, kNow, "test");
     TEST_ASSERT_EQUAL_INT((int)DomeWifiShareState::kBad, (int)share.state);
 }
 
@@ -473,6 +473,57 @@ void test_no_reader_keeps_the_text_of_a_pawf_line(void) {
     TEST_ASSERT_TRUE(seen.pawf);
 }
 
+void test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_bad(void) {
+    // The longest share, its second line corrupted on the wire.
+    char ssid[kDomeLinkShareSsidMax + 1];
+    memset(ssid, 'S', kDomeLinkShareSsidMax);
+    ssid[kDomeLinkShareSsidMax] = '\0';
+    char password[kDomeLinkSharePasswordMax + 1];
+    memset(password, 'P', kDomeLinkSharePasswordMax);
+    password[kDomeLinkSharePasswordMax] = '\0';
+    char lines[kDomeLinkShareLinesMax][kDomeLinkLineMax + 1];
+    const size_t count = shareLines(ssid, password, lines);
+    TEST_ASSERT_EQUAL_size_t(7, count);
+    lines[1][strlen(lines[1]) - 1] = 'z';
+
+    unsigned drops = 0;
+    bool complete = false;
+    for (size_t i = 0; i < count; i++) {
+        DomeLineEffects fx = {};
+        domeTakes(lines[i], &fx, kNow + (uint32_t)i * 10);
+        drops += fx.shareDropped ? 1u : 0u;
+        complete = complete || fx.shareComplete;
+        TEST_ASSERT_TRUE(fx.wipeLine);
+    }
+    TEST_ASSERT_EQUAL_UINT(1, drops);
+    TEST_ASSERT_FALSE(complete);
+    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+
+    // The body hears that one #APWF,bad while it is still sending, and stops.
+    DomeWifiShare share = {};
+    domeWifiShareStart(share, kNow);
+    char line[kDomeLinkLineMax + 1];
+    TEST_ASSERT_GREATER_THAN(0, domeWifiShareNextLine(share, line, sizeof(line), kNow));
+    TEST_ASSERT_GREATER_THAN(0, domeWifiShareNextLine(share, line, sizeof(line), kNow));
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiShareState::kSending, (int)share.state);
+    domeWifiShareAnswer(share, false, kNow + 20);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiShareState::kBad, (int)share.state);
+    TEST_ASSERT_FALSE(domeWifiShareLineDue(share));
+    // An ok can only answer a share whose every line went.
+    domeWifiShareStart(share, kNow);
+    domeWifiShareAnswer(share, true, kNow);
+    TEST_ASSERT_EQUAL_INT((int)DomeWifiShareState::kSending, (int)share.state);
+}
+
+void test_a_stray_share_line_with_no_share_started_is_not_answered(void) {
+    DomeLineEffects fx = {};
+    const DomeLineAnswer answer = domeTakes("#PAWF,2,3,p,4142", &fx);
+    TEST_ASSERT_EQUAL_INT((int)DomeResult::kBadValue, (int)answer.result);
+    TEST_ASSERT_FALSE(fx.shareDropped);
+    TEST_ASSERT_FALSE(fx.shareComplete);
+    TEST_ASSERT_TRUE(fx.wipeLine);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_route_starts_a_share_for_a_protor2astropixels_dome_on_the_slip_ring);
@@ -489,5 +540,7 @@ int main(int, char**) {
     RUN_TEST(test_pawf_from_udp_usb_or_api_cmd_is_blocked_needing_the_slip_ring);
     RUN_TEST(test_the_buffer_is_wiped_after_either_outcome_and_no_log_line_holds_the_values);
     RUN_TEST(test_no_reader_keeps_the_text_of_a_pawf_line);
+    RUN_TEST(test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_bad);
+    RUN_TEST(test_a_stray_share_line_with_no_share_started_is_not_answered);
     return UNITY_END();
 }

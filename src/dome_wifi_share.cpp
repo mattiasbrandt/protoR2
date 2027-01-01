@@ -108,15 +108,16 @@ size_t domeWifiShareNextLine(DomeWifiShare& share, char* out, size_t outSize, ui
     return len;
 }
 
-void domeWifiShareGiveUp(DomeWifiShare& share, uint32_t nowMs) {
+void domeWifiShareGiveUp(DomeWifiShare& share, uint32_t nowMs, const char* why) {
     if (share.state == DomeWifiShareState::kSending) {
         setState(share, DomeWifiShareState::kBad, nowMs);
-        PA_LOG_WARN(TAG, "WiFi settings not sent to the Dome Controller: the slip ring is not in use");
+        PA_LOG_WARN(TAG, "WiFi settings not sent to the Dome Controller: %s", why != nullptr ? why : "");
     }
 }
 
 void domeWifiShareAnswer(DomeWifiShare& share, bool ok, uint32_t nowMs) {
-    if (share.state == DomeWifiShareState::kSent) {
+    if (share.state == DomeWifiShareState::kSent ||
+        (!ok && share.state == DomeWifiShareState::kSending)) {
         setState(share, ok ? DomeWifiShareState::kOk : DomeWifiShareState::kBad, nowMs);
     }
 }

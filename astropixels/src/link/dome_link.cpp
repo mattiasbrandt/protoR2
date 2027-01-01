@@ -235,11 +235,15 @@ void readSlipRing(uint32_t nowMs, uint32_t manualBodyIp) {
                     domeLineReaderWipe(s_serialReader);
                 }
                 break;
+            // A line dropped whole may be share lines run together by a lost
+            // line end: what the reader kept of it goes too.
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_serialReader);
                 break;
             case DomeLineFeed::kRefused:
                 s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_serialReader);
                 break;
             case DomeLineFeed::kNone:
                 break;
@@ -259,11 +263,15 @@ void readUsb(uint32_t nowMs, uint32_t manualBodyIp) {
                     noteUnrecognised(DomeLineSource::kUsb, s_usbReader.line);
                 }
                 break;
+            // A line dropped whole may be share lines run together by a lost
+            // line end: what the reader kept of it goes too.
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_usbReader);
                 break;
             case DomeLineFeed::kRefused:
                 s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_usbReader);
                 break;
             case DomeLineFeed::kNone:
                 break;
@@ -551,8 +559,9 @@ DomeLineAnswer domeLinkSubmitFromWeb(const char* line, uint32_t senderIp) {
     taskEXIT_CRITICAL(&s_mux);
     const bool fromBody = domeLineFromBody(DomeLineSource::kApiCmd, senderIp,
                                            domeBodyLinkSerialFresh(serial, millis()), paidIp, net.bodyIp);
-    // The link's rows change nothing for a line from here (line_table.h), so
-    // these effects stay empty and are not applied.
+    // The link's rows change nothing for a line from here (line_table.h): a
+    // #PAWF is blocked and only marks wipeLine, and the route wipes its copy
+    // of every line (cmd_route.cpp). So these effects are not applied.
     DomeLineEffects fx = {};
     const DomeLineContext ctx = {DomeLineSource::kApiCmd, fromBody, senderIp, &fx};
     const DomeLineAnswer answer = domeLineDispatch(kDomeLineRows, kDomeLineRowCount, ctx, line);

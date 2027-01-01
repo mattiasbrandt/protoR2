@@ -70,6 +70,8 @@ DomeLineAnswer wifiSharePart(const DomeLineContext& ctx, const char* line) {
                 ctx.effects->shareDropped = true;
             }
             return {DomeResult::kBadValue, DomeWhy::kNone};
+        case DomeWifiShareStep::kIgnored:
+            return {DomeResult::kBadValue, DomeWhy::kNone};
     }
     return {DomeResult::kOk, DomeWhy::kNone};
 }

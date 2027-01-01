@@ -48,5 +48,9 @@ void domeCmdPost(WebRequest& req, const DomeCmdPort& port) {
         senderIp = 0;
     }
     const DomeLineAnswer answer = port.submit(line, senderIp);
+    // A #PAWF line is refused here (it needs the slip ring), but no copy of
+    // one is kept either: the copy goes, whatever the line was. The request's
+    // own buffer is the web server's, and is not this route's to wipe.
+    domeWipe(line, sizeof(line));
     domeReply(req, answer.result, answer.why);
 }

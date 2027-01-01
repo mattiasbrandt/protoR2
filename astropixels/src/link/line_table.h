@@ -17,7 +17,9 @@
 // owner loop's queue and answers from whether that queue took it. What the
 // link's own rows change, they write into DomeLineEffects for the link task to
 // apply, and they change it only for a line from the slip ring or UDP, which
-// only the link task hands in.
+// only the link task hands in. The #PAWF row is the one that also writes its
+// own state: the WiFi share's assembly in DomeLineContext::share, the link
+// task's, which only a slip-ring line reaches.
 // =============================================================================
 #pragma once
 

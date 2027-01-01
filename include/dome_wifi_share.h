@@ -74,10 +74,13 @@ size_t domeWifiShareNextLine(DomeWifiShare& share, char* out, size_t outSize, ui
 // compiler keeps.
 void domeWifiShareWipe(void* buffer, size_t size);
 
-// The share could not go on: the link left the slip ring.
-void domeWifiShareGiveUp(DomeWifiShare& share, uint32_t nowMs);
+// The share could not go on, and why, for its one log line: the link left the
+// slip ring, or the dome no longer takes a share.
+void domeWifiShareGiveUp(DomeWifiShare& share, uint32_t nowMs, const char* why);
 
-// The dome's #APWF answer, taken only while the share waits for it.
+// The dome's #APWF answer. ok only once every line went; bad also while lines
+// are still going, since the dome drops a share at its first bad line and the
+// lines after it are not worth sending.
 void domeWifiShareAnswer(DomeWifiShare& share, bool ok, uint32_t nowMs);
 
 // dome_link.wifiShare: idle, sent (while sending and waiting), ok or bad, and
