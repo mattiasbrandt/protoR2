@@ -53,8 +53,12 @@ constexpr uint32_t kDomeBodyLinkLookupMs = 10000;
 // character, rounded up: 67 ms. Serial2 has no transmit ring buffer
 // (HardwareSerial's default), so a write waits whenever the UART's 128-byte
 // FIFO cannot take the line: two of the longest fit, a third may not. The step
-// sends a serial line only while at most one is still on the wire, so the
-// link task never waits on a write, whatever a run of #PAHB asks.
+// sends a serial line only while at most one is still on the wire, counted
+// from the time it is handed, which the link task takes just before the write.
+// Every line counts at 64 characters against at most 62 real ones, about
+// 2.4 ms spare a line, so a write waits only if the task was held between the
+// step and the write for longer than that, and then for about that hold less
+// the spare: a few ms at worst, whatever a run of #PAHB asks.
 constexpr uint32_t kDomeSerialLineMs =
     ((uint32_t)(kDomeLinkLineMax + 1) * 10u * 1000u + kBoardLaneWire_protor2link.baud - 1u) /
     kBoardLaneWire_protor2link.baud;

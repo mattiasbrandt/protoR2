@@ -334,7 +334,9 @@ void linkPass(uint32_t nowMs) {
     s_lookupAnswersSeen = lookups.answers;
 
     DomeBodyLinkInputs in = {};
-    in.nowMs = nowMs;
+    // Taken again after the reads: the step counts the serial FIFO from this
+    // moment, and the write follows it with only the line's formatting between.
+    in.nowMs = millis();
     in.serialHbSeen = s_passSerialHb;
     in.udpHbSeen = s_passUdpHb;
     in.udpSenderIp = s_passUdpSender;
@@ -380,6 +382,7 @@ void domeLinkBegin() {
     // USB may hold half a line, or the noise of the port coming up, from
     // before this start.
     domeLineReaderStartMidLine(s_usbReader);
+    domeLineReaderDropLeadingNoise(s_serialReader);
     if (xTaskCreatePinnedToCore(linkTask, "DomeLink", kDomeLinkTaskStackBytes, nullptr, kDomeLinkTaskPriority,
                                 nullptr, 0) != pdPASS) {
         // No link: the dome runs its parts on its own (ADR 0072 point 15).
