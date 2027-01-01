@@ -243,6 +243,9 @@ No route returns a password: each says only whether one is saved.
   time within 20 s of the last. It hosts `AstroPixels` on `Astromech`, whatever
   passphrase was set, and keeps the saved settings.
 
+Settings saved by a firmware with another layout of them are cleared when
+this one starts; the recovery gesture's count is kept.
+
 A network that cannot be joined never switches the dome to its own network:
 `wifi.lastError` says why, and the dome keeps trying. WiFi trouble never
 restarts the dome and never undoes a good update.
@@ -277,9 +280,13 @@ the Origin rule. Answers in the shared table.
 
 | `result` | When |
 |---|---|
-| `ok` | Saved. When the mode, the network or its password changed, the dome joins or hosts about a second after answering, without a restart. |
-| `bad value` | A value the dome cannot use, or no field it knows. Nothing is saved. |
-| `busy` | The settings could not be written; try again. |
+| `ok` | Saved. The dome joins or hosts about a second after answering, without a restart, when the mode, the network or its password changed, or when the saved settings call for another network than the one it is on. A join still running is stopped first, and one the radio could not start yet is tried again each second. |
+| `bad value` | A value the dome cannot use, or nothing to change. Nothing is saved. |
+| `busy` | The settings could not be written; try again. A write cut short never leaves a new network name beside the old network's password. |
+
+In recovery, a save that names the network (`mode`, `ssid` or `password`)
+leaves recovery. One that only sets `bodyIp` or `apPassword` stays in it, so
+the page it came from stays reachable.
 
 ### `GET /api/wifi/scan`
 
@@ -292,8 +299,10 @@ name, hidden networks left out:
 
 The route never scans itself. While a scan runs, or when there is no list
 younger than 10 s, it asks for one and answers `{"scanning":true}` at once;
-ask again after about 3 s. A scan that failed leaves the last list. The
-answer is always under 1 KB; a list of long names is cut, never the answer.
+ask again after about 3 s. A scan that failed (the radio was busy, most often
+joining) answers `"failed":true` with the last list, and is not tried again
+for 10 s. The answer is always under 1 KB; a list of long names is cut, never
+the answer.
 A device on the dome's own network may lose it briefly while the dome scans.
 
 ## Over-the-air push
