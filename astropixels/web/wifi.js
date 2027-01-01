@@ -31,11 +31,13 @@
   let scanTimer = null;
 
   const mode = () => (el("mode-ap").checked ? "ap" : "station");
-  // The picked network: the typed name wins over the list.
+  // The picked network: the typed name wins over the list, and with neither,
+  // the saved one, so a save of the body address alone needs no pick.
   const chosenName = () => {
     if (ssid.value) return ssid.value;
     const picked = nets.querySelector("input:checked");
-    return picked ? picked.value : "";
+    if (picked) return picked.value;
+    return saved && saved.mode === "station" ? saved.ssid : "";
   };
 
   const say = (text, kind) => {
