@@ -639,8 +639,9 @@ so the dome joins the body's network (ADR 0072 point 13). In WiFi Client Mode th
 body's station network; in Standalone AP Mode, the network the body hosts. The body sends it
 only over the slip ring, as the `#PAWF` lines, and the dome answers `#APWF,ok` once it has
 stored the settings or `#APWF,bad` when it dropped them. `dome_link.wifiShare` in
-`GET /api/status` shows the outcome. The body never shares by itself, and no answer, status
-or log carries the name or the password.
+`GET /api/status` shows the outcome. The Console's `dome.action.share-wifi` is the same press,
+refused for the same reasons. The body never shares by itself, and no answer, status or log
+carries the name or the password.
 
 - Body fields: none
 - Success: `200` `{"ok":true}`: the link task sends the share on its next passes

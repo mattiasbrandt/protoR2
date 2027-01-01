@@ -11,6 +11,7 @@
 // =============================================================================
 #pragma once
 
+#include "dome_wifi_share.h"
 #include "web_request.h"
 
 // GET /api/dome/layout - dome layout JSON cache relay.
@@ -23,3 +24,10 @@ void handleDomeLayoutGet(WebRequest& req);
 // the body has no network of its own, or a share is being sent. The answer
 // never carries a credential.
 void handleDomeWifiSharePost(WebRequest& req);
+
+// The builder's press, for the route and the Console alike: asks
+// domeWifiShareRefusal() of the link as it is now and, when nothing refuses,
+// sets DomeLinkTask's one-shot request. kNone once the request is set. Reads
+// only flags and the share's state, never a credential. Any task; never
+// blocks.
+DomeWifiShareRefusal domeWifiSharePress();

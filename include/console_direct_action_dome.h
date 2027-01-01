@@ -10,9 +10,10 @@
 // was wired at that point - this file and its cascade entry are what closes
 // that gap.
 //
-// Six of dome's 21 dome.action.* rows are wired below, and three more landed
+// Six of dome's 21 dome.action.* rows are wired below, and four more landed
 // later with their routes (dome.action.pose-sequence, #440;
-// dome.action.front-is-here and dome.action.go-home, #445). The rest already
+// dome.action.front-is-here and dome.action.go-home, #445;
+// dome.action.share-wifi, #639). The rest already
 // dispatch through the existing ACTION_REGISTRY[] fallback with no direct
 // executor needed (verified with a temporary diagnostic sweep before writing
 // this file, not assumed):
@@ -76,6 +77,7 @@
 #include "dome_link.h"                    // domeQueueTx(), DomeTxCmd sizing (dome_link.h)
 #include "sequence_dispatcher.h"          // sequenceStart(), sequenceRunRefusalNow(), sequencePoseRequest()
 #include "sequence_pose.h"                // sequencePoseRefusal()
+#include "api_dome.h"                     // domeWifiSharePress()
 #include "api_drive.h"                    // executeManualCommand()
 #include "api_servo.h"                    // servoOutputUndriven()
 #include "marcduino_helpers.h"            // marcduino_panel_command_output()
@@ -624,6 +626,34 @@ static void consoleExecuteDomeNamedSequence(uint32_t requestId, const char* oper
     }
 }
 
+// dome.action.share-wifi: the builder's press that sends the body's WiFi
+// settings to the dome over the slip ring (#639), through domeWifiSharePress()
+// - the call POST /api/dome/wifi-share makes - so the Console and the route
+// refuse for one reason (include/dome_wifi_share.h). No argument. Each refusal
+// is the link's state: `blocked`. The record carries no credential: the press
+// never reads one.
+static void consoleExecuteDomeShareWifi(uint32_t requestId, const char* operationName,
+                                        const ConsoleArgs& args, ConsoleCommandSource /*source*/,
+                                        const ConsoleRecordSink* sink) {
+    const ConsoleCatalogEntry* entry = consoleCatalogFindByName(operationName);
+    char badKey[40] = {};
+    if (consoleValidateArgsAgainstSchema(entry != nullptr ? entry->params : nullptr, args, badKey,
+                                         sizeof(badKey)) != CONSOLE_ARG_SCHEMA_OK) {
+        consoleEmitArgFailure(requestId, operationName, badKey, CONSOLE_REASON_UNKNOWN_ARGUMENT, sink);
+        return;
+    }
+    const DomeWifiShareRefusal refusal = domeWifiSharePress();
+    if (sink->onRecordResult == nullptr) {
+        return;
+    }
+    if (refusal != DomeWifiShareRefusal::kNone) {
+        sink->onRecordResult(requestId, CONSOLE_STATUS_ERR, CONSOLE_OUTCOME_BLOCKED,
+                             CONSOLE_REASON_BLOCKED_BY_STATE);
+        return;
+    }
+    sink->onRecordResult(requestId, CONSOLE_STATUS_OK, CONSOLE_OUTCOME_QUEUED, CONSOLE_REASON_NONE);
+}
+
 static const ConsoleDirectActionExecutorEntry g_domeDirectActionExecutors[] = {
     {"dome.action.send-command", consoleExecuteDomeSendCommand},
     {"dome.action.dome-sequence", consoleExecuteDomeSequence},
@@ -634,6 +664,7 @@ static const ConsoleDirectActionExecutorEntry g_domeDirectActionExecutors[] = {
     {"dome.action.pose-sequence", consoleExecuteDomePoseSequence},
     {"dome.action.front-is-here", consoleExecuteDomeFrontIsHere},
     {"dome.action.go-home", consoleExecuteDomeGoHome},
+    {"dome.action.share-wifi", consoleExecuteDomeShareWifi},
 };
 static const size_t kDomeDirectActionExecutorCount =
     sizeof(g_domeDirectActionExecutors) / sizeof(g_domeDirectActionExecutors[0]);

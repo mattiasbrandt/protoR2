@@ -173,8 +173,10 @@ rows:
       - "src/web/web_seam_routes.cpp - `webRegisterRoute(\"/api/dome/wifi-share\", WebMethod::kPost, handleDomeWifiSharePost)`"
       - "include/api_dome.h - `void handleDomeWifiSharePost(WebRequest& req)`"
       - "src/web/api_dome.cpp - `domeWifiShareRefusal()`, then `domeLinkWifiShareRequest()`"
+      - "src/web/api_dome.cpp - `domeWifiSharePress()`, which the Console executor calls too"
+      - "include/console_direct_action_dome.h - `consoleExecuteDomeShareWifi()`"
       - "src/tasks/dome_link.cpp - `sendShareLine()` writes each #PAWF line through `domeUartWrite()`"
-    notes: "Web-API (#639); the body web's button is #658's. Refused unless the dome runs protoR2astropixels, the link is on the slip ring and the body has a network of its own."
+    notes: "Web-API and Console (#639); the body web's button is #658's. Refused unless the dome runs protoR2astropixels, the link is on the slip ring and the body has a network of its own."
   - name: dome.action.save-sequence
     anchor_kind: "api"
     evidence:

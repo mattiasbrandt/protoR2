@@ -103,23 +103,27 @@ void handleDomeLayoutGet(WebRequest& req) {
 }
 
 // Reads only flags and the share's state: the credentials are read by
-// DomeLinkTask as it writes each line, so none ever reaches this handler.
-void handleDomeWifiSharePost(WebRequest& req) {
+// DomeLinkTask as it writes each line, so none ever reaches a press.
+DomeWifiShareRefusal domeWifiSharePress() {
     taskENTER_CRITICAL(&robotStateMux);
     const DomeLinkTransport transport = robotState.domeActiveTransport;
     taskEXIT_CRITICAL(&robotStateMux);
-    const bool provisioned = configCacheReadActiveWifiProvisioned();
     DomeWifiShare share = {};
     domeLinkWifiShareRead(&share);
     const DomeWifiShareRefusal refusal =
-        domeWifiShareRefusal(domeLinkPeerTakesLine(DomePeerLine::kWifiShare), transport, provisioned,
-                             configCacheReadActiveWifiRecovery(), share);
+        domeWifiShareRefusal(domeLinkPeerTakesLine(DomePeerLine::kWifiShare), transport,
+                             configCacheReadActiveWifiProvisioned(), configCacheReadActiveWifiRecovery(), share);
+    if (refusal != DomeWifiShareRefusal::kNone) {
+        return refusal;
+    }
+    // A request already waiting is a share being sent.
+    return domeLinkWifiShareRequest() ? DomeWifiShareRefusal::kNone : DomeWifiShareRefusal::kSharing;
+}
+
+void handleDomeWifiSharePost(WebRequest& req) {
+    const DomeWifiShareRefusal refusal = domeWifiSharePress();
     if (refusal != DomeWifiShareRefusal::kNone) {
         webSendJsonError(req, 409, domeWifiShareRefusalText(refusal));
-        return;
-    }
-    if (!domeLinkWifiShareRequest()) {
-        webSendJsonError(req, 409, domeWifiShareRefusalText(DomeWifiShareRefusal::kSharing));
         return;
     }
     PA_LOG_INFO(TAG, "[WEB] POST /api/dome/wifi-share: the WiFi settings go to the Dome Controller");

@@ -6,8 +6,10 @@
 // a protoR2astropixels dome, over the slip ring only, as the #PAWF lines of
 // include/dome_link_lines.h, and the dome answers #APWF,ok or #APWF,bad.
 //
-//   - POST /api/dome/wifi-share (src/web/api_dome.cpp) asks domeWifiShareRefusal()
-//     and, when nothing refuses, sets a one-shot request for DomeLinkTask.
+//   - POST /api/dome/wifi-share and the Console's dome.action.share-wifi both
+//     press through domeWifiSharePress() (src/web/api_dome.cpp), which asks
+//     domeWifiShareRefusal() and, when nothing refuses, sets a one-shot
+//     request for DomeLinkTask.
 //   - DomeLinkTask starts the share and writes one line a pass, in the place of
 //     the pass's one queued command (the Arbiter's send order), through
 //     domeUartWrite(), never through domeTxQueue: the queue's log lines print
