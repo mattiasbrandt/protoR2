@@ -1,0 +1,19 @@
+{
+  "env_name": "artoo_esp32",
+  "extra": {
+    "flash_images": [
+      {
+        "offset": "0x1000",
+        "path": "$BUILD/bootloader.bin"
+      },
+      {
+        "offset": "0x8000",
+        "path": "$BUILD/partitions.bin"
+      },
+      {
+        "offset": "0xe000",
+        "path": "$FRAMEWORK/boot_app0.bin"
+      }
+    ]
+  }
+}
