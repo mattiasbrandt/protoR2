@@ -24,8 +24,8 @@ namespace {
 // measured for this task.
 constexpr uint32_t kDomeOtaTaskStackBytes = 4096;
 constexpr int kDomeOtaReceiveTimeoutMs = 15000;
-// The name ArduinoOTA announces; mDNS itself is off until the dome's network
-// names it.
+// The name ArduinoOTA takes. Its own mDNS stays off: the network task answers
+// for this name while the dome is on a network.
 constexpr char kDomeOtaHostname[] = "astropixelsplus";
 // Not a secret: it is in this public repository, and tools/ota_upload.py sends
 // it for an `astropixels` target (ota_board_guard.DOME_OTA_PASSWORD). It only

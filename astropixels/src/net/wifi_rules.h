@@ -194,6 +194,10 @@ struct DomeNetView {
     uint32_t changes;
 };
 
+// The saved part alone: what a save changes.
+DomeNetView domeNetSavedViewOf(const DomeNetSettings& settings);
+// saved, with the state's part filled in.
+DomeNetView domeNetViewWithState(const DomeNetView& saved, const DomeNetState& state);
 DomeNetView domeNetViewOf(const DomeNetSettings& settings, const DomeNetState& state);
 
 // The status document's wifi block and the flat keys, with the body's

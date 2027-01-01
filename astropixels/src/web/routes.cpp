@@ -13,6 +13,9 @@
 //   POST /api/reboot        restart
 //   POST /api/update/revert Go back to the firmware in the other slot
 //   POST /upload/firmware   a new firmware image, field `firmware`
+//   GET  /api/wifi          the saved network, never a password (net/wifi_routes.h)
+//   POST /api/wifi          save the network: mode, ssid, password, apPassword, bodyIp
+//   GET  /api/wifi/scan     the networks the dome can see
 //   GET  /, the pages, /body/...   the embedded web (dome_pages.h)
 //
 // No route returns a password (ADR 0072 point 13).
@@ -25,7 +28,8 @@
 #include <esp_system.h>
 #include <stdio.h>
 
-#include "../dome_network.h"
+#include "../net/dome_net.h"
+#include "../net/wifi_routes.h"
 #include "../owner_loop.h"
 #include "../update/dome_update.h"
 #include "api_logs.h"
@@ -47,9 +51,6 @@
 #endif
 
 namespace {
-
-// Enough for a dotted IPv4 address and its terminator.
-constexpr size_t kDomeIpTextMax = 16;
 
 // The identity document: fixed text around the version and the shared list.
 constexpr size_t kDomeIdentityJsonMax = 384;
@@ -86,6 +87,17 @@ DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
         default:
             return DomeUploadOutcome::kNone;
     }
+}
+
+uint32_t nowMs() {
+    return millis();
+}
+
+const DomeNetPort kDomeNetPort = {domeNetViewRead, domeNetScanRead, domeNetScanRequest,
+                                  domeNetSaveAndJoin, nowMs};
+
+void wifiPostAct(WebRequest& req) {
+    domeWifiPost(req, kDomeNetPort);
 }
 
 bool originAllowed(WebRequest& req) {
@@ -164,6 +176,7 @@ void domeStatusInputsRead(DomeStatusInputs* out) {
     in.canGoBack = update.canGoBack;
     in.loopMaxMs = loop.loopMaxMs;
     in.loopOverruns = loop.loopOverruns;
+    domeNetStatusRead(&in.wifi);
 }
 
 void domeHandleStatusGet(WebRequest& req) {
@@ -257,6 +270,20 @@ void domeHandleFirmwareUploadDone(WebRequest& req) {
     handleFirmwareUploadDone(req);
 }
 
+void domeHandleWifiGet(WebRequest& req) {
+    domeWifiGet(req, kDomeNetPort);
+}
+
+void domeHandleWifiPost(WebRequest& req) {
+    char ip[kDomeIpTextMax];
+    domeNetworkCurrentIp(ip, sizeof(ip));
+    domePostGuarded(req, ip, wifiPostAct);
+}
+
+void domeHandleWifiScanGet(WebRequest& req) {
+    domeWifiScanGet(req, kDomeNetPort);
+}
+
 void domeHandleNotFound(WebRequest& req) {
     domePageAnswer(req, kDomePages, kDomePageCount);
 }
@@ -268,6 +295,9 @@ void webRegisterSeamRoutes() {
     webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet);
     webRegisterRoute("/api/reboot", WebMethod::kPost, domeHandleRebootPost);
     webRegisterRoute("/api/update/revert", WebMethod::kPost, domeHandleRevertPost);
+    webRegisterRoute("/api/wifi", WebMethod::kGet, domeHandleWifiGet);
+    webRegisterRoute("/api/wifi", WebMethod::kPost, domeHandleWifiPost);
+    webRegisterRoute("/api/wifi/scan", WebMethod::kGet, domeHandleWifiScanGet);
     webRegisterUploadRoute("/upload/firmware", domeHandleFirmwareUploadChunk,
                            domeHandleFirmwareUploadDone);
     // Last: the embedded web and every miss.

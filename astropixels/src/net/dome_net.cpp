@@ -1,0 +1,449 @@
+// =============================================================================
+// astropixels/src/net/dome_net.cpp
+//
+// The dome's network on the device (dome_net.h).
+// =============================================================================
+
+#include "dome_net.h"
+
+#include <Arduino.h>
+#include <ESPmDNS.h>
+#include <WiFi.h>
+#include <esp_system.h>
+#include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../owner_loop.h"
+#include "../update/dome_ota.h"
+#include "../update/dome_update.h"
+#include "logging.h"
+#include "net_store.h"
+#include "web_server_psychic.h"
+#include "wifi_recovery_gesture.h"
+
+static const char* TAG = "WiFi";
+
+// wifi_rules.h names the reasons by number, so it builds without ESP-IDF.
+static_assert(kDomeWifiReasonAssocLeave == WIFI_REASON_ASSOC_LEAVE, "reason number");
+static_assert(kDomeWifiReason4WayHandshakeTimeout == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT, "reason number");
+static_assert(kDomeWifiReason8021xAuthFailed == WIFI_REASON_802_1X_AUTH_FAILED, "reason number");
+static_assert(kDomeWifiReasonNoApFound == WIFI_REASON_NO_AP_FOUND, "reason number");
+static_assert(kDomeWifiReasonAuthFail == WIFI_REASON_AUTH_FAIL, "reason number");
+static_assert(kDomeWifiReasonHandshakeTimeout == WIFI_REASON_HANDSHAKE_TIMEOUT, "reason number");
+static_assert(kDomeWifiReasonConnectionFail == WIFI_REASON_CONNECTION_FAIL, "reason number");
+static_assert(kDomeWifiReasonNoApFoundCompatibleSecurity == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY,
+              "reason number");
+static_assert(kDomeWifiReasonNoApFoundAuthmodeThreshold == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD,
+              "reason number");
+static_assert(kDomeWifiReasonNoApFoundRssiThreshold == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD,
+              "reason number");
+
+namespace {
+
+// Not measured yet: an NVS write, WiFi.begin() with its blocking disconnect,
+// MDNS.begin() and a scan copy, which the body runs on loopTask's 8,192 B. The
+// test session reads its high-water mark.
+constexpr uint32_t kDomeNetTaskStackBytes = 5120;
+constexpr uint32_t kDomeNetTickMs = 50;
+// A save is answered before the radio changes, so the page learns it worked
+// while it can still hear the dome.
+constexpr uint32_t kDomeNetJoinDelayMs = 1000;
+// The body's WIFI_RECOVERY_GESTURE_STABLE_MS (src/web/web_server.cpp): a boot
+// that ran this long was not part of a rapid power-cycle gesture.
+constexpr uint32_t kDomeRecoveryStableMs = 20000;
+// A save waits this long for the store before it answers busy.
+constexpr uint32_t kDomeStoreWaitMs = 200;
+
+// WiFi events reach the task through this queue: a few a second at most, while
+// the station retries, against a drain every 50 ms.
+constexpr UBaseType_t kDomeNetEventQueueDepth = 16;
+StaticQueue_t s_eventQueueStorage;
+uint8_t s_eventQueueBuffer[kDomeNetEventQueueDepth * sizeof(DomeNetEvent)];
+QueueHandle_t s_events = nullptr;
+std::atomic<uint32_t> s_eventsDropped{0};
+
+// The stored settings, passwords included, under this mutex. A save on a web
+// server task and the join on the network task read them; nothing else.
+StaticSemaphore_t s_storeMutexStorage;
+SemaphoreHandle_t s_storeMutex = nullptr;
+DomeNetSettings s_settings = {};
+
+// What the network task publishes: the saved part, the state, the last scan,
+// and the requests to it. Short copies under one spinlock.
+portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+DomeNetView s_savedView = {};
+uint32_t s_savedRevision = 0;
+DomeNetState s_publishedState = {};
+DomeScanView s_scan = {};
+bool s_joinRequested = false;
+uint32_t s_joinAtMs = 0;
+
+// Owned by the network task.
+DomeNetState s_state = {};
+bool s_scanRunning = false;
+bool s_recoveryCleared = false;
+uint32_t s_dropsWarned = 0;
+
+uint32_t ipOf(const IPAddress& address) {
+    return domeIpPack(address[0], address[1], address[2], address[3]);
+}
+
+// The Arduino WiFi event task. Posts and returns: the network task acts.
+void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+    DomeNetEvent e = {};
+    switch (event) {
+        case ARDUINO_EVENT_WIFI_AP_START:
+            e.kind = DomeNetEventKind::kApStarted;
+            e.ip = ipOf(WiFi.softAPIP());
+            break;
+        case ARDUINO_EVENT_WIFI_STA_START:
+            e.kind = DomeNetEventKind::kStaStarted;
+            break;
+        case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+            e.kind = DomeNetEventKind::kStaConnected;
+            break;
+        case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+            e.kind = DomeNetEventKind::kStaGotIp;
+            e.ip = ipOf(IPAddress(info.got_ip.ip_info.ip.addr));
+            break;
+        case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+            e.kind = DomeNetEventKind::kStaLostIp;
+            break;
+        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+            e.kind = DomeNetEventKind::kStaDisconnected;
+            e.reason = info.wifi_sta_disconnected.reason;
+            break;
+        default:
+            return;
+    }
+    if (s_events == nullptr || xQueueSend(s_events, &e, 0) != pdTRUE) {
+        s_eventsDropped.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void publishSaved(const DomeNetSettings& settings) {
+    const DomeNetView saved = domeNetSavedViewOf(settings);
+    taskENTER_CRITICAL(&s_mux);
+    s_savedView = saved;
+    s_savedRevision++;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+void publishState() {
+    taskENTER_CRITICAL(&s_mux);
+    s_publishedState = s_state;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+// Sets the radio to a posture's plan. The network task, and setup() once.
+void applyRadio(const DomeWifiRadioPlan& plan) {
+    if (plan.station) {
+        // Kept fully awake, as the previous dome firmware did: modem sleep
+        // delays every line and page by up to a beacon interval, and the dome
+        // is powered from the droid. Applied at the station's start.
+        WiFi.setSleep(false);
+        if (WiFi.getMode() != WIFI_STA) {
+            WiFi.mode(WIFI_STA);
+        }
+        if (WiFi.begin(plan.ssid, plan.password) == WL_CONNECT_FAILED) {
+            PA_LOG_WARN(TAG, "joining %s did not start", plan.ssid);
+        } else {
+            PA_LOG_INFO(TAG, "joining %s", plan.ssid);
+        }
+        return;
+    }
+    WiFi.mode(WIFI_AP);
+    if (!WiFi.softAP(plan.apSsid, plan.apPassword)) {
+        PA_LOG_ERROR(TAG, "the access point %s did not start", plan.apSsid);
+        return;
+    }
+    PA_LOG_INFO(TAG, "access point %s started", plan.apSsid);
+}
+
+void startServer() {
+    // ArduinoOTA starts beside the server, as on the body, whatever the
+    // server's own start came to.
+    domeOtaBegin();
+    const bool started = initPsychicWebServer();
+    if (started) {
+        domeOwnerReportWebListening();
+    } else {
+        PA_LOG_ERROR(TAG, "the web server did not start");
+    }
+    // Asked to start once the dome had an address: a server that could not
+    // start is a start-up fault and a new image is not kept. A dome still
+    // waiting for its network has asked nothing, and reports nothing.
+    domeUpdateReportStartFault(domeWebStartFault(/*askedToStart=*/true, started));
+}
+
+void act(const DomeNetActions& a) {
+    if (a.stopMdns) {
+        MDNS.end();
+    }
+    if (a.startServer) {
+        startServer();
+    }
+    if (a.startMdns) {
+        if (MDNS.begin(kDomeMdnsName)) {
+            PA_LOG_INFO(TAG, "mDNS %s.local", kDomeMdnsName);
+        } else {
+            PA_LOG_WARN(TAG, "mDNS did not start; reach the dome by its address");
+        }
+    }
+    if (a.retryJoin) {
+        WiFi.reconnect();
+    }
+}
+
+// The saved settings as they are now, into out, which the caller wipes.
+bool readSettings(DomeNetSettings* out) {
+    if (xSemaphoreTake(s_storeMutex, pdMS_TO_TICKS(kDomeStoreWaitMs)) != pdTRUE) {
+        return false;
+    }
+    *out = s_settings;
+    xSemaphoreGive(s_storeMutex);
+    return true;
+}
+
+void joinSaved(uint32_t nowMs) {
+    DomeNetSettings settings;
+    if (!readSettings(&settings)) {
+        // The store is busy with a save, which asks for its own join.
+        return;
+    }
+    const DomeWifiPosture posture = domeWifiDecidePosture(settings, false);
+    act(domeNetBegin(s_state, posture, nowMs));
+    applyRadio(domeWifiRadioPlan(settings, posture));
+    domeWipe(&settings, sizeof(settings));
+}
+
+void scanPass(uint32_t nowMs) {
+    bool wanted;
+    taskENTER_CRITICAL(&s_mux);
+    wanted = s_scan.scanning;
+    taskEXIT_CRITICAL(&s_mux);
+    if (!wanted) {
+        return;
+    }
+    int16_t found;
+    if (!s_scanRunning) {
+        // Asynchronous: the task keeps taking events while the radio scans.
+        // In the access point postures this turns the station interface on
+        // beside the access point; the step ignores its events there.
+        found = WiFi.scanNetworks(/*async=*/true);
+        if (found == WIFI_SCAN_RUNNING) {
+            s_scanRunning = true;
+            return;
+        }
+    } else {
+        found = WiFi.scanComplete();
+        if (found == WIFI_SCAN_RUNNING) {
+            return;
+        }
+    }
+    s_scanRunning = false;
+    DomeScanView result = {};
+    if (found >= 0) {
+        for (int16_t i = 0; i < found; i++) {
+            const wifi_ap_record_t* record =
+                static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(i));
+            if (record == nullptr) {
+                continue;
+            }
+            char ssid[kDomeSsidMax + 1];
+            memcpy(ssid, record->ssid, kDomeSsidMax);
+            ssid[kDomeSsidMax] = '\0';
+            domeScanAdd(result, ssid, record->rssi);
+        }
+        result.have = true;
+        result.takenAtMs = nowMs;
+    } else {
+        PA_LOG_WARN(TAG, "the network scan failed");
+    }
+    WiFi.scanDelete();
+    taskENTER_CRITICAL(&s_mux);
+    if (found < 0) {
+        // Keep the last list; the page stops asking.
+        s_scan.scanning = false;
+    } else {
+        s_scan = result;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+void logErrorChange(DomeWifiError before) {
+    if (s_state.lastError == before || s_state.lastError == DomeWifiError::kNone) {
+        return;
+    }
+    char text[kDomeWifiErrorTextMax];
+    domeWifiErrorText(s_state.lastError, s_state.lastReason, text, sizeof(text));
+    PA_LOG_WARN(TAG, "joining the network failed: %s", text);
+}
+
+void netTask(void*) {
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(kDomeNetTickMs));
+        const uint32_t nowMs = millis();
+        const DomeWifiError errorBefore = s_state.lastError;
+
+        DomeNetEvent event;
+        while (xQueueReceive(s_events, &event, 0) == pdTRUE) {
+            act(domeNetOnEvent(s_state, event, nowMs));
+        }
+        act(domeNetTick(s_state, nowMs));
+        logErrorChange(errorBefore);
+
+        bool joinDue = false;
+        taskENTER_CRITICAL(&s_mux);
+        if (s_joinRequested && (int32_t)(nowMs - s_joinAtMs) >= 0) {
+            s_joinRequested = false;
+            joinDue = true;
+        }
+        taskEXIT_CRITICAL(&s_mux);
+        if (joinDue) {
+            joinSaved(nowMs);
+        }
+
+        scanPass(nowMs);
+
+        if (!s_recoveryCleared && nowMs >= kDomeRecoveryStableMs) {
+            s_recoveryCleared = true;
+            if (domeNetStoreRecoveryCount() != 0 && !domeNetStoreSetRecoveryCount(0)) {
+                PA_LOG_WARN(TAG, "the recovery gesture's count could not be cleared");
+            }
+        }
+
+        const uint32_t dropped = s_eventsDropped.load(std::memory_order_relaxed);
+        if (dropped != s_dropsWarned) {
+            s_dropsWarned = dropped;
+            PA_LOG_WARN(TAG, "%lu WiFi events were dropped", (unsigned long)dropped);
+        }
+
+        publishState();
+    }
+}
+
+bool evaluateRecoveryGesture() {
+    WifiRecoveryGestureInput input;
+    input.wasPowerOnReset = esp_reset_reason() == ESP_RST_POWERON;
+    input.priorCycleCount = domeNetStoreRecoveryCount();
+    const WifiRecoveryGestureResult result = wifiEvaluateRecoveryGesture(input);
+    if (result.nextCycleCount != input.priorCycleCount &&
+        !domeNetStoreSetRecoveryCount(result.nextCycleCount)) {
+        PA_LOG_WARN(TAG, "the recovery gesture's count could not be written");
+    }
+    if (result.recoveryRequested) {
+        PA_LOG_WARN(TAG, "network recovery: %u power cycles; hosting %s on its default password",
+                    (unsigned)WIFI_RECOVERY_GESTURE_THRESHOLD, kDomeApSsid);
+    }
+    return result.recoveryRequested;
+}
+
+}  // namespace
+
+void domeNetworkBegin() {
+    s_events = xQueueCreateStatic(kDomeNetEventQueueDepth, sizeof(DomeNetEvent), s_eventQueueBuffer,
+                                  &s_eventQueueStorage);
+    s_storeMutex = xSemaphoreCreateMutexStatic(&s_storeMutexStorage);
+
+    domeNetStoreLoad(&s_settings);
+    publishSaved(s_settings);
+    const DomeWifiPosture posture = domeWifiDecidePosture(s_settings, evaluateRecoveryGesture());
+    domeNetBegin(s_state, posture, millis());
+    publishState();
+
+    // apx_net is the one store of the network: the driver's own NVS copy
+    // would outlive a save here and be joined by anything that starts the
+    // station without a config.
+    WiFi.persistent(false);
+    // The buffer counts platformio.ini's [artoo_envelope] declares reach the
+    // driver only with this, before the first WiFi.mode(), as on the body
+    // (src/web/web_network_manager_common.cpp).
+    WiFi.useStaticBuffers(true);
+    WiFi.onEvent(handleWiFiEvent);
+
+    if (xTaskCreatePinnedToCore(netTask, "DomeNet", kDomeNetTaskStackBytes, nullptr, 1, nullptr, 0) !=
+        pdPASS) {
+        // Nothing would start the web server: the dome runs its parts with no
+        // network (ADR 0032).
+        PA_LOG_ERROR(TAG, "the network task did not start; the dome has no web");
+        return;
+    }
+    applyRadio(domeWifiRadioPlan(s_settings, posture));
+}
+
+void domeNetworkCurrentIp(char* out, size_t outSize) {
+    taskENTER_CRITICAL(&s_mux);
+    const uint32_t ip = domeNetCurrentIp(s_publishedState);
+    taskEXIT_CRITICAL(&s_mux);
+    domeIpFormat(ip, out, outSize);
+}
+
+void domeNetViewRead(DomeNetView* out) {
+    taskENTER_CRITICAL(&s_mux);
+    const DomeNetView saved = s_savedView;
+    const uint32_t revision = s_savedRevision;
+    const DomeNetState state = s_publishedState;
+    taskEXIT_CRITICAL(&s_mux);
+    *out = domeNetViewWithState(saved, state);
+    // A save changes what the event stream shows as much as the network does.
+    out->changes += revision;
+}
+
+void domeNetStatusRead(DomeWifiStatus* out) {
+    DomeNetView view;
+    domeNetViewRead(&view);
+    const bool hosting = view.posture != DomeWifiPosture::kStation;
+    *out = domeWifiStatusOf(view, hosting ? 0 : WiFi.RSSI(), hosting ? WiFi.softAPgetStationNum() : 0);
+}
+
+void domeNetScanRead(DomeScanView* out) {
+    taskENTER_CRITICAL(&s_mux);
+    *out = s_scan;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+bool domeNetScanRequest() {
+    taskENTER_CRITICAL(&s_mux);
+    s_scan.scanning = true;
+    taskEXIT_CRITICAL(&s_mux);
+    return true;
+}
+
+DomeResult domeNetSaveAndJoin(const DomeNetChange& change) {
+    if (s_storeMutex == nullptr ||
+        xSemaphoreTake(s_storeMutex, pdMS_TO_TICKS(kDomeStoreWaitMs)) != pdTRUE) {
+        return DomeResult::kBusy;
+    }
+    DomeNetSettings next = s_settings;
+    const bool join = domeNetChangeApply(next, change);
+    const bool stored = domeNetStoreWrite(s_settings, next);
+    if (stored) {
+        s_settings = next;
+    } else {
+        // Some keys may have been written: hold what the flash now holds.
+        domeNetStoreLoad(&s_settings);
+    }
+    publishSaved(s_settings);
+    domeWipe(&next, sizeof(next));
+    xSemaphoreGive(s_storeMutex);
+
+    if (!stored) {
+        PA_LOG_WARN(TAG, "the WiFi settings could not be saved");
+        return DomeResult::kBusy;
+    }
+    if (join) {
+        taskENTER_CRITICAL(&s_mux);
+        s_joinRequested = true;
+        s_joinAtMs = millis() + kDomeNetJoinDelayMs;
+        taskEXIT_CRITICAL(&s_mux);
+    }
+    PA_LOG_INFO(TAG, "WiFi settings saved");
+    return DomeResult::kOk;
+}

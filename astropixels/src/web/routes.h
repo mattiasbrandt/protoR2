@@ -21,4 +21,7 @@ void domeHandleRevertPost(WebRequest& req);
 void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
                                    const uint8_t* data, size_t len, bool final);
 void domeHandleFirmwareUploadDone(WebRequest& req);
+void domeHandleWifiGet(WebRequest& req);
+void domeHandleWifiPost(WebRequest& req);
+void domeHandleWifiScanGet(WebRequest& req);
 void domeHandleNotFound(WebRequest& req);

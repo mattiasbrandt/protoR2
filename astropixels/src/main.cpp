@@ -16,7 +16,7 @@
 #include <esp_task_wdt.h>
 
 #include "dome_board.h"
-#include "dome_network.h"
+#include "net/dome_net.h"
 #include "failed_alloc_tracker.h"
 #include "failsafe_boot_twdt.h"
 #include "logging.h"

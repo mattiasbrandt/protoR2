@@ -286,7 +286,7 @@ uint32_t domeNetCurrentIp(const DomeNetState& s) {
     return s.ip;
 }
 
-DomeNetView domeNetViewOf(const DomeNetSettings& settings, const DomeNetState& state) {
+DomeNetView domeNetSavedViewOf(const DomeNetSettings& settings) {
     DomeNetView v = {};
     v.mode = settings.mode;
     copyText(v.ssid, settings.ssid);
@@ -294,6 +294,11 @@ DomeNetView domeNetViewOf(const DomeNetSettings& settings, const DomeNetState& s
     v.apPasswordSet = settings.apPassword[0] != '\0';
     v.apPasswordIsDefault = domeWifiApPasswordIsDefault(settings);
     v.bodyIp = settings.bodyIp;
+    return v;
+}
+
+DomeNetView domeNetViewWithState(const DomeNetView& saved, const DomeNetState& state) {
+    DomeNetView v = saved;
     v.posture = state.posture;
     v.ip = state.ip;
     v.lastError = state.lastError;
@@ -301,6 +306,10 @@ DomeNetView domeNetViewOf(const DomeNetSettings& settings, const DomeNetState& s
     v.reconnects = state.reconnects;
     v.changes = state.changes;
     return v;
+}
+
+DomeNetView domeNetViewOf(const DomeNetSettings& settings, const DomeNetState& state) {
+    return domeNetViewWithState(domeNetSavedViewOf(settings), state);
 }
 
 DomeWifiStatus domeWifiStatusOf(const DomeNetView& view, int8_t rssi, unsigned apStations) {
