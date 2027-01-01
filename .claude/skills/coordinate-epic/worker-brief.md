@@ -291,9 +291,9 @@ VERIFICATION (software-verified cap)
   the lock for you: run `make build` plainly. `make test` is off (#464)
   and returns without running; do not follow it with `pio test`.
   A build that exits 5 is the toolchain, not your code: the lock found a
-  PlatformIO penv past 6.1.19 and printed one fix line
-  (`<core>/penv/bin/uv pip install --python <core>/penv/bin/python
-  --reinstall-package pioarduino pioarduino==6.1.19`). Run that
+  PlatformIO penv on another Core than the pinned 6.2.2 and printed one fix
+  line (`<core>/penv/bin/uv pip install --python <core>/penv/bin/python
+  --reinstall-package pioarduino pioarduino==6.2.2`). Run that
   line and nothing else, re-run the build, and say so in your report.
   Do NOT put `flock` in front - that nests two locks on one file and is
   refused (AGENTS.md "The build lock"). Other agents are building here at the
