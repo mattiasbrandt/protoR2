@@ -75,6 +75,13 @@ class WebRequest {
     // route is registered for its one method.
     bool isGet() const;
 
+    // The peer's IPv4 address, packed a << 24 | b << 16 | c << 8 | d (host
+    // order, as the dome's domeIpPack() and its UDP sender). False, with out
+    // untouched, when the backend cannot name it: no peer, a peer that is
+    // neither plain IPv4 nor IPv4 mapped into IPv6, or 0.0.0.0. The dome reads
+    // it to decide whether a POST /api/cmd line came from the linked body.
+    bool remoteIpV4(uint32_t* out) const;
+
     // Declared body size. For a multipart upload this counts the framing as
     // well as the file, so it is an upper bound on the payload, never its
     // exact size -- the exact size is not knowable until the body is consumed.
