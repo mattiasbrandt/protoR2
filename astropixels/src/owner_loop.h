@@ -6,6 +6,10 @@
 // setup(), so a hang restarts the ESP32 and the restart lets every servo
 // output go again (astropixels/src/servo/boot_release.h).
 //
+// The loop is also what proves a new image (astropixels/src/update/dome_update.h):
+// the proof counts the loop's own time from its first pass, so an image whose
+// loop never runs is never kept.
+//
 // Nothing else writes that state. A web handler or another task only puts a
 // request in the loop's bounded queue, or reads the last finished snapshot: a
 // plain struct copied under one spinlock.

@@ -10,6 +10,7 @@
 //   GET  /api/identity      what this firmware is and what it can drive
 //   GET  /api/logs          the Log Ring as plain text (src/web/api_logs.cpp)
 //   POST /api/reboot        restart
+//   POST /api/update/revert Go back to the firmware in the other slot
 //   POST /upload/firmware   a new firmware image, field `firmware`
 //   GET  /, the pages, /body/...   the embedded web (dome_pages.h)
 //
@@ -19,11 +20,13 @@
 #include "routes.h"
 
 #include <Arduino.h>
+#include <Update.h>
 #include <esp_system.h>
 #include <stdio.h>
 
 #include "../dome_network.h"
 #include "../owner_loop.h"
+#include "../update/dome_update.h"
 #include "api_logs.h"
 #include "api_upload.h"
 #include "dome_origin.h"
@@ -35,6 +38,7 @@
 #include "web_admission.h"
 #include "web_event_stream.h"
 #include "web_response_deadline.h"
+#include "web_restart.h"
 
 #ifndef PA_FIRMWARE_VERSION
 #define PA_FIRMWARE_VERSION "v0.0.0-dev"
@@ -94,6 +98,25 @@ void rebootAct(WebRequest& req) {
     domeReply(req, domeOwnerRequestRestart(kDomeRebootDelayMs) ? DomeResult::kOk : DomeResult::kBusy);
 }
 
+// The slots are switched before the answer; the restart follows it.
+void revertAct(WebRequest& req) {
+    switch (domeUpdateRevert()) {
+        case DomeRevert::kBusy:
+            domeReply(req, DomeResult::kBusy);
+            return;
+        case DomeRevert::kNoPreviousVersion:
+            domeReply(req, DomeResult::kBlocked, DomeWhy::kNoPreviousVersion);
+            return;
+        case DomeRevert::kBootOther:
+        case DomeRevert::kRollBack:
+            domeReply(req, DomeResult::kOk);
+            // Already switched: any later restart goes back, so a full queue
+            // is said in the log rather than undone.
+            requestSystemRestart(kDomeRebootDelayMs);
+            return;
+    }
+}
+
 }  // namespace
 
 void domeHandleStatusGet(WebRequest& req) {
@@ -128,6 +151,11 @@ void domeHandleStatusGet(WebRequest& req) {
     in.busyRecoveryPagesServed = g_webBusyRecoveryPagesServed;
     in.responseDeadlineClosures = g_webResponseDeadlineClosures;
     in.uploadOutcome = domeUploadOutcome(uploadLastFirmwareOutcome());
+    DomeUpdateStatus update = {};
+    domeUpdateStatusRead(&update);
+    in.updateState = update.state;
+    in.previousVersion = update.previousVersion;
+    in.canGoBack = update.canGoBack;
     in.loopMaxMs = loop.loopMaxMs;
     in.loopOverruns = loop.loopOverruns;
 
@@ -161,6 +189,12 @@ void domeHandleRebootPost(WebRequest& req) {
     domePostGuarded(req, ip, rebootAct);
 }
 
+void domeHandleRevertPost(WebRequest& req) {
+    char ip[kDomeIpTextMax];
+    domeNetworkCurrentIp(ip, sizeof(ip));
+    domePostGuarded(req, ip, revertAct);
+}
+
 // The shared upload handler (src/web/api_upload.cpp) behind the Origin rule.
 // The rule is read at the first chunk, before Update begins, so a refused
 // upload never reaches the flash; its body is drained and ignored.
@@ -173,6 +207,11 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
         return;
     }
     handleFirmwareUploadChunk(req, filename, index, data, len, final);
+    // Update running after the first chunk means the handler took the image
+    // and began writing the other slot.
+    if (index == 0 && Update.isRunning()) {
+        domeUpdateNoteOtherSlotWritten();
+    }
 }
 
 void domeHandleFirmwareUploadDone(WebRequest& req) {
@@ -195,6 +234,7 @@ void webRegisterSeamRoutes() {
     webRegisterRoute("/api/identity", WebMethod::kGet, domeHandleIdentityGet);
     webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet);
     webRegisterRoute("/api/reboot", WebMethod::kPost, domeHandleRebootPost);
+    webRegisterRoute("/api/update/revert", WebMethod::kPost, domeHandleRevertPost);
     webRegisterUploadRoute("/upload/firmware", domeHandleFirmwareUploadChunk,
                            domeHandleFirmwareUploadDone);
     // Last: the embedded web and every miss.

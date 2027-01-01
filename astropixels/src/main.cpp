@@ -24,6 +24,7 @@
 #include "pca9685_regs.h"
 #include "reset_reason.h"
 #include "servo/boot_release.h"
+#include "update/dome_update.h"
 
 #ifndef PA_FIRMWARE_VERSION
 #define PA_FIRMWARE_VERSION "v0.0.0-dev"
@@ -76,6 +77,8 @@ void setup() {
 
     failedAllocTrackerInit();
     domeOwnerBegin();
+    domeUpdateBegin();
+    esp_task_wdt_reset();
     domeNetworkBegin();
     esp_task_wdt_reset();
 }

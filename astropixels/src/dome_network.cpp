@@ -12,6 +12,7 @@
 
 #include "logging.h"
 #include "owner_loop.h"
+#include "update/dome_update.h"
 #include "web_server_psychic.h"
 
 static const char* TAG = "WiFi";
@@ -33,6 +34,10 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     s_serverStarted = true;
     if (initPsychicWebServer()) {
         domeOwnerReportWebListening();
+    } else {
+        // A server that was asked to start and could not is a start-up fault:
+        // a new image is not kept. A network that never came up asks nothing.
+        domeUpdateReportStartFault(kDomeStartFaultWebServer);
     }
 }
 

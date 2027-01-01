@@ -52,6 +52,11 @@ struct DomeStatusInputs {
 
     DomeUploadOutcome uploadOutcome;
 
+    // The self-proving update (astropixels/src/update/dome_update.h).
+    const char* updateState;      // pending, proven or unknown
+    const char* previousVersion;  // at most STATUS_VERSION_STAMP_MAX - 1 characters are written
+    bool canGoBack;
+
     // The owner loop (astropixels/src/owner_loop.h).
     uint32_t loopMaxMs;
     uint32_t loopOverruns;

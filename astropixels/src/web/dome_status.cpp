@@ -38,8 +38,8 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         "\"heapLargest8bit\":%lu,\"failedAllocs\":%lu,\"httpSocketsOpen\":%d,\"sseClients\":%lu,"
         "\"refusedHeapFloor\":%lu,\"refusedHeapFloorDiag\":%lu,\"tcpAcceptRejectRate\":%lu,"
         "\"tcpAcceptRejectHeap\":%lu,\"refusedInflightCap\":%lu,\"busyRecoveryPagesServed\":%lu,"
-        "\"responseDeadlineClosures\":%lu,\"uploadOutcome\":\"%s\",\"loopMaxMs\":%lu,"
-        "\"loopOverruns\":%lu}",
+        "\"responseDeadlineClosures\":%lu,\"uploadOutcome\":\"%s\",\"update\":{\"state\":\"%s\","
+        "\"previousVersion\":\"%.*s\",\"canGoBack\":%s},\"loopMaxMs\":%lu,\"loopOverruns\":%lu}",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.firmwareVersion != nullptr ? in.firmwareVersion : "",
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
@@ -48,7 +48,9 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         (unsigned long)in.refusedHeapFloorDiag, (unsigned long)in.tcpAcceptRejectRate,
         (unsigned long)in.tcpAcceptRejectHeap, (unsigned long)in.refusedInflightCap,
         (unsigned long)in.busyRecoveryPagesServed, (unsigned long)in.responseDeadlineClosures,
-        domeUploadOutcomeWord(in.uploadOutcome), (unsigned long)in.loopMaxMs,
+        domeUploadOutcomeWord(in.uploadOutcome), in.updateState != nullptr ? in.updateState : "unknown",
+        (int)(STATUS_VERSION_STAMP_MAX - 1), in.previousVersion != nullptr ? in.previousVersion : "",
+        in.canGoBack ? "true" : "false", (unsigned long)in.loopMaxMs,
         (unsigned long)in.loopOverruns);
     if (written <= 0 || (size_t)written >= outSize) {
         out[0] = '\0';

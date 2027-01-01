@@ -15,6 +15,7 @@
 #include <freertos/task.h>
 
 #include "logging.h"
+#include "update/dome_update.h"
 
 static const char* TAG = "main";
 
@@ -45,6 +46,8 @@ int64_t s_lastStartUs = 0;
 // comes up between the two, far longer than one tick, and a first tick taken
 // before it would count an overrun on every boot.
 bool s_started = false;
+// The first pass's time: the update proof counts owner-loop time from here.
+uint32_t s_firstPassMs = 0;
 bool s_restartArmed = false;
 uint32_t s_restartAtMs = 0;
 
@@ -105,6 +108,7 @@ void domeOwnerPass() {
     if (first) {
         s_started = true;
         s_lastWake = xTaskGetTickCount();
+        s_firstPassMs = millis();
     }
     // xTaskDelayUntil() returns pdFALSE, without waiting, when the tick was
     // already past: the pass before overran. It then advances the wake time by
@@ -131,6 +135,9 @@ void domeOwnerPass() {
         PA_LOG_WARN(TAG, "restarting as requested");
         esp_restart();
     }
+
+    // The pass that proves a new image writes otadata once: that pass overruns.
+    domeUpdateProofPass(millis() - s_firstPassMs);
 
     loopHookWork((uint32_t)(esp_timer_get_time() - startUs));
 
