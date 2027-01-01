@@ -41,6 +41,11 @@ BOARD_FIREBEETLE2 = "firebeetle2"
 # otherwise read as an artoo-esp32 build and pass against the body.
 BOARD_ASTROPIXELS = "astropixels"
 DOME_FIRMWARE = "protor2astropixels"
+# The dome's ArduinoOTA password (astropixels/src/update/dome_ota.cpp). Not a
+# secret: it is in this public repository. It turns away a push that did not
+# come through tools/ota_upload.py, such as a plain `pio run -t upload` of a
+# body env aimed at 192.168.4.1, the default address of both access points.
+DOME_OTA_PASSWORD = "protor2astropixels"
 
 # docs/api.md and the boot-log evidence in #252 both show the dashboard HTTP
 # server on port 80 (src/web/web_request_psychic.cpp:660); ArduinoOTA's own
@@ -240,3 +245,14 @@ def enforce_image_matches_board(image_path: Path, board: str) -> str:
             "body board never takes one; build the env for this board and push its image."
         )
     return firmware
+
+
+def ota_auth_for_board(board: str, given: str = "") -> str:
+    """The ArduinoOTA password to send to a confirmed board.
+
+    An explicit ``--auth`` wins. Otherwise the dome gets its fixed password and
+    a body board none, as its ArduinoOTA asks none.
+    """
+    if given:
+        return given
+    return DOME_OTA_PASSWORD if board == BOARD_ASTROPIXELS else ""
