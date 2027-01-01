@@ -54,6 +54,9 @@ struct UploadSession {
     // that ArduinoOTA also drives from its own task: only an update this
     // session began is ours to abort.
     bool begun;
+    // This session's Update.end() succeeded: the new image is set to boot,
+    // whatever the answer then says.
+    bool ended;
 };
 
 UploadSession s_firmwareSession = {};
@@ -84,6 +87,7 @@ void beginSession(UploadSession& session) {
     session.startMs = millis();
     session.file = ImageFirmware::kUnknown;
     session.begun = false;
+    session.ended = false;
 }
 
 void observeHeap(UploadSession& session) {
@@ -169,6 +173,7 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
             session.outcome = UploadOutcome::kFailed;
             return;
         }
+        session.ended = true;
         session.outcome = UploadOutcome::kComplete;
         PA_LOG_INFO(TAG, "OTA %s upload complete: %u bytes in %u ms, min free heap %u", label,
                     (unsigned)session.bytesWritten, (unsigned)(millis() - session.startMs),
@@ -259,6 +264,10 @@ void handleFirmwareUploadDone(WebRequest& req) {
 
 UploadOutcome uploadLastFirmwareOutcome() {
     return s_lastFirmwareOutcome;
+}
+
+bool uploadFirmwareEnded() {
+    return s_firmwareSession.ended;
 }
 
 // U_SPIFFS targets the spiffs/littlefs partition; the Update library unmounts

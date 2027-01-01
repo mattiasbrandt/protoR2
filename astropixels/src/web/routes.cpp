@@ -231,6 +231,11 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
     if (index == 0 && Update.isRunning()) {
         domeUpdateNoteOtherSlotWritten();
     }
+    // Latched from the flash write itself, not from the answer: end() has set
+    // the new image to boot even if the answer then reports a failure.
+    if (final && uploadFirmwareEnded()) {
+        domeUpdateNoteSlotsSwitchedByUpload();
+    }
 }
 
 void domeHandleFirmwareUploadDone(WebRequest& req) {
@@ -250,9 +255,6 @@ void domeHandleFirmwareUploadDone(WebRequest& req) {
         return;
     }
     handleFirmwareUploadDone(req);
-    if (uploadLastFirmwareOutcome() == UploadOutcome::kComplete) {
-        domeUpdateNoteSlotsSwitchedByUpload();
-    }
 }
 
 void domeHandleNotFound(WebRequest& req) {

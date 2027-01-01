@@ -251,6 +251,11 @@ inline bool formatUploadSuccessJson(char* out, size_t outSize, size_t bytesWritt
 // by the dome's status (ADR 0072); written and read on the web server task.
 UploadOutcome uploadLastFirmwareOutcome();
 
+// Whether the current firmware upload's Update.end() succeeded, which sets the
+// new image to boot, whatever its answer then says. Cleared when an upload
+// begins. Read by the dome after a final chunk (ADR 0072); web server task.
+bool uploadFirmwareEnded();
+
 void handleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
                                const uint8_t* data, size_t len, bool final);
 void handleFirmwareUploadDone(WebRequest& req);
