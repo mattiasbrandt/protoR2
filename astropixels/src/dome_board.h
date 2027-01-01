@@ -26,3 +26,9 @@ constexpr int DOME_I2C_SCL_PIN = 22;
 // The body's own PCA9685_I2C_CLOCK_HZ (400 kHz, include/pca9685.h) stays the
 // body's.
 constexpr uint32_t DOME_I2C_CLOCK_HZ = 100000;
+
+// protoR2link's slip ring to the body: Serial2, RX on GPIO16 and TX on GPIO17,
+// at the lane's own baud, 8N1 (include/board_lane_wire.h
+// kBoardLaneWire_protor2link).
+constexpr int DOME_LINK_RX_PIN = 16;
+constexpr int DOME_LINK_TX_PIN = 17;

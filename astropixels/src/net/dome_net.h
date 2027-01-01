@@ -10,7 +10,8 @@
 //     address, never directly in setup(), and survive a lost network: the
 //     server listens on every address, and the Origin rule reads the address
 //     the dome has now;
-//   - mDNS astropixelsplus.local while a network is joined;
+//   - mDNS astropixelsplus.local while a network is joined, and the lookups
+//     by which the link finds the body there;
 //   - a scan for the WiFi page, and the save that joins another network.
 //
 // One network task ("DomeNet") owns the radio: it runs the pure step on the
@@ -43,6 +44,21 @@ void domeNetScanRead(DomeScanView* out);
 
 // Asks the network task for a scan. Any task; never blocks.
 bool domeNetScanRequest();
+
+// An mDNS lookup of a host name on the joined network, for the link's UDP peer
+// (astropixels/src/link/dome_link.h). The network task owns mDNS, so it runs
+// the query, asynchronously: nothing waits on it, and no query outlives
+// mDNS's stop. A name asked while one is running waits for it. Any task;
+// never blocks.
+void domeNetMdnsLookupRequest(const char* name);
+
+struct DomeNetLookups {
+    uint32_t answerIp;  // the last address found; 0 while none was
+    uint32_t answers;   // lookups that found an address
+    uint32_t fails;     // lookups that found none, or could not run
+};
+
+void domeNetMdnsLookupsRead(DomeNetLookups* out);
 
 // The one function that saves a network and joins it: POST /api/wifi now, and
 // the body's WiFi share after it. Stores the change in apx_net before it

@@ -16,6 +16,7 @@
 #include <esp_task_wdt.h>
 
 #include "dome_board.h"
+#include "link/dome_link.h"
 #include "net/dome_net.h"
 #include "failed_alloc_tracker.h"
 #include "failsafe_boot_twdt.h"
@@ -82,6 +83,7 @@ void setup() {
     esp_task_wdt_reset();
     domeEventsBegin();
     domeNetworkBegin();
+    domeLinkBegin();
     esp_task_wdt_reset();
 }
 

@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #include "../net/wifi_rules.h"
+#include "board_lane_wire.h"
 #include "dome_link_lines.h"
 #include "dome_link_transport.h"
 
@@ -45,10 +46,13 @@ constexpr uint32_t kDomeBodyLinkHeartbeatMs = 1000;
 // A heartbeat this old no longer holds its transport, nor the serial flag.
 constexpr uint32_t kDomeBodyLinkTimeoutMs = 5000;
 constexpr uint32_t kDomeBodyLinkLookupMs = 10000;
-// The longest line and its CR at 9600 8N1, ten bits a character, rounded up.
-// A beat sent this recently is still on the wire, and reaches the body inside
-// its probe window: a #PAHB then needs no second answer queued behind it.
-constexpr uint32_t kDomeSerialLineWireMs = ((uint32_t)(kDomeLinkLineMax + 1) * 10000u + 9599u) / 9600u;
+// The longest line and its CR at the slip ring's baud, 8N1 being ten bits a
+// character, rounded up: 67 ms. A beat sent this recently is still on the
+// wire, and reaches the body inside its probe window: a #PAHB then needs no
+// second answer queued behind it.
+constexpr uint32_t kDomeSerialLineWireMs =
+    ((uint32_t)(kDomeLinkLineMax + 1) * 10u * 1000u + kBoardLaneWire_protor2link.baud - 1u) /
+    kBoardLaneWire_protor2link.baud;
 
 // The two names the body answers mDNS for: its two boards' default names.
 constexpr const char* const kDomeBodyMdnsNames[] = {"artoo", "firebeetle2"};

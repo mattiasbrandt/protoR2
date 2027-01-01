@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <mdns.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -51,7 +52,8 @@ void joinAgain(uint32_t nowMs);
 // Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
 // start, WiFi.begin() (which stops only a connected station itself), a
 // disconnectAsync() and a 50 ms wait, WiFi.softAP(), MDNS.begin(), an NVS read
-// and write, and a scan copy (about 420 B of locals). The body calls
+// and write, a scan copy (about 420 B of locals), and the start and read of an
+// mDNS lookup. The body calls
 // WiFi.begin() and its NVS reads from setup() on loopTask (src/main.cpp
 // webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The dome's health
 // slice (#640, 1d1) will report the free stack of every dome task, this one
@@ -69,6 +71,10 @@ constexpr uint32_t kDomeNetStopSettleMs = 50;
 constexpr uint32_t kDomeRecoveryStableMs = 20000;
 // A save waits this long for the store before it answers busy.
 constexpr uint32_t kDomeStoreWaitMs = 200;
+// An mDNS lookup listens this long for an answer. mDNS stopping waits for a
+// running one to end, at most this long.
+constexpr uint32_t kDomeMdnsLookupMs = 1000;
+constexpr size_t kDomeMdnsLookupNameMax = 15;
 
 // WiFi events reach the task through this queue: a few a second at most, while
 // the station retries, against a drain every 50 ms.
@@ -93,12 +99,16 @@ DomeNetState s_publishedState = {};
 DomeScanView s_scan = {};
 bool s_joinRequested = false;
 uint32_t s_joinAtMs = 0;
+bool s_lookupAsked = false;
+char s_lookupName[kDomeMdnsLookupNameMax + 1] = {};
+DomeNetLookups s_lookups = {};
 
 // Owned by the network task.
 DomeNetState s_state = {};
 bool s_scanRunning = false;
 bool s_recoveryCleared = false;
 uint32_t s_dropsWarned = 0;
+mdns_search_once_t* s_search = nullptr;
 
 uint32_t ipOf(const IPAddress& address) {
     return domeIpPack(address[0], address[1], address[2], address[3]);
@@ -226,8 +236,83 @@ void startServer() {
     domeUpdateReportStartFault(domeWebStartFault(/*askedToStart=*/true, started));
 }
 
+// Ends the running lookup once it has finished, waiting at most waitMs, and
+// publishes what it found. The network task.
+void lookupFinish(uint32_t waitMs) {
+    mdns_result_t* results = nullptr;
+    if (!mdns_query_async_get_results(s_search, waitMs, &results, nullptr)) {
+        return;
+    }
+    uint32_t ip = 0;
+    for (const mdns_result_t* r = results; r != nullptr && ip == 0; r = r->next) {
+        for (const mdns_ip_addr_t* a = r->addr; a != nullptr && ip == 0; a = a->next) {
+            if (a->addr.type == ESP_IPADDR_TYPE_V4) {
+                ip = ipOf(IPAddress(a->addr.u_addr.ip4.addr));
+            }
+        }
+    }
+    if (results != nullptr) {
+        mdns_query_results_free(results);
+    }
+    mdns_query_async_delete(s_search);
+    s_search = nullptr;
+    taskENTER_CRITICAL(&s_mux);
+    if (ip != 0) {
+        s_lookups.answerIp = ip;
+        s_lookups.answers++;
+    } else {
+        s_lookups.fails++;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+void lookupFailed() {
+    taskENTER_CRITICAL(&s_mux);
+    s_lookups.fails++;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+// A lookup asked for starts while mDNS runs, and a running one is read without
+// a wait.
+void lookupPass() {
+    if (s_search != nullptr) {
+        lookupFinish(0);
+        return;
+    }
+    char name[kDomeMdnsLookupNameMax + 1];
+    taskENTER_CRITICAL(&s_mux);
+    const bool asked = s_lookupAsked;
+    s_lookupAsked = false;
+    memcpy(name, s_lookupName, sizeof(name));
+    taskEXIT_CRITICAL(&s_mux);
+    if (!asked) {
+        return;
+    }
+    if (!s_state.mdnsRunning) {
+        lookupFailed();
+        return;
+    }
+    s_search = mdns_query_async_new(name, nullptr, nullptr, MDNS_TYPE_A, kDomeMdnsLookupMs, 1, nullptr);
+    if (s_search == nullptr) {
+        lookupFailed();
+    }
+}
+
 void act(const DomeNetActions& a) {
     if (a.stopMdns) {
+        // MDNS.end() frees what mDNS holds, and a search can only be deleted
+        // once it has finished (mdns.h mdns_query_async_delete()): a running
+        // one is waited out first, which its own timeout bounds.
+        if (s_search != nullptr) {
+            lookupFinish(kDomeMdnsLookupMs);
+        }
+        if (s_search != nullptr) {
+            // Past its own timeout and still not finished: it is left to
+            // mDNS's stop rather than read after it.
+            PA_LOG_ERROR(TAG, "an mDNS lookup did not end before mDNS stopped");
+            s_search = nullptr;
+            lookupFailed();
+        }
         MDNS.end();
     }
     if (a.startServer) {
@@ -424,6 +509,7 @@ void netTask(void*) {
         }
 
         scanPass(nowMs);
+        lookupPass();
 
         if (!s_recoveryCleared && nowMs >= kDomeRecoveryStableMs) {
             s_recoveryCleared = true;
@@ -530,6 +616,21 @@ bool domeNetScanRequest() {
     s_scan.scanning = true;
     taskEXIT_CRITICAL(&s_mux);
     return true;
+}
+
+void domeNetMdnsLookupRequest(const char* name) {
+    char copy[kDomeMdnsLookupNameMax + 1];
+    snprintf(copy, sizeof(copy), "%s", name);
+    taskENTER_CRITICAL(&s_mux);
+    memcpy(s_lookupName, copy, sizeof(copy));
+    s_lookupAsked = true;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+void domeNetMdnsLookupsRead(DomeNetLookups* out) {
+    taskENTER_CRITICAL(&s_mux);
+    *out = s_lookups;
+    taskEXIT_CRITICAL(&s_mux);
 }
 
 DomeResult domeNetSaveAndJoin(const DomeNetChange& change) {
