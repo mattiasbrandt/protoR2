@@ -6,7 +6,7 @@
 //   a  Status shows the version, the uptime, the reset reason and the heap
 //      numbers, and no servo controller line.
 //   b  Update posts the image to /upload/firmware, field `firmware`, then
-//      waits for /api/status and says the dome is updated.
+//      waits for /api/status and says which version the dome is back on.
 //   c  A refused upload reads in the dome's words (dome_words.js).
 //
 // RUN:
@@ -88,13 +88,14 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     const before = statusAsked;
     await page.screenshot({ path: path.join(ARTIFACTS, 'update.png'), fullPage: true });
     await page.click('#fw-upload');
-    const updated = await page.waitForFunction(() => document.getElementById('fw-feedback').textContent === 'Updated.', null, { timeout: 12000 })
-      .then(() => true, () => false);
+    const updated = await page.waitForFunction(
+      (version) => document.getElementById('fw-feedback').textContent === `The dome is back, running ${version}.`,
+      STATUS.firmwareVersion, { timeout: 12000 }).then(() => true, () => false);
     const sent = uploads[0];
     const multipart = Boolean(sent) && sent.type.startsWith('multipart/form-data') && sent.body.includes('name="firmware"; filename="firmware.bin"');
     add('b', 'Update posts /upload/firmware (field firmware) and waits for /api/status',
       uploads.length === 1 && multipart && updated && statusAsked > before,
-      `${uploads.length} upload(s), ${statusAsked - before} status read(s) after, ${updated ? 'updated' : 'no Updated line'}`);
+      `${uploads.length} upload(s), ${statusAsked - before} status read(s) after, ${updated ? 'says it is back and what it runs' : 'no back line'}`);
 
     await page.waitForLoadState('load');
     uploadAnswer = { status: 413, body: { ok: false, error: 'firmware image is larger than the app partition', result: 'too long' } };
@@ -103,8 +104,9 @@ const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS'
     await page.click('#fw-upload');
     await page.waitForFunction(() => document.getElementById('fw-feedback').textContent !== '', null, { timeout: 5000 }).catch(() => {});
     const refusal = await page.textContent('#fw-feedback');
+    const wording = await page.evaluate(() => window.PADomeWords.sentence('too long'));
     await page.screenshot({ path: path.join(ARTIFACTS, 'update-refused.png'), fullPage: true });
-    add('c', 'A refusal reads in the dome words', refusal === 'That is too big for the dome. Use a smaller value or file.', `"${refusal}"`);
+    add('c', 'A refusal reads in the dome words', refusal === wording, `"${refusal}"`);
     add('x', 'no page error', errors.length === 0, errors.join('; ') || 'none');
   } finally {
     await browser.close();
