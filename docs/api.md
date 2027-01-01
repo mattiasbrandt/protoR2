@@ -3579,7 +3579,7 @@ curl -s -X POST http://artoo.local/upload/filesystem \
 #### Example response
 
 ```json
-{"ok":true,"bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
+{"ok":true,"result":"ok","bytes":<n>,"minHeapFree":<n>,"durationMs":<n>}
 ```
 
 ### GET /api/coredump/status
