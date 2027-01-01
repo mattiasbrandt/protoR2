@@ -210,6 +210,14 @@ from the epic's coordination section rather than from memory.
   fallback for a ticket that turns out thin, never a substitute for putting the
   pattern in the ticket - the worker reports the gap either way, so you repair
   the ticket for the next wave.
+- **Check the machine before every dispatch**, a reviewer or a rework included:
+  `df -h /tmp; free -h`. Over 8 GB used in `/tmp`, or under 12 GB memory
+  available: clean up your own files or wait for a worker to finish. If neither
+  helps, tell the operator and hold the dispatch. The rules every agent
+  follows are the user-level AGENTS.md "Temporary files and heavy jobs".
+- **Several workers needing one outside repo share one clone.** Make it
+  yourself in `/home/mattias/.cache/agent-scratch/epic-<n>/`, name the path in
+  each pin as read-only, and delete it when the last of them has merged.
 - One sub-issue per worker. A worker operates ONLY inside its own worktree;
   any out-of-tree edit, checkout, stash, restore, or clean is an automatic
   reject. This repo has lost work to exactly that.
@@ -266,7 +274,7 @@ from the epic's coordination section rather than from memory.
   show each fails on the base, in place of the #464 "do not add a test"
   banner. Without it the banner stays. #605's own brief needed a hand-edited
   override block for this.
-  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
+  `python3 tools/pane_run.py /tmp/gate-<s>.log --cwd <path> -- heavy python3 tools/slice_verify.py --base <base> --json /tmp/slice-<s>.json [--fenced <the pin's pathspecs>]`
   (a pane, `tools/gate_in_pane.sh`, the wait for `GATE_EXIT=` and the tail, in one call).
   `python3 tools/accept_slice.py --json /tmp/slice-<s>.json --worktree <path> --base <base> [--allow-gate-edit]`.
   The JSON field is `ok`. Do not pass `--mutations` (#464). Do not pipe the gate through `tee`.
@@ -474,10 +482,10 @@ review completes. Do not re-run the slice gate for its suites (#464).
 `<base>` checkout:
 
 ```
-python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- env PROTOR2_SUITES=1 make -k test test-web
+python3 tools/pane_run.py /tmp/suites-<s>.log --cwd <base checkout> -- heavy env PROTOR2_SUITES=1 make -k test test-web
 ```
 
-`GATE_EXIT=0` is green (about 2 minutes). A red keeps the ticket open
+`GATE_EXIT=0` is green (about 2 minutes, plus any wait in the `heavy` queue). A red keeps the ticket open
 and is routed before the next merge (critic step 7): to this slice if it caused
 it, else to the ticket whose merge did, reopened (`git bisect start
 --first-parent <base> <last green merge>`, `git bisect run env PROTOR2_SUITES=1
@@ -552,6 +560,15 @@ the pin keeps one line per merge, found by its slice head and merge commit
 (its NOT pushed becomes pushed when the re-run pushes). Drop `--tabs` once the
 tabs are closed: a label naming no tab is refused. Never tick with a blanket
 `sed` over the body: #572 got a box it never met that way.
+
+**Cleanup is part of the close.** Before it, check the worker's and the
+reviewer's `Cleanup:` lines against the disk: what they say is gone is gone,
+and each kept path has a reason. A missing line goes back to that agent while
+its pane is open. After the merge, delete the issue's folder in
+`/home/mattias/.cache/agent-scratch/` once every checkout in it is free of
+uncommitted, stashed and unpushed work; otherwise keep it and tell the
+operator. `/tmp/slice-*`, `/tmp/brief-*` and `/tmp/review-*` of an open slice
+stay: the accept, a re-review and the waits read them.
 
 Then, by hand: the suites on `<base>` (above), and the ticket is closed
 (`gh issue close <n>`) once they are green and every slice of the ticket has
@@ -642,6 +659,14 @@ front, which is now the nested case and is refused rather than waited on. For a
 contiguous multi-command window, brief
 `PROTOR2_PIO_LOCK_HELD=1 flock /tmp/protor2-pio.lock <commands>`.
 
+**`heavy` is the outer queue, for everything the pio lock does not cover**
+(web suites, `make test-tools`, a build's CPU load): one heavy run
+machine-wide, at low priority. The order is always `heavy` first, then the pio
+lock: `heavy make build`. A run that holds the pio lock while it waits for
+`heavy` deadlocks with the one ahead of it, so the contiguous window above
+becomes `heavy env PROTOR2_PIO_LOCK_HELD=1 flock /tmp/protor2-pio.lock
+<commands>`. `cat /tmp/agent-heavy.lock` names the current or last holder.
+
 `cat /tmp/protor2-pio.lock` names the current or last holder and the chip
 target it was building. That is where to start when an image size moves.
 
@@ -651,7 +676,7 @@ PlatformIO call sites. `run_web_tests()` and the mutation stage hold
 `/tmp/protor2-webtest.lock` instead - a separate lock, never nested in the
 pio one - so two workers' gates run their web suites and mutation stages one
 after the other rather than side by side. A hand-typed `make test-web` takes
-neither lock.
+neither lock, so run it under `heavy`.
 
 Measured 2026-09-18, before that lock: two concurrent `test-web` runs from two
 worktrees put eight V8 isolates on an 8-core box while `app.slice` sat against

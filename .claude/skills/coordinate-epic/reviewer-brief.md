@@ -34,8 +34,9 @@ RULES
 - Never edit, commit, stash, checkout, restore, clean or build inside
   {WORKTREE}. Read files, run read-only `git` commands, `gh issue view`, grep.
 - To compile, run a test, stage the web image (`tools/stage_fsdata.py`) or run
-  headless Playwright, copy what you need to a temp directory outside the
-  worktree and run it there.
+  headless Playwright, copy what you need to
+  `/home/mattias/.cache/agent-scratch/{ISSUE}/review/` and run it there, builds
+  and suites as `heavy <cmd>`. Delete the copy before you write the verdict.
 - If you open a browser, close it before you write the review.
 - Do not post on the issue and do not create issues. Your output is the
   review file.
@@ -93,7 +94,8 @@ the marker. The final file:
 1. Findings, ranked by severity. Each: `file:line`, what is wrong, the bar it
    misses, and your confidence.
 2. What you checked and found correct, each with its evidence.
-3. The head you reviewed and the verdict, one line each with nothing else on
+3. The `Cleanup:` line (user-level AGENTS.md "Temporary files and heavy jobs").
+4. The head you reviewed and the verdict, one line each with nothing else on
    it: `HEAD: ` and the full sha (`git -C {WORKTREE} rev-parse HEAD`), then
    `VERDICT: APPROVE` or `VERDICT: REJECT`. `tools/epic_slice.py review` reads
    both into the slice's attempt log.
