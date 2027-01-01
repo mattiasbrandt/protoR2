@@ -42,6 +42,10 @@ void domeCmdPost(WebRequest& req, const DomeCmdPort& port) {
         refuse(req, port, DomeResult::kTooLong);
         return;
     }
-    const DomeLineAnswer answer = port.submit(line, port.senderIp(req));
+    uint32_t senderIp = 0;
+    if (!req.remoteIpV4(&senderIp)) {
+        senderIp = 0;
+    }
+    const DomeLineAnswer answer = port.submit(line, senderIp);
     domeReply(req, answer.result, answer.why);
 }

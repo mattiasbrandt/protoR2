@@ -103,14 +103,7 @@ void wifiPostAct(WebRequest& req) {
     domeWifiPost(req, kDomeNetPort);
 }
 
-// The request seam carries no sender address (include/web_request.h), so no
-// POST /api/cmd line counts as from the linked body: the safe side of
-// domeLineFromBody(), never an assumed yes.
-uint32_t cmdSenderUnknown(WebRequest&) {
-    return 0;
-}
-
-const DomeCmdPort kDomeCmdPort = {cmdSenderUnknown, domeLinkSubmitFromWeb, domeLinkCountBadCmd};
+const DomeCmdPort kDomeCmdPort = {domeLinkSubmitFromWeb, domeLinkCountBadCmd};
 
 void cmdPostAct(WebRequest& req) {
     domeCmdPost(req, kDomeCmdPort);

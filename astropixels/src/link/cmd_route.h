@@ -23,10 +23,9 @@
 #include "web_request.h"
 
 struct DomeCmdPort {
-    // The request's sender address, for "from the linked body"; 0 when it is
-    // not known.
-    uint32_t (*senderIp)(WebRequest& req);
     // Hands the line on (line_table.h) and counts what the link counts.
+    // senderIp is the request's peer (WebRequest::remoteIpV4()), 0 when the
+    // server cannot name it, which is never the body.
     DomeLineAnswer (*submit)(const char* line, uint32_t senderIp);
     // A line answered too long or bad value: cmd.badLine.
     void (*badLine)();

@@ -488,24 +488,24 @@ namespace {
 
 unsigned g_badLines = 0;
 uint32_t g_submittedSender = 0;
+bool g_submittedFromBody = false;
 char g_submitted[kDomeLinkLineMax + 1];
 
-uint32_t senderOf(WebRequest&) {
-    return kBodyIp;
-}
-
+// As the device's domeLinkSubmitFromWeb() decides it: the body's address heard
+// on the slip ring is kBodyIp, the manual one kManualIp, the slip ring quiet.
 DomeLineAnswer submitLine(const char* line, uint32_t sender) {
     snprintf(g_submitted, sizeof(g_submitted), "%s", line);
     g_submittedSender = sender;
+    g_submittedFromBody = domeLineFromBody(DomeLineSource::kApiCmd, sender, false, kBodyIp, kManualIp);
     DomeLineEffects effects = {};
-    return submit(DomeLineSource::kApiCmd, false, sender, line, &effects);
+    return submit(DomeLineSource::kApiCmd, g_submittedFromBody, sender, line, &effects);
 }
 
 void badLine() {
     g_badLines++;
 }
 
-const DomeCmdPort kPort = {senderOf, submitLine, badLine};
+const DomeCmdPort kPort = {submitLine, badLine};
 
 struct Answer {
     int code;
@@ -515,12 +515,13 @@ struct Answer {
     char why[24];
 };
 
-Answer post(const char* cmd) {
+Answer post(const char* cmd, uint32_t peer = kBodyIp) {
     const WebRequestTestParam params[] = {{"cmd", cmd}};
     WebRequestTestBackend backend;
     backend.params = params;
     backend.paramCount = cmd != nullptr ? 1 : 0;
     backend.isGet = false;
+    backend.remoteIpV4 = peer;
     WebRequest req(&backend);
     domeCmdPost(req, kPort);
     TEST_ASSERT_EQUAL_UINT(1, backend.sendCalls);
@@ -602,6 +603,29 @@ void test_api_cmd_takes_63_characters_and_the_body_trailing_cr(void) {
     TEST_ASSERT_EQUAL_STRING("bad value", a.result);
 }
 
+void test_api_cmd_takes_the_sender_from_the_request(void) {
+    // The #PAID address and the manual one are the body's.
+    post(":OP01", kBodyIp);
+    TEST_ASSERT_EQUAL_UINT32(kBodyIp, g_submittedSender);
+    TEST_ASSERT_TRUE(g_submittedFromBody);
+    post(":OP01", kManualIp);
+    TEST_ASSERT_EQUAL_UINT32(kManualIp, g_submittedSender);
+    TEST_ASSERT_TRUE(g_submittedFromBody);
+    // Another host on the network is not.
+    post(":OP01", kLaptopIp);
+    TEST_ASSERT_EQUAL_UINT32(kLaptopIp, g_submittedSender);
+    TEST_ASSERT_FALSE(g_submittedFromBody);
+    // A peer the server cannot name is 0, and 0 is never the body.
+    post(":OP01", 0);
+    TEST_ASSERT_EQUAL_UINT32(0, g_submittedSender);
+    TEST_ASSERT_FALSE(g_submittedFromBody);
+    // From the body's own address, #PAID is still refused off the slip ring.
+    const Answer a = post("#PAID,ip=10.0.0.99,host=laptop", kBodyIp);
+    TEST_ASSERT_TRUE(g_submittedFromBody);
+    TEST_ASSERT_EQUAL_STRING("blocked", a.result);
+    TEST_ASSERT_EQUAL_STRING("not from the body", a.why);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_serial_pahb_is_answered_at_once_then_once_a_second);
@@ -625,5 +649,6 @@ int main(int, char**) {
     RUN_TEST(test_a_paid_by_udp_changes_neither_the_body_address_nor_the_flag);
     RUN_TEST(test_api_cmd_answers_status_200_in_the_shared_shape);
     RUN_TEST(test_api_cmd_takes_63_characters_and_the_body_trailing_cr);
+    RUN_TEST(test_api_cmd_takes_the_sender_from_the_request);
     return UNITY_END();
 }

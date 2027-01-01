@@ -380,15 +380,13 @@ the others is known.
 not, by where it came in, never by what it says:
 
 - a slip-ring line, while a `#PAHB` came on the slip ring within 5000 ms;
-- a UDP line from the `#PAID` address or the address set on the WiFi page,
-  also after the slip ring went quiet;
+- a UDP line or a `POST /api/cmd` from the `#PAID` address or the address set
+  on the WiFi page, also after the slip ring went quiet;
 - never a USB line, nor a line from the last UDP sender or an mDNS answer.
 
 `#PAID` counts only as a slip-ring line from the linked body. Sent any other
 way it answers `blocked`, `not from the body`, and changes nothing, so no
 device on the network can make itself the linked body.
-A `POST /api/cmd` line is not yet marked as from the linked body, whatever its
-sender: the web server does not yet tell the dome who sent a request.
 
 ## Over-the-air push
 
