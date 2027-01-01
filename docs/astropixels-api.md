@@ -23,6 +23,7 @@ passphrase `Astromech` until the builder changes it). See [WiFi](#wifi).
 - [Firmware update](#firmware-update)
 - [Go back](#go-back)
 - [WiFi](#wifi)
+- [Commands and protoR2link](#commands-and-protor2link)
 - [Over-the-air push](#over-the-air-push)
 - [Pages and the body's sections](#pages-and-the-bodys-sections)
 - [Web server protections](#web-server-protections)
@@ -124,6 +125,15 @@ firmwares.
 | `wifi.reconnects` | Times the dome got its address back after losing the network. |
 | `wifiConnected` | On a network, or hosting one. The body's meaning. |
 | `wifiClientConnected` | A device is on the dome's own network. The body's meaning. |
+| `link.transport` | How the body reaches the dome now: `uart` (the slip ring), `wifi` (UDP) or `disconnected`. See [protoR2link](#protor2link). |
+| `link.bodyIp` | The body's address as the dome knows it, where UDP heartbeats go; `""` when none. |
+| `link.peerSource` | Where that address came from: `manual` (the WiFi page), `paid` (the body, over the slip ring), `sender` (the last UDP heartbeat's sender), `mdns` (a lookup of `artoo` or `firebeetle2`) or `none`. |
+| `link.bodyHost` | The body's name, as the body sent it over the slip ring; `""` until it has. |
+| `link.hbRxSerial`, `link.hbRxUdp` | Body heartbeats received on the slip ring, and by UDP. Serial not rising with the slip ring fitted: check TX to RX and 9600 baud. |
+| `link.rxOverflow` | Lines dropped whole as longer than 63 characters, on every entrance. |
+| `link.rxUnrecognised` | Lines no command takes, on every entrance. |
+| `link.mdnsLookupFails` | mDNS lookups of the body that found nothing, or could not run. Rising: set the body's address on the WiFi page. |
+| `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
 
 ## Events
 
@@ -134,7 +144,7 @@ pages. The dome's own pages do not open it.
 
 | Event | Data |
 |---|---|
-| `status` | The `GET /api/status` document. Sent when the dome's state, its update, its last upload or its network changes, at most twice a second, and at least every 5 s. |
+| `status` | The `GET /api/status` document. Sent when the dome's state, its update, its last upload, its network or its link to the body changes, at most twice a second, and at least every 5 s. |
 | `log` | One new log line. |
 
 At most two streams are open at once. A third answers `503` with `busy`; poll
@@ -305,6 +315,80 @@ joining) answers `"failed":true` with the last list, and is not tried again
 for 10 s. The answer is always under 1 KB; a list of long names is cut, never
 the answer.
 A device on the dome's own network may lose it briefly while the dome scans.
+
+## Commands and protoR2link
+
+### `POST /api/cmd`
+
+One MarcDuino command line, in the form field `cmd`, for outside controllers
+and tools, and for the body over WiFi. Subject to the Origin rule; a request
+with no `Origin`, as the body and curl send, passes it. Every answer is
+status `200`, in the shared table:
+
+| `result` | When |
+|---|---|
+| `unknown` | No command takes the line. |
+| `too long` | Longer than 63 characters. |
+| `bad value` | Empty, or a line end inside it. One request is one line; a CR or LF at its end is taken off. |
+| `blocked` | The command refused it, and `why` says why: `not from the body` for `#PAID`, which counts only from the slip ring. |
+| `ok` | Taken. |
+
+### protoR2link
+
+The link between the body and the dome, as the dome sees it. A line is at most
+63 characters and ends at CR or LF; a longer line is dropped whole and counted
+in `link.rxOverflow`. The dome takes lines from four entrances:
+
+| Entrance | |
+|---|---|
+| The slip ring | Serial2, 9600 8N1, RX GPIO16, TX GPIO17. |
+| UDP | Port 4901. A packet may carry several lines, split at NUL, CR or LF. |
+| USB | 115200. MarcDuino lines only: a line starting with `:`, `#`, `$`, `@`, `*`, `%` or `!`. |
+| `POST /api/cmd` | As above. |
+
+**The heartbeat.** The dome sends
+`#APHB,fw=p2a,v=<version>,w=<wifi>,ip=<address>` on the slip ring once a
+second, and at once when the body's `#PAHB` arrives there. It sends it by UDP
+once a second to the body's address (`link.bodyIp`) when it knows one. `v` is
+cut to 20 characters, and `ip` is left out while the dome has no address. `w`
+says how the dome's WiFi is:
+
+| `w` | |
+|---|---|
+| `ok` | Joined, or joining with no failure yet. |
+| `auth` | Wrong password. |
+| `nf` | Network not found. |
+| `noip` | Joined, but no address within 15 s. |
+| `err` | Another join failure. |
+| `ap` | Hosting its own network. |
+| `rec` | Hosting its own network after the recovery gesture. |
+
+The line's writer and reader are in `include/dome_link_lines.h`, which both
+firmwares build.
+
+**The transport** is `uart` while a `#PAHB` came on the slip ring within
+5000 ms, else `wifi` while one came by UDP, else `disconnected`. Losing the link
+changes nothing else: nothing moves, nothing stops.
+
+**The body's address** for UDP is, in order: the one set on the WiFi page
+(`bodyIp`), the one the body sent over the slip ring
+(`#PAID,ip=<address>,host=<name>`), the sender of the last UDP `#PAHB`, then an
+mDNS lookup of `artoo` or `firebeetle2`, asked in turn every 10 s while none of
+the others is known.
+
+**From the linked body.** The dome marks every line as from the linked body or
+not, by where it came in, never by what it says:
+
+- a slip-ring line, while a `#PAHB` came on the slip ring within 5000 ms;
+- a UDP line from the `#PAID` address or the address set on the WiFi page,
+  also after the slip ring went quiet;
+- never a USB line, nor a line from the last UDP sender or an mDNS answer.
+
+`#PAID` counts only as a slip-ring line from the linked body. Sent any other
+way it answers `blocked`, `not from the body`, and changes nothing, so no
+device on the network can make itself the linked body.
+A `POST /api/cmd` line is not yet marked as from the linked body, whatever its
+sender: the web server does not yet tell the dome who sent a request.
 
 ## Over-the-air push
 
