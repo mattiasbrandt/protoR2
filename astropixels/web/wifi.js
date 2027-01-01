@@ -119,10 +119,10 @@
     dot.className = `dot ${status.wifiConnected && !trouble ? "ok" : "down"}`;
     if (wifi.mode === "station") {
       text.textContent = wifi.ip
-        ? `on ${wifi.ssid} · ${wifi.ip}`
-        : `joining ${wifi.ssid}${trouble ? ` · ${trouble}` : ""}`;
+        ? `on ${wifi.ssid} \u00b7 ${wifi.ip}`
+        : `joining ${wifi.ssid}${trouble ? ` \u00b7 ${trouble}` : ""}`;
     } else {
-      text.textContent = `hosting ${wifi.ssid}${wifi.mode === "recovery" ? " · recovery" : ""}`;
+      text.textContent = `hosting ${wifi.ssid}${wifi.mode === "recovery" ? " \u00b7 recovery" : ""}`;
     }
   };
 
