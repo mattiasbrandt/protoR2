@@ -142,6 +142,23 @@ jobs:
       # unavailable and a fresh controller boots into WiFi Provisioning.
       # Even the placeholder secrets.h.example defines the shortcut macros.
 
+      # A warm-up build, thrown away. In a fresh checkout the first build
+      # rebuilds the framework libs (pioarduino's hybrid compile), which ends
+      # in a child `pio run` from the platform's penv: another PlatformIO
+      # version than the one installed here, and the version is part of the
+      # checksum PlatformIO keeps in .pio/build/project.checksum. The next pio
+      # run sees a checksum it did not write and deletes .pio/build, so
+      # without this step the budget script's buildfs (or, for an env without
+      # a filesystem, the packager's idedata run) deleted the firmware it had
+      # just built, and nothing could be staged. After this step the budget
+      # script's build is the one that takes that wipe, and the runs after it
+      # agree. pio_lock.py takes the build lock and the env's core dir from
+      # tools/build_budgets.json, as the budget script does.
+      - name: 🔥 Warm-up build
+        env:
+          ENV_NAME: ${{ matrix.env }}
+        run: python3 tools/pio_lock.py pio run -e "$ENV_NAME"
+
       # The budget script builds the firmware, and the filesystem image for
       # an env that has one, and holds them to the budgets and framework
       # envelope Verification checks (#473), so a published image passed the
