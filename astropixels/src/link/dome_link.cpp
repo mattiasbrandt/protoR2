@@ -46,7 +46,8 @@ constexpr int kDomeStreamBytesPerPass = 256;
 // Two full lines; a packet that fills it may have been cut by the socket.
 constexpr size_t kDomeUdpPacketMax = 128;
 constexpr int kDomeUdpPacketsPerPass = 4;
-// A socket that could not be opened is tried again this often.
+// A socket that could not be opened, or failed a receive, is tried again
+// this often.
 constexpr uint32_t kDomeUdpRetryMs = 1000;
 // A line no row takes is logged by its head alone, up to its first ',' and at
 // most this long: a later line may carry a secret in its fields.
@@ -160,6 +161,9 @@ void readSlipRing(uint32_t nowMs, uint32_t manualBodyIp) {
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
                 break;
+            case DomeLineFeed::kRefused:
+                s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
+                break;
             case DomeLineFeed::kNone:
                 break;
         }
@@ -178,6 +182,9 @@ void readUsb(uint32_t nowMs, uint32_t manualBodyIp) {
                 break;
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
+                break;
+            case DomeLineFeed::kRefused:
+                s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
                 break;
             case DomeLineFeed::kNone:
                 break;
@@ -245,11 +252,11 @@ void readUdp(uint32_t nowMs, uint32_t manualBodyIp) {
         const int n = recvfrom(s_udp, s_packet, sizeof(s_packet), 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
         if (n < 0) {
             if (errno != EWOULDBLOCK && errno != EAGAIN) {
-                // Opened again on the next pass.
+                // Opened again after the same wait as an open that failed.
                 PA_LOG_DEBUG(TAG, "UDP receive failed (errno %d)", errno);
                 close(s_udp);
                 s_udp = -1;
-                s_udpOpenFor = 0;
+                s_udpRetryAtMs = nowMs + kDomeUdpRetryMs;
             }
             return;
         }

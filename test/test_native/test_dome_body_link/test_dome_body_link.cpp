@@ -112,17 +112,52 @@ void test_a_serial_heartbeat_goes_out_once_a_second_with_no_body(void) {
     TEST_ASSERT_EQUAL_UINT32(3000, sends[3]);
 }
 
-void test_a_pahb_while_the_last_beat_is_still_on_the_wire_is_not_answered_twice(void) {
-    // A beat that left 30 ms ago reaches the body inside its 150 ms probe
-    // window; a second would only queue behind it.
+void test_a_pahb_just_after_a_beat_is_answered_in_the_same_pass(void) {
+    // The body listens only from its #PAHB on: a beat that left 30 ms before
+    // it is not an answer it hears.
     DomeBodyLinkState s = {};
     uint32_t sends[8];
     const uint32_t body[] = {1030};
-    const size_t n = serialSends(s, 0, 2000, body, 1, sends, 8);
-    TEST_ASSERT_EQUAL_size_t(3, n);
+    const size_t n = serialSends(s, 0, 2100, body, 1, sends, 8);
+    TEST_ASSERT_EQUAL_size_t(4, n);
     TEST_ASSERT_EQUAL_UINT32(0, sends[0]);
     TEST_ASSERT_EQUAL_UINT32(1000, sends[1]);
-    TEST_ASSERT_EQUAL_UINT32(2000, sends[2]);
+    TEST_ASSERT_EQUAL_UINT32(1030, sends[2]);
+    TEST_ASSERT_EQUAL_UINT32(2030, sends[3]);
+}
+
+void test_a_run_of_pahb_never_fills_the_uart_fifo(void) {
+    // A #PAHB in every pass for a second. The UART's FIFO holds 128 bytes and
+    // drains at the slip ring's baud; every line is counted at its longest.
+    // No write may find it too full, and the last #PAHB is still answered.
+    constexpr double kFifoBytes = 128;
+    constexpr double kLineBytes = kDomeLinkLineMax + 1;
+    const double bytesPerMs = kBoardLaneWire_protor2link.baud / 10.0 / 1000.0;
+    DomeBodyLinkState s = {};
+    double queued = 0;
+    uint32_t lastT = 0;
+    uint32_t lastSend = 0;
+    size_t sends = 0;
+    for (uint32_t t = 5000; t <= 7000; t += 10) {
+        queued -= (t - lastT) * bytesPerMs;
+        queued = queued < 0 ? 0 : queued;
+        lastT = t;
+        const bool body = t <= 6000;
+        if (domeBodyLinkStep(s, body ? serialHb(t) : quiet(t)).sendSerialHb) {
+            TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(kFifoBytes, queued + kLineBytes, "a write would wait");
+            queued += kLineBytes;
+            if (t <= 6000 + kDomeSerialLineMs) {
+                lastSend = t;
+                sends++;
+            }
+        }
+    }
+    // About one line per line time, never a flood: over the run and the one
+    // line time after it, two lines at once and then one per line time.
+    TEST_ASSERT_LESS_OR_EQUAL_size_t(2 + (1000 + kDomeSerialLineMs) / kDomeSerialLineMs, sends);
+    // The #PAHB at 6000 is answered, within one line time of it.
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(6000, lastSend);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT32(6000 + kDomeSerialLineMs, lastSend);
 }
 
 void test_the_heartbeat_carries_its_fields_in_order(void) {
@@ -603,6 +638,25 @@ void test_api_cmd_takes_63_characters_and_the_body_trailing_cr(void) {
     TEST_ASSERT_EQUAL_STRING("bad value", a.result);
 }
 
+void test_api_cmd_judges_the_whole_value_never_a_cut_one(void) {
+    // A valid 63-character line, then a line end and more: the value as a
+    // whole is not one line.
+    char value[kDomeLinkLineMax + 16];
+    memset(value, 'z', kDomeLinkLineMax);
+    snprintf(value + kDomeLinkLineMax, sizeof(value) - kDomeLinkLineMax, "\r\n\rmore");
+    g_submitted[0] = '\0';
+    Answer a = post(value);
+    TEST_ASSERT_EQUAL_STRING("bad value", a.result);
+    TEST_ASSERT_EQUAL_STRING("", g_submitted);
+    // Far past any buffer: too long, judged by its whole length.
+    char huge[300];
+    memset(huge, 'h', sizeof(huge) - 1);
+    huge[sizeof(huge) - 1] = '\0';
+    a = post(huge);
+    TEST_ASSERT_EQUAL_STRING("too long", a.result);
+    TEST_ASSERT_EQUAL_STRING("", g_submitted);
+}
+
 void test_api_cmd_takes_the_sender_from_the_request(void) {
     // The #PAID address and the manual one are the body's.
     post(":OP01", kBodyIp);
@@ -630,7 +684,8 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_serial_pahb_is_answered_at_once_then_once_a_second);
     RUN_TEST(test_a_serial_heartbeat_goes_out_once_a_second_with_no_body);
-    RUN_TEST(test_a_pahb_while_the_last_beat_is_still_on_the_wire_is_not_answered_twice);
+    RUN_TEST(test_a_pahb_just_after_a_beat_is_answered_in_the_same_pass);
+    RUN_TEST(test_a_run_of_pahb_never_fills_the_uart_fifo);
     RUN_TEST(test_the_heartbeat_carries_its_fields_in_order);
     RUN_TEST(test_the_longest_heartbeat_is_at_most_63_characters);
     RUN_TEST(test_w_follows_last_error_and_the_hosting_postures);
@@ -649,6 +704,7 @@ int main(int, char**) {
     RUN_TEST(test_a_paid_by_udp_changes_neither_the_body_address_nor_the_flag);
     RUN_TEST(test_api_cmd_answers_status_200_in_the_shared_shape);
     RUN_TEST(test_api_cmd_takes_63_characters_and_the_body_trailing_cr);
+    RUN_TEST(test_api_cmd_judges_the_whole_value_never_a_cut_one);
     RUN_TEST(test_api_cmd_takes_the_sender_from_the_request);
     return UNITY_END();
 }

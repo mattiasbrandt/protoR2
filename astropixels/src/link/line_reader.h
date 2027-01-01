@@ -8,6 +8,8 @@
 //     whole and counted once, so no start of it ever runs; three entrances of
 //     the previous dome firmware cut such a line and ran what was left.
 //   - CR or LF ends a line, so CRLF is one line end and an empty line is none.
+//   - A NUL inside a slip-ring or USB line refuses the whole line: no start
+//     of it runs.
 //   - A UDP packet carries several lines, split at NUL, CR or LF, and its end
 //     ends its last line.
 //   - USB carries the log too, and whatever the port held at power-on: its
@@ -26,6 +28,7 @@ struct DomeLineReader {
     char line[kDomeLineMax + 1];  // the line, after kLine, until the next byte
     uint8_t len;
     bool overlong;   // this line passed kDomeLineMax: dropped at its end
+    bool refused;    // this line held a NUL: dropped at its end
     bool midLine;    // drop everything up to the next line end, uncounted
 };
 
@@ -33,6 +36,7 @@ enum class DomeLineFeed : uint8_t {
     kNone,      // the byte was taken; no line ended
     kLine,      // a line ended: reader.line holds it
     kOverflow,  // a line too long ended, and was dropped
+    kRefused,   // a line with a NUL in it ended, and was dropped
 };
 
 // One byte from a stream entrance.

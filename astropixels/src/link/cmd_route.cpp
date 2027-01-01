@@ -12,11 +12,6 @@
 
 namespace {
 
-// The longest line, the CR and LF a sender may end it with, one character
-// over, and the terminator: an overlong value reaches the check as overlong,
-// never as a valid cut one.
-constexpr size_t kCmdFieldBytes = kDomeLinkLineMax + 2 + 1 + 1;
-
 void refuse(WebRequest& req, const DomeCmdPort& port, DomeResult result) {
     port.badLine();
     domeReply(req, result);
@@ -25,16 +20,19 @@ void refuse(WebRequest& req, const DomeCmdPort& port, DomeResult result) {
 }  // namespace
 
 void domeCmdPost(WebRequest& req, const DomeCmdPort& port) {
-    char line[kCmdFieldBytes] = {};
-    if (!req.param("cmd", line, sizeof(line))) {
+    // Borrowed, not copied: a copy into a buffer would cut an overlong value
+    // and judge what is left. The whole value is judged, and only a line that
+    // passes is copied.
+    const char* raw = req.paramRef("cmd");
+    if (raw == nullptr) {
         refuse(req, port, DomeResult::kBadValue);
         return;
     }
-    size_t len = strlen(line);
-    while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == '\n')) {
-        line[--len] = '\0';
+    size_t len = strlen(raw);
+    while (len > 0 && (raw[len - 1] == '\r' || raw[len - 1] == '\n')) {
+        len--;
     }
-    if (len == 0 || strpbrk(line, "\r\n") != nullptr) {
+    if (len == 0 || memchr(raw, '\r', len) != nullptr || memchr(raw, '\n', len) != nullptr) {
         refuse(req, port, DomeResult::kBadValue);
         return;
     }
@@ -42,6 +40,9 @@ void domeCmdPost(WebRequest& req, const DomeCmdPort& port) {
         refuse(req, port, DomeResult::kTooLong);
         return;
     }
+    char line[kDomeLinkLineMax + 1];
+    memcpy(line, raw, len);
+    line[len] = '\0';
     uint32_t senderIp = 0;
     if (!req.remoteIpV4(&senderIp)) {
         senderIp = 0;

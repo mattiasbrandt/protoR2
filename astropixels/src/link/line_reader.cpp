@@ -12,16 +12,21 @@ namespace {
 
 DomeLineFeed endLine(DomeLineReader& r) {
     const bool overlong = r.overlong;
+    const bool refused = r.refused;
     const bool midLine = r.midLine;
     const uint8_t len = r.len;
     r.len = 0;
     r.overlong = false;
+    r.refused = false;
     r.midLine = false;
     if (midLine) {
         return DomeLineFeed::kNone;
     }
     if (overlong) {
         return DomeLineFeed::kOverflow;
+    }
+    if (refused) {
+        return DomeLineFeed::kRefused;
     }
     if (len == 0) {
         return DomeLineFeed::kNone;
@@ -35,6 +40,10 @@ DomeLineFeed put(DomeLineReader& r, char c, bool nulEnds) {
         return endLine(r);
     }
     if (r.midLine || r.overlong) {
+        return DomeLineFeed::kNone;
+    }
+    if (c == '\0') {
+        r.refused = true;
         return DomeLineFeed::kNone;
     }
     if (r.len >= kDomeLineMax) {
@@ -54,6 +63,7 @@ DomeLineFeed domeLineReaderPut(DomeLineReader& reader, char c) {
 void domeLineReaderStartMidLine(DomeLineReader& reader) {
     reader.len = 0;
     reader.overlong = false;
+    reader.refused = false;
     reader.midLine = true;
 }
 
@@ -68,6 +78,7 @@ uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, Dom
             case DomeLineFeed::kOverflow:
                 overflows++;
                 break;
+            case DomeLineFeed::kRefused:  // a packet's NUL ends a line instead
             case DomeLineFeed::kNone:
                 break;
         }
@@ -85,6 +96,7 @@ uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, Dom
                 case DomeLineFeed::kOverflow:
                     overflows++;
                     break;
+                case DomeLineFeed::kRefused:
                 case DomeLineFeed::kNone:
                     break;
             }

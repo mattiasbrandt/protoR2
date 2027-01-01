@@ -29,22 +29,33 @@ void collect(const char* line, void* ctx) {
     c->count++;
 }
 
-// Feeds text to a stream reader; every line it ends goes to out.
-uint32_t feed(DomeLineReader& reader, const char* text, Collected* out) {
+// Feeds len bytes to a stream reader; every line it ends goes to out, and
+// every line it refuses is counted in *refused when given.
+uint32_t feedBytes(DomeLineReader& reader, const char* bytes, size_t len, Collected* out,
+                   uint32_t* refused = nullptr) {
     uint32_t overflows = 0;
-    for (const char* c = text; *c != '\0'; c++) {
-        switch (domeLineReaderPut(reader, *c)) {
+    for (size_t i = 0; i < len; i++) {
+        switch (domeLineReaderPut(reader, bytes[i])) {
             case DomeLineFeed::kLine:
                 collect(reader.line, out);
                 break;
             case DomeLineFeed::kOverflow:
                 overflows++;
                 break;
+            case DomeLineFeed::kRefused:
+                if (refused != nullptr) {
+                    (*refused)++;
+                }
+                break;
             case DomeLineFeed::kNone:
                 break;
         }
     }
     return overflows;
+}
+
+uint32_t feed(DomeLineReader& reader, const char* text, Collected* out) {
+    return feedBytes(reader, text, strlen(text), out);
 }
 
 void fill(char* out, char c, size_t n) {
@@ -184,6 +195,18 @@ void test_usb_takes_marcduino_lines_only(void) {
     }
 }
 
+void test_a_nul_inside_a_serial_or_usb_line_refuses_the_whole_line(void) {
+    const char bytes[] = {'#', 'P', 'A', 'H', 'B', '\0', 'x', 'y', 'z', '\r', ':', 'O', 'P', '0', '1', '\r'};
+    DomeLineReader reader = {};
+    Collected got = {};
+    uint32_t refused = 0;
+    TEST_ASSERT_EQUAL_UINT32(0, feedBytes(reader, bytes, sizeof(bytes), &got, &refused));
+    // No #PAHB runs from the start of it, and the next line reads clean.
+    TEST_ASSERT_EQUAL_UINT32(1, refused);
+    TEST_ASSERT_EQUAL_size_t(1, got.count);
+    TEST_ASSERT_EQUAL_STRING(":OP01", got.lines[0]);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_63_characters_are_taken_and_64_are_dropped_whole_and_counted);
@@ -195,5 +218,6 @@ int main(int, char**) {
     RUN_TEST(test_a_packet_the_socket_may_have_cut_drops_its_unended_last_line);
     RUN_TEST(test_usb_drops_the_half_line_it_holds_at_power_on);
     RUN_TEST(test_usb_takes_marcduino_lines_only);
+    RUN_TEST(test_a_nul_inside_a_serial_or_usb_line_refuses_the_whole_line);
     return UNITY_END();
 }
