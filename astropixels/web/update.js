@@ -47,7 +47,7 @@
         const update = (s && s.update) || {};
         const proof = PROOF[update.state];
         el("fw-running").textContent = s
-          ? `running ${s.firmwareVersion}${proof ? ` · ${proof}` : ""}`
+          ? `running ${s.firmwareVersion}${proof ? ` \u00b7 ${proof}` : ""}`
           : "not answering";
         const canGoBack = Boolean(update.canGoBack && update.previousVersion);
         back.hidden = !canGoBack;
