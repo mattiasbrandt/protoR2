@@ -180,8 +180,8 @@ def build_environment(env_name, budgets):
             print(f"  FAILED: No firmware.bin found at {bin_file}", file=sys.stderr)
             return None
 
-        # Read here, straight after the env's own build: building the next env
-        # deletes this one's build directory, so no later step sees both images.
+        # Read here, straight after the env's own build, so the image checked
+        # is the one just built.
         expected = (
             check_image_identity.PROTOR2ASTROPIXELS
             if ota_board_guard.env_builds_dome_firmware(env_name)

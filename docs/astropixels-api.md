@@ -106,10 +106,10 @@ firmwares.
 | `refusedInflightCap`, `busyRecoveryPagesServed` | Requests refused for too many at once. |
 | `responseDeadlineClosures` | Responses cut off because the client stopped reading. |
 | `uploadOutcome` | The last firmware upload: `none`, `complete`, `oversize`, `failed`, `no image` or `wrong firmware`. |
-| `update.state` | `pending` while a new image proves itself, `proven` once it is kept, `unknown` otherwise (installed over USB). |
+| `update.state` | `pending` while a new image proves itself, `proven` once it is kept, `unknown` otherwise: installed over USB, or a bootloader without rollback, which the log then names. |
 | `update.previousVersion` | The version [Go back](#go-back) returns to, read from the other slot's own image; empty when there is none. |
 | `update.canGoBack` | Whether Go back would act now. |
-| `loopMaxMs`, `loopOverruns` | The owner loop's longest pass, and passes that started late. |
+| `loopMaxMs`, `loopOverruns` | The owner loop's longest pass, and passes that started late. The one pass that marks a new image kept writes flash and is not counted in either. |
 
 ## Events
 
@@ -172,6 +172,7 @@ flash.
 | `413` | larger than the app partition: `result` `too long` |
 | `500` | the image could not be written: `result` `bad value` |
 | `503` | the body arrived but could not be read: `blocked`, `memory` |
+| `503` | `busy`: the running image is still being proven, or the dome has already been set to restart into another image (an upload or Go back). Nothing is written |
 
 ### Keeping a new image
 
@@ -179,7 +180,9 @@ A new image is kept only after it has run for 30 s with no start-up fault in
 the dome's own parts; until then `update.state` is `pending`. A web server
 that could not start is such a fault. A network that is not there yet is not:
 WiFi trouble never undoes a good update. If the dome restarts before the image
-is kept, the previous image comes back. This needs a bootloader built with
+is kept, the previous image comes back. While an image is being proven, no
+upload or push is taken: it would overwrite the kept image behind it. A held
+image stays unkept for that start: restart the dome, or go back. This needs a bootloader built with
 rollback, which a USB install of protoR2astropixels writes; a WiFi update never
 changes the bootloader.
 
@@ -201,12 +204,14 @@ after answering `ok`. Subject to the Origin rule.
   again, and if it cannot, the next restart returns to the image it left.
 - Going back from an image still being proven drops that image, and the one
   behind it runs as it was.
+- The slots are switched once per start. Asked again before the restart, it
+  writes nothing and asks for the restart again.
 
 | `result` | When |
 |---|---|
 | `ok` | The dome restarts into the previous version. |
 | `blocked`, `no previous version` | There is nothing to go back to. |
-| `busy` | An upload is running; ask again. |
+| `busy` | An upload is running, or the dome is marking its image kept; ask again. |
 
 ## Over-the-air push
 
@@ -214,6 +219,13 @@ after answering `ok`. Subject to the Origin rule.
 ArduinoOTA. `tools/ota_upload.py` first asks `GET /api/identity` for `board`
 and refuses unless it is `astropixels`, then refuses unless the image reads as
 protoR2astropixels. A pushed image proves itself like an uploaded one.
+
+The dome takes a push only once its running image is kept, and none after it
+has been set to restart into another image. Its ArduinoOTA asks a fixed
+password, which `tools/ota_upload.py` sends for an `astropixels` target. It is
+written in this repository and is not a secret: it only turns away a push that
+did not come through the tool, such as a plain PlatformIO upload aimed at
+192.168.4.1, the default address of both controllers' access points.
 
 ## Pages and the body's sections
 
