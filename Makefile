@@ -103,7 +103,7 @@ FLOCK := python3 tools/pio_lock.py
 
 -include user.mk
 
-.PHONY: all help build test test-web test-tools check precheck check-ascii check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
+.PHONY: all help build test test-web test-tools check precheck check-ascii check-action-drift check-setting-words check-parts-drift check-products-drift check-wiring-cards-drift check-console-catalog-drift check-component-drift check-pin-drift check-surface-anatomy check-vocabulary-drift check-board-label-drift check-color-drift check-servo-motion-drift outdated check-build-budgets check-protocol-mirror lint-workflows pw-fixture flash ota uploadfs \
         flash-monitor \
         setup setup-wifi clean monitor console bench-rows bench-auto check-deps
 
@@ -267,6 +267,9 @@ check-color-drift: ## Check that no surface paints with a color :root has not
 # report-never-rewrite shape (#439). To regenerate: python3 tools/generate_servo_motion.py
 check-servo-motion-drift: ## Check the generated servo motion planners against docs/servo-motion.yaml
 	python3 tools/check_servo_motion_drift.py
+
+outdated: ## List each platform, library and PlatformIO pin beside its newest release (reports only; run before a release)
+	python3 tools/outdated.py
 
 check-build-budgets: ## Verify all supported envs stay within flash/RAM budgets
 	$(FLOCK) python3 tools/check_build_budgets.py
