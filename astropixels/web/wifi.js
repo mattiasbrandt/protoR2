@@ -28,6 +28,7 @@
   const scanAgain = el("scan-again");
 
   let saved = null;
+  let live = null;  // status.wifi: the network the dome is on now
   let scanTimer = null;
 
   const mode = () => (el("mode-ap").checked ? "ap" : "station");
@@ -45,9 +46,20 @@
     feedback.className = `feedback${kind ? ` ${kind}` : ""}`;
   };
 
+  // Whether Save moves the dome to another network: another choice than the
+  // live one, another name, or a new password. Recovery is left by any Save,
+  // which always names the choice (wifi_rules.h domeNetSaveJoins()).
+  const willChange = () => {
+    if (!live) return true;
+    if (mode() === "ap") return live.mode !== "ap";
+    return live.mode !== "station" || chosenName() !== live.ssid || password.value !== "";
+  };
+
   const showNext = () => {
     const name = chosenName();
-    if (mode() === "ap") {
+    if (!willChange()) {
+      next.textContent = "";
+    } else if (mode() === "ap") {
       next.textContent = "The dome hosts AstroPixels. Join it, then open 192.168.4.1.";
     } else {
       next.textContent = name
@@ -89,6 +101,7 @@
   const scan = (tries) => {
     window.clearTimeout(scanTimer);
     scanState.textContent = "The list may take a few seconds";
+    scanState.dataset.state = "scanning";
     scanAgain.disabled = true;
     fetch("/api/wifi/scan", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -101,15 +114,26 @@
         scanAgain.disabled = false;
         if (!answer || answer.scanning) {
           scanState.textContent = "The dome did not answer with a list.";
+          scanState.dataset.state = "no answer";
           return;
         }
-        renderNets(answer.networks || []);
-        scanState.textContent = answer.networks && answer.networks.length ? "" : "None found";
+        const list = answer.networks || [];
+        renderNets(list);
+        // A failed scan keeps the last list: the radio was busy, most often
+        // joining, and Look again asks once it is free.
+        if (answer.failed) {
+          scanState.textContent = "The dome could not look just now.";
+          scanState.dataset.state = "failed";
+        } else {
+          scanState.textContent = list.length ? "" : "None found";
+          scanState.dataset.state = list.length ? "listed" : "none";
+        }
       });
   };
 
   const renderNow = (status) => {
     const wifi = status && status.wifi;
+    live = wifi || null;
     const dot = el("wifi-dot");
     const text = el("wifi-now-text");
     if (!wifi) {
@@ -135,7 +159,10 @@
     password.value = "";
     apPassword.value = "";
     el("password-hint").textContent = wifi.staPasswordSet ? "saved; blank keeps it" : "";
-    el("ap-password-hint").textContent = wifi.apPasswordSet ? "saved; blank keeps it" : "8 to 63 characters";
+    // The dome's own network keeps the password it started with until it
+    // next starts it (GET /api/wifi, apPassword).
+    el("ap-password-hint").textContent =
+      `${wifi.apPasswordSet ? "saved; blank keeps it" : "8 to 63 characters"} \u00b7 used the next time the dome hosts it`;
     el("wifi-default-pw").hidden = !wifi.apPasswordIsDefault;
     for (const radio of nets.querySelectorAll("input")) radio.checked = radio.value === wifi.ssid;
     showMode();
@@ -165,6 +192,7 @@
     }
     body.set("bodyIp", bodyIp.value.trim());
     if (apPassword.value) body.set("apPassword", apPassword.value);
+    const changing = willChange();
     save.disabled = true;
     say("");
     fetch("/api/wifi", { method: "POST", body })
@@ -183,6 +211,14 @@
         say(words.sentence("ok"), "done");
         password.value = "";
         apPassword.value = "";
+        if (changing) {
+          // The dome moves a second after its answer: what it is on now is
+          // about to end, so it is not shown as current.
+          el("wifi-dot").className = "dot";
+          el("wifi-now-text").textContent = "changing network";
+          el("wifi-now").dataset.state = "changing";
+          return;
+        }
         load();
       });
   });
@@ -194,6 +230,7 @@
     showNext();
   });
   ssid.addEventListener("input", showNext);
+  password.addEventListener("input", showNext);
   scanAgain.addEventListener("click", () => scan(0));
 
   load();
