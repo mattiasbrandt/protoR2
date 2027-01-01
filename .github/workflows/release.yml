@@ -7,7 +7,7 @@ name: Release
 # Purely additive to verification.yml — publishes only on a vX.Y.Z tag push,
 # never on a branch push or PR, so the existing PR/merge gate is unaffected.
 #
-# A manual dispatch is the dry run (#473): it builds and stages both boards'
+# A manual dispatch is the dry run (#473): it builds and stages every board's
 # assets exactly as a full-tier tag would and keeps them as a run artifact
 # for 7 days. It never publishes; publishing stays tag-only.
 on:
@@ -35,8 +35,9 @@ jobs:
   #           quickly, and rebuilding every board's image for a one-line change
   #           should not gate that.
   #   full  — the curated CHANGELOG.md section as notes, plus per board the
-  #           update pair (firmware and filesystem images), the blank-board
-  #           parts and their manifest, and SHA256SUMS.txt over all of them.
+  #           update files (the firmware, and the filesystem image where the
+  #           board builds one), the blank-board parts and their manifest,
+  #           and SHA256SUMS.txt over all of them.
   #
   # Decided by semver alone: a patch release is the only kind whose Z is
   # non-zero, so vX.Y.Z with Z > 0 is a patch and Z == 0 is a minor or major.
@@ -90,10 +91,17 @@ jobs:
         # fitted module on Configuration, so there is no per-sound-module
         # image. Adding a future board is one entry here — do not
         # hand-roll more jobs. Excluded on purpose: artoo_esp32_prod
-        # (self-build-only), *_profiler* (dev tooling), *_closeconn (a
-        # retained comparison arm), *_bench (not the firmware), *_ota
-        # (identical firmware.bin to its non-OTA counterpart, just a
-        # different upload_protocol).
+        # (self-build-only), *_profiler* (dev tooling, astropixels_profiler
+        # included), *_closeconn (a retained comparison arm), *_bench (not
+        # the firmware), *_ota (identical firmware.bin to its non-OTA
+        # counterpart, just a different upload_protocol).
+        #
+        # astropixels is the one env here that is not the body: the dome's
+        # firmware (protoR2astropixels, ADR 0072), one image for the
+        # AstroPixels board. It builds no filesystem image, so it stages its
+        # firmware and the blank-board parts only. It extends artoo_esp32,
+        # so it builds in the same pool and restores the same cache entry,
+        # the one Verification's `artoo` job fills building both.
         #
         # Each chip target has its own PlatformIO core dir, as in the
         # Makefile and verification.yml: `pool` picks it in the shared setup
@@ -106,6 +114,9 @@ jobs:
           - env: firebeetle2
             pool: p4
             cache: firebeetle2
+          - env: astropixels
+            pool: classic
+            cache: artoo
     steps:
       # Default depth-1 checkout is enough for the version stamp: on a tag
       # push the tag ref itself is fetched, so git describe resolves it at
@@ -131,10 +142,27 @@ jobs:
       # unavailable and a fresh controller boots into WiFi Provisioning.
       # Even the placeholder secrets.h.example defines the shortcut macros.
 
-      # The budget script builds the firmware and the filesystem image and
-      # holds both to the budgets and framework envelope Verification checks
-      # (#473), so a published image passed the same checks. Each pio run's
-      # whole output is kept under build-logs/.
+      # A warm-up build, thrown away. In a fresh checkout the first build
+      # rebuilds the framework libs (pioarduino's hybrid compile), which ends
+      # in a child `pio run` from the platform's penv: another PlatformIO
+      # version than the one installed here, and the version is part of the
+      # checksum PlatformIO keeps in .pio/build/project.checksum. The next pio
+      # run sees a checksum it did not write and deletes .pio/build, so
+      # without this step the budget script's buildfs (or, for an env without
+      # a filesystem, the packager's idedata run) deleted the firmware it had
+      # just built, and nothing could be staged. After this step the budget
+      # script's build is the one that takes that wipe, and the runs after it
+      # agree. pio_lock.py takes the build lock and the env's core dir from
+      # tools/build_budgets.json, as the budget script does.
+      - name: 🔥 Warm-up build
+        env:
+          ENV_NAME: ${{ matrix.env }}
+        run: python3 tools/pio_lock.py pio run -e "$ENV_NAME"
+
+      # The budget script builds the firmware, and the filesystem image for
+      # an env that has one, and holds them to the budgets and framework
+      # envelope Verification checks (#473), so a published image passed the
+      # same checks. Each pio run's whole output is kept under build-logs/.
       - name: 🏗️ Build and check budgets
         id: build-budgets
         env:
@@ -157,7 +185,7 @@ jobs:
           path: build-logs/
           retention-days: 7
 
-      # The update pair, the blank-board parts and <env>-manifest.json, every
+      # The update files, the blank-board parts and <env>-manifest.json, every
       # offset read from this build (tools/package_release.py). It fails on a
       # missing part rather than staging a set a blank board cannot boot.
       - name: 📦 Stage release artifacts
