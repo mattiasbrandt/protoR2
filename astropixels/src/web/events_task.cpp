@@ -40,17 +40,20 @@ constexpr uint32_t kDomeEventsTaskStackBytes = 6144;
 constexpr size_t kDomeLogLinesPerTick = 8;
 
 // What a status is judged changed by: the owner loop's snapshot, the update,
-// the last upload, the network. Never the uptime, the heap or the signal.
+// the last upload, the network, the body link's transport, peer and address.
+// Never the uptime, the heap, the signal or a counter.
 struct DomeStatusEdges {
     uint32_t loopChanges;
     uint32_t netChanges;
+    uint32_t linkChanges;
     const char* updateState;
     bool canGoBack;
     DomeUploadOutcome uploadOutcome;
 };
 
 bool edgesDiffer(const DomeStatusEdges& a, const DomeStatusEdges& b) {
-    return a.loopChanges != b.loopChanges || a.netChanges != b.netChanges || a.updateState != b.updateState ||
+    return a.loopChanges != b.loopChanges || a.netChanges != b.netChanges || a.linkChanges != b.linkChanges ||
+           a.updateState != b.updateState ||
            a.canGoBack != b.canGoBack || a.uploadOutcome != b.uploadOutcome;
 }
 
@@ -95,7 +98,7 @@ void eventsTask(void*) {
         domeOwnerSnapshotRead(&loop);
         DomeNetView net;
         domeNetViewRead(&net);
-        const DomeStatusEdges edges = {loop.changes, net.changes, in.updateState, in.canGoBack,
+        const DomeStatusEdges edges = {loop.changes, net.changes, in.link.changes, in.updateState, in.canGoBack,
                                        in.uploadOutcome};
         if (domeStatusEventDue(clock, requested || edgesDiffer(edges, sent), nowMs)) {
             if (domeStatusFormat(s_body, sizeof(s_body), in)) {

@@ -786,6 +786,15 @@ bool WebRequest::isGet() const {
     return static_cast<const WebRequestTestBackend*>(backend_)->isGet;
 }
 
+bool WebRequest::remoteIpV4(uint32_t* out) const {
+    const uint32_t ip = static_cast<const WebRequestTestBackend*>(backend_)->remoteIpV4;
+    if (out == nullptr || ip == 0) {
+        return false;
+    }
+    *out = ip;
+    return true;
+}
+
 void WebRequest::addHeader(const char* name, const char* value) {
     WebRequestTestBackend* b = static_cast<WebRequestTestBackend*>(backend_);
     if (b->headerCount >= kMaxStagedHeaders) {

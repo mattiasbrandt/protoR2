@@ -373,6 +373,41 @@ bool WebRequest::isGet() const {
     return psychicCtx(backend_)->req->method() == HTTP_GET;
 }
 
+// esp_http_server listens on an IPv6 socket, so an IPv4 peer arrives as
+// ::ffff:a.b.c.d. PsychicClient::remoteIP() reads the last word of any IPv6
+// address unchecked; this reads it only when the address is IPv4 mapped.
+bool WebRequest::remoteIpV4(uint32_t* out) const {
+    if (out == nullptr) {
+        return false;
+    }
+    const int fd = httpd_req_to_sockfd(psychicCtx(backend_)->req->request());
+    if (fd < 0) {
+        return false;
+    }
+    sockaddr_storage peer = {};
+    socklen_t length = sizeof(peer);
+    if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &length) != 0) {
+        return false;
+    }
+    uint32_t ip = 0;
+    if (peer.ss_family == AF_INET) {
+        ip = ntohl(reinterpret_cast<const sockaddr_in*>(&peer)->sin_addr.s_addr);
+#if LWIP_IPV6
+    } else if (peer.ss_family == AF_INET6) {
+        const uint32_t* words = reinterpret_cast<const sockaddr_in6*>(&peer)->sin6_addr.un.u32_addr;
+        if (words[0] != 0 || words[1] != 0 || words[2] != PP_HTONL(0x0000FFFFUL)) {
+            return false;
+        }
+        ip = ntohl(words[3]);
+#endif
+    }
+    if (ip == 0) {
+        return false;
+    }
+    *out = ip;
+    return true;
+}
+
 void WebRequest::addHeader(const char* name, const char* value) {
     WebRequestPsychicCtx* ctx = psychicCtx(backend_);
     if (ctx->resp == nullptr) {

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 struct WebRequestTestParam {
     const char* name;
@@ -47,6 +48,9 @@ struct WebRequestTestBackend {
     // string, and its method, for a handler that answers unrouted requests.
     const char* path = nullptr;
     bool isGet = true;
+    // What remoteIpV4() answers, packed a << 24 | ... | d; 0 is a peer the
+    // backend cannot name.
+    uint32_t remoteIpV4 = 0;
 
     int sentCode = 0;
     char sentContentType[64] = {};

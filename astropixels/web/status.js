@@ -22,6 +22,9 @@
   // update.state in the page's words.
   const UPDATE_STATE = { pending: "being proven", proven: "kept" };
 
+  // link.transport in the operator's labels.
+  const LINK_TRANSPORT = { uart: "UART (slip ring)", wifi: "WiFi (fallback)", disconnected: "not linked" };
+
   const show = (answering, word) => {
     el("status-dot").className = `dot ${answering ? "ok" : "down"}`;
     el("status-word").textContent = word;
@@ -48,6 +51,10 @@
           : trouble || "joining"
         : `hosting${wifi.mode === "recovery" ? " \u00b7 recovery" : ""}`;
     el("status-default-pw").hidden = !wifi.apPasswordIsDefault;
+    // The link to the body, then where the dome reaches it.
+    const link = s.link || {};
+    el("status-link").textContent = LINK_TRANSPORT[link.transport] || "-";
+    el("status-link-detail").textContent = [link.bodyHost, link.bodyIp].filter(Boolean).join(" \u00b7 ");
     el("status-uptime").textContent = uptime(s.uptimeMs);
     el("status-reset").textContent = s.resetReason;
     el("status-heap-free").textContent = kb(s.heapFree);
