@@ -97,9 +97,8 @@ class PlatformBuilderAgreement(unittest.TestCase):
             self.skipTest("no pinned espressif32 platform is installed")
         for path in PLATFORM_BUILDERS:
             with self.subTest(path):
-                mount, drift = IMAGE["read_platform_builder"](Path(path).read_text(encoding="utf-8"))
+                drift = IMAGE["read_platform_builder"](Path(path).read_text(encoding="utf-8"))
                 self.assertEqual(drift, [])
-                self.assertIn(mount, (True, False))
 
     def test_a_changed_parameter_or_attribute_is_named(self):
         if not PLATFORM_BUILDERS:
@@ -109,7 +108,7 @@ class PlatformBuilderAgreement(unittest.TestCase):
             "mtime.to_bytes(4, 'little')", "mtime.to_bytes(8, 'little')"
         )
         self.assertNotEqual(changed, source)
-        _mount, drift = IMAGE["read_platform_builder"](changed)
+        drift = IMAGE["read_platform_builder"](changed)
         self.assertTrue(any("lookahead_size=64" in line for line in drift), drift)
         self.assertTrue(any("'t', mtime.to_bytes(4, 'little')" in line for line in drift), drift)
 
@@ -135,8 +134,8 @@ class OrderedImage(unittest.TestCase):
         os.utime(root / "sub", (1_690_000_000, 1_690_000_000))
         return root
 
-    def _image(self, root, mount):
-        return IMAGE["write_ordered_image"](str(root), FS_SIZE, BLOCK, DISK_2_1, mount)
+    def _image(self, root):
+        return IMAGE["write_ordered_image"](str(root), FS_SIZE, BLOCK, DISK_2_1)
 
     def test_the_image_does_not_depend_on_how_the_stage_is_listed(self):
         real_walk = os.walk
@@ -149,19 +148,17 @@ class OrderedImage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             first = self._stage(Path(tmp) / "first")
             second = self._stage(Path(tmp) / "second", reverse=True)
-            for mount in (True, False):
-                with self.subTest(mount=mount):
-                    image = self._image(first, mount)
-                    self.assertEqual(self._image(second, mount), image, "files created in the other order")
-                    with mock.patch("os.walk", reversed_walk):
-                        self.assertEqual(self._image(first, mount), image, "the stage listed in reverse")
+            image = self._image(first)
+            self.assertEqual(self._image(second), image, "files created in the other order")
+            with mock.patch("os.walk", reversed_walk):
+                self.assertEqual(self._image(first), image, "the stage listed in reverse")
 
     def test_the_image_carries_every_file_and_its_t_attribute(self):
         from littlefs import LittleFS, UserContext
 
         with tempfile.TemporaryDirectory() as tmp:
             stage = self._stage(Path(tmp) / "stage")
-            image = self._image(stage, True)
+            image = self._image(stage)
             geometry = IMAGE["littlefs_builder"].geometry(BLOCK, FS_SIZE // BLOCK, DISK_2_1)
             fs = LittleFS(context=UserContext(buffer=bytearray(image)), mount=True, **geometry)
             for rel in list(self.FILES) + ["sub"]:

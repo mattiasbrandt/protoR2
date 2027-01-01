@@ -80,21 +80,20 @@ def build_fs_image(target, source, env):
 
 
 class BuilderCall(unittest.TestCase):
-    def test_mounted_and_unmounted_calls(self):
-        self.assertTrue(fs_price.littlefs_mount(_builder(True, formatted=False)))
-        self.assertFalse(fs_price.littlefs_mount(_builder(False, formatted=True)))
+    def test_the_unmounted_formatted_call_passes(self):
+        fs_price.check_littlefs_call(_builder(False, formatted=True))
 
     def test_refuses_a_call_that_drifted(self):
         cases = {
-            "read_size": _builder(True, formatted=False, read_size=16),
-            "mounted and formatted": _builder(True, formatted=True),
+            "read_size": _builder(False, formatted=True, read_size=16),
+            "mounted, the 55.03.37 form": _builder(True, formatted=False),
             "unmounted without format": _builder(False, formatted=False),
         }
         for label, source in cases.items():
             with self.subTest(label=label):
                 with contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit):
-                        fs_price.littlefs_mount(source)
+                        fs_price.check_littlefs_call(source)
 
     def test_uri_selects_the_detached_pin(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,16 +110,14 @@ class BuilderCall(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     fs_price.platform_dir_for_url(root, "https://example.test/missing.zip")
 
-    def test_installed_pins_disagree_on_mount(self):
+    def test_both_installed_pins_are_read(self):
         try:
             artoo = fs_price.platform_littlefs("artoo_esp32")
             p4 = fs_price.platform_littlefs("firebeetle2")
         except SystemExit as exc:
             self.skipTest(str(exc))
-        self.assertEqual(artoo.version, "55.03.37")
-        self.assertTrue(artoo.mount)
-        self.assertEqual(p4.version, "55.03.311")
-        self.assertFalse(p4.mount)
+        self.assertEqual(artoo.version, "55.03.313")
+        self.assertEqual(p4.version, "55.03.313")
 
 
 class ImageFixture(unittest.TestCase):
@@ -166,8 +163,7 @@ class ImageFixture(unittest.TestCase):
                 self.assertIn("nested/c.txt", report)
             self.assertIn("order: name", name)
             self.assertIn("order: size", size)
-            self.assertIn("platform_version: 55.03.37", name)
-            self.assertIn("littlefs_mount: true", name)
+            self.assertIn("platform_version: 55.03.313", name)
 
             compared = subprocess.run(
                 [sys.executable, str(SCRIPT), "--env", "artoo_esp32", "--order", "name",
@@ -182,8 +178,7 @@ class ImageFixture(unittest.TestCase):
 
             p4 = self._run(stage, "name", env="firebeetle2")
             self.assertIn(f"partition_blocks: {0x9E0000 // 4096}", p4)
-            self.assertIn("platform_version: 55.03.311", p4)
-            self.assertIn("littlefs_mount: false", p4)
+            self.assertIn("platform_version: 55.03.313", p4)
 
     def _run(self, stage: Path, order: str, env: str = "artoo_esp32") -> str:
         result = subprocess.run(
