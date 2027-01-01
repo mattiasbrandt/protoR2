@@ -39,14 +39,17 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from check_task_stack_chains import rule_stack  # noqa: E402
 
 # Everything the probed headers pull in, staged into the probe's include path.
-# config.h drags the three manifest .inc files and the FireBeetle pin inventory.
+# config.h drags the three manifest .inc files and the FireBeetle pin inventory,
+# and the role-free chip target and log level headers it includes.
 PROBE_HEADER_SET = (
     "config.h",
     "board_capabilities.inc",
     "board_lanes.inc",
     "build_flags.inc",
+    "chip_target.h",
     "firebeetle_required_pins.inc",
     "log_buffer.h",
+    "log_levels.h",
     "protocol_check.h",
     "seq_tempo.h",
     "seq_store_index.h",

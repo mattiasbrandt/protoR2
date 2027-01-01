@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "config.h"  // PA_CHIP_TARGET_* (chip-target selection)
+#include "chip_target.h"  // PA_CHIP_TARGET_* (chip-target selection)
 
 // -----------------------------------------------------------------------------
 // Compile-time ring-buffer dimensions. This header is the only declaration of
@@ -105,8 +105,8 @@ static constexpr size_t LOG_LINE_MAX_SLOTS = 3;
 // real steady-state heap rather than from a single recorded sample.
 //
 // `#if defined` rather than `#if`: PA_CHIP_TARGET_* are presence macros defined
-// only for the selected chip, not 0/1 Board Capability Gates -- see config.h's
-// "Chip target mapping".
+// only for the selected chip, not 0/1 Board Capability Gates -- see
+// include/chip_target.h.
 #if defined(PA_CHIP_TARGET_ESP32P4)
 static constexpr size_t LOG_RING_LINES_ERROR = 32;
 static constexpr size_t LOG_RING_LINES_WARN  = 64;

@@ -15,8 +15,8 @@
 #include <Arduino.h>
 #include <stdint.h>
 
-#include "config.h"
 #include "log_buffer.h"
+#include "log_levels.h"
 
 static constexpr size_t PA_LOG_SERIAL_LINE_MAX = 256;
 

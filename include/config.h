@@ -26,9 +26,7 @@
 // PA_BOARD must be defined by platformio.ini for each environment.
 // It selects which pin-map and board-specific configuration applies.
 //
-// Board variant identifiers (compile-time):
-#define PA_BOARD_ARTOO_ESP32   1  // artoo.uk Artoo Controller PCB on classic ESP32
-#define PA_BOARD_FIREBEETLE2   2  // DFRobot FireBeetle 2 on ESP32-P4
+// Board variant identifiers: include/chip_target.h, included below.
 
 // This is the FIRST of nine #error guards that fire together when config.h is
 // compiled with no PA_BOARD -- which is what an editor's linter does, since it
@@ -42,16 +40,9 @@
   #error "PA_BOARD must be defined by platformio.ini build_flags for the target environment"
 #endif
 
-// Chip target mapping (ADR 0028):
-// - PA_BOARD_ARTOO_ESP32 targets ESP32 (classic)
-// - PA_BOARD_FIREBEETLE2 targets ESP32-P4
-#if PA_BOARD == PA_BOARD_ARTOO_ESP32
-  #define PA_CHIP_TARGET_ESP32 1
-#elif PA_BOARD == PA_BOARD_FIREBEETLE2
-  #define PA_CHIP_TARGET_ESP32P4 1
-#else
-  #error "PA_BOARD value not recognized"
-#endif
+// Chip target mapping (ADR 0028), and the board identifiers it reads. The dome
+// firmware shares the header and has no PA_BOARD (ADR 0072).
+#include "chip_target.h"
 
 // Board Capability Gates (ADR 0029). Each Board Variant defines every gate
 // as 0 or 1; the manifest expansion below makes an omitted declaration or a
@@ -734,34 +725,9 @@ constexpr char PA_FIRMWARE_VERSION[] = "v0.0.0-dev";
 #endif
 
 // -----------------------------------------------------------------------------
-// Log levels
+// Log levels, and the required PA_LOG_LEVEL: include/log_levels.h
 // -----------------------------------------------------------------------------
-constexpr uint8_t PA_LOG_LEVEL_ERROR = 1;
-constexpr uint8_t PA_LOG_LEVEL_WARN = 2;
-constexpr uint8_t PA_LOG_LEVEL_INFO = 3;
-constexpr uint8_t PA_LOG_LEVEL_DEBUG = 4;
-
-// PA_LOG_LEVEL controls USB debug serial verbosity on UART0.
-// - PA_LOG_LEVEL_ERROR (1): loss of function only  --  init/mount failures, failed
-//   allocations, unrecoverable driver errors, watchdog-reset detection
-// - PA_LOG_LEVEL_WARN  (2): errors plus safety warnings  --  failsafe layer triggers,
-//   SBUS watchdog fired, hardware failsafe asserted, estop events, rejected unsafe
-//   commands. The recommended minimum: "faults only" means this tier, so a quiet log
-//   still reports failsafe activity.
-// - PA_LOG_LEVEL_INFO  (3): normal boot health, service bring-up, state transitions
-// - PA_LOG_LEVEL_DEBUG (4): verbose development logging, including lower-priority events
-// Set via -DPA_LOG_LEVEL=N in platformio.ini build_flags, per environment.
-// This is only the boot default until NVS config loads; the runtime level is the
-// operator's saved logLevel (Setup page).
-//
-// Required, not defaulted (#244). This used to fall back to DEBUG when unset, so an
-// environment that forgot to declare it shipped verbose logging silently -- extra
-// serial output, timing cost and flash, with nothing to say why. Every environment
-// now declares its own value, and a missing one is a build error rather than a quiet
-// wrong image. Same reasoning as the PA_BOARD guard above.
-#if !defined(PA_LOG_LEVEL)
-  #error "PA_LOG_LEVEL must be defined by platformio.ini build_flags for this environment"
-#endif
+#include "log_levels.h"
 
 // Build Feature Flag (ADR 0029), always 0 or 1 and tested with #if. Required for the
 // same reason as PA_LOG_LEVEL: it is consumed as `#if PA_HEAP_PROFILE`
