@@ -74,9 +74,10 @@ import ota_board_guard  # tools/, beside this script: which firmware an env buil
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_ROOT = ROOT / ".pio" / "build"
 
-# The three images a blank board needs besides the app and the filesystem,
-# by the basename the build metadata gives them. A build whose metadata lacks
-# one of them is refused rather than shipped without it.
+# The three images a blank board needs besides the app (and the filesystem,
+# where the env builds one), by the basename the build metadata gives them. A
+# build whose metadata lacks one of them is refused rather than shipped
+# without it.
 REQUIRED_EXTRA_IMAGES = {
     "bootloader.bin": "bootloader",
     "partitions.bin": "partitions",
@@ -339,7 +340,7 @@ def package(env_name, out_dir, tag=None):
     firmware = firmware_of(env_name, parts["firmware"], firmware_version)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    # The update pair keeps its published names: the update guide and every
+    # The update files keep their published names: the update guide and every
     # earlier release use them.
     names = {"firmware": f"{env_name}-firmware.bin", "filesystem": f"{env_name}-filesystem.bin"}
     flash = []
