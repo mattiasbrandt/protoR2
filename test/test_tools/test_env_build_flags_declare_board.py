@@ -127,7 +127,8 @@ class TheDomeEnvIsItsOwnFirmware(unittest.TestCase):
 
     def test_only_the_dome_firmware_is_exempt(self):
         exempt = [s for s in self.sections if s.startswith("env:") and is_dome_env(self.sections, s)]
-        self.assertEqual(exempt, [DOME_ENV])
+        # The dome's env, and the one `make ota` pushes from, which extends it.
+        self.assertEqual(exempt, [DOME_ENV, f"{DOME_ENV}_ota"])
         self.assertNotIn("-DPA_BOARD", effective_option(self.sections, DOME_ENV, "build_flags"))
 
     def test_the_dome_carries_the_body_web_server_values(self):

@@ -820,12 +820,13 @@ class SseClientCapIsReadFromTheHeader(unittest.TestCase):
         # meaningful. Without it a -D would be a redefinition error, and the
         # resolver's override branch would be resolving something unreachable.
         self.assertIn(f"#ifndef {soak.SSE_CLIENT_CAP_MACRO}", WEB_EVENT_STREAM_H)
-        self.assertNotIn(
-            f"-D{soak.SSE_CLIENT_CAP_MACRO}", PLATFORMIO_INI_TEXT,
-            "no environment overrides the cap today; if one starts to, the resolver "
-            "reports it and this expectation is the thing to update",
-        )
-        self.assertEqual(declared_macro_values(soak.SSE_CLIENT_CAP_MACRO), [])
+        # Only the dome's firmware overrides the cap: two streams
+        # (astropixels/src/web/events.h). No body environment does; if one
+        # starts to, the resolver reports it and this expectation is the thing
+        # to update.
+        self.assertEqual(declared_macro_values(soak.SSE_CLIENT_CAP_MACRO), ["2"])
+        dome = PLATFORMIO_INI_TEXT.split("[env:astropixels]", 1)[1].split("\n[", 1)[0]
+        self.assertIn(f"-D{soak.SSE_CLIENT_CAP_MACRO}=2", dome)
 
     def test_an_environment_definition_wins_over_the_header_default(self):
         ini = REPO_ROOT / "test" / "test_tools" / "__pycache__" / "cap_override_platformio.ini"
