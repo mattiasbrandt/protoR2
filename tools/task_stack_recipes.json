@@ -372,9 +372,9 @@
             "domeLinkTask"
           ],
           "frames": [],
-          "chain_bytes": 4000,
+          "chain_bytes": 4016,
           "stack_bytes": 5120,
-          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> strptime -> strptime_l -> localtime_r -> ... (24 more); widest frames __ssvfiscanf_r 704 B, fetchDomeLayoutOverWifi() 640 B, domeLinkTask 336 B, HTTPClient::setCookie() 304 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502). domeLinkTask grew 320 -> 336 B for the 16 B DomeLinkPeerCache the loop owns (#507); the stack stays 5120 B on the rule Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4016 -> 4000 B; still inside 5120 B by the rule.",
+          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> strptime -> strptime_l -> localtime_r -> ... (24 more); widest frames __ssvfiscanf_r 704 B, fetchDomeLayoutOverWifi() 640 B, domeLinkTask 336 B, HTTPClient::setCookie() 304 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502). domeLinkTask grew 320 -> 336 B for the 16 B DomeLinkPeerCache the loop owns (#507); the stack stays 5120 B on the rule Re-walked on platform 55.03.313, whose toolchain builds a different image (#696): 4016 -> 4000 B; still inside 5120 B by the rule. #639: 4000 -> 4016 B, domeLinkTask 336 -> 352 B for the Arbiter's wider inputs and actions (the send order, #PAID's addresses, the share line) held in the loop; the dome peer, the share and #PAID are out of line. Still inside 5120 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -383,9 +383,9 @@
             "domeLinkTask"
           ],
           "frames": [],
-          "chain_bytes": 7648,
+          "chain_bytes": 7664,
           "stack_bytes": 9728,
-          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> void std::vector<Cookie, std::allocator<Cookie> >::_M_realloc_append<Cookie const&>() -> __cxa_rethrow -> _Unwind_Resume_or_Rethrow -> ... (26 more); widest frames _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, _Unwind_Resume_or_Rethrow 912 B, fetchDomeLayoutOverWifi() 624 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502).",
+          "note": "Deepest route: domeLinkTask -> fetchDomeLayoutOverWifi() -> HTTPClient::GET() -> HTTPClient::sendRequest() -> HTTPClient::handleHeaderResponse() -> HTTPClient::setCookie() -> void std::vector<Cookie, std::allocator<Cookie> >::_M_realloc_append<Cookie const&>() -> __cxa_rethrow -> _Unwind_Resume_or_Rethrow -> ... (26 more); widest frames _Unwind_RaiseException 1296 B, _svfprintf_r 1152 B, _Unwind_Resume_or_Rethrow 912 B, fetchDomeLayoutOverWifi() 624 B. The drain's command buffer is file-static (s_txCmd) and its halt check is out of line (#502). #639: 7648 -> 7664 B, the same 16 B of the Arbiter's wider inputs and actions in domeLinkTask's own frame. Still inside 9728 B by the rule.",
           "created": "always"
         }
       }
@@ -638,9 +638,9 @@
             }
           ],
           "stitch_reason": "As on artoo-esp32: only currentReport of each linked DriveBackend row is stitched as a callee of this task (#543), never the whole row. This image links four rows, the hoverboard's, the Flipsky Mini V6 MK5's over R/C PWM and over VESC UART (#544), and the Sabertooth 2x32's (#571); artoo-esp32 links the hoverboard's and the Sabertooth 2x32's, so its arm names those two.",
-          "chain_bytes": 3024,
+          "chain_bytes": 3056,
           "stack_bytes": 4096,
-          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B.",
+          "note": "Deepest route: reactionTask -> dispatchReactionAction() -> processTriggerAction() -> rcDispatchSingleAction() -> routeMarcduinoLine() -> executeMarcduinoBodyCommand() -> handleSequenceCommand() -> sequenceStart() -> domeQueueTx() -> ... (17 more); widest frames _svfprintf_r 1152 B, _dtoa_r 416 B, paLogf() 336 B, processTriggerAction() 208 B. #639: 3024 -> 3056 B, with no widest frame changed; domeQueueTx() is 112 B on this route, and its refusal of the body's own link lines (domeLinkQueueRefuses()) is what changed in the frames the route runs through [inferred: no base ESP32-P4 image was walked]. Out of line it walked the same. Still inside 4096 B by the rule.",
           "created": "always"
         }
       }
@@ -695,9 +695,9 @@
             "eventStreamTask"
           ],
           "frames": [],
-          "chain_bytes": 4752,
+          "chain_bytes": 4800,
           "stack_bytes": 6144,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> formatStatusJson() -> formatLitWiresJson() -> sniprintf -> _svfiprintf_r -> _printf_float -> __cvt -> _dtoa_r -> ... (14 more); widest frames buildStatusJson() 1504 B, formatStatusJson() 1360 B, eventStreamTask 624 B, sniprintf 192 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626). Re-walked on platform 55.03.313 (#696): the AP station count under buildStatusJson() walks the rows of g_wifi_osi_funcs each function loads and hands ieee80211_ioctl's work to the WiFi task, so it is no longer the deepest route; 4752 B, on the rule at 6144 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> formatStatusJson() -> formatLitWiresJson() -> sniprintf -> _svfiprintf_r -> _printf_float -> __cvt -> _dtoa_r -> ... (14 more); widest frames buildStatusJson() 1504 B, formatStatusJson() 1360 B, eventStreamTask 624 B, sniprintf 192 B. buildStatusJson() takes in captureStatusJsonInputs(), which holds a ConfigSnapshot: 16 B wider when the frame gained the Foot Drive and kill-switch inputs (#545), and 16 B more when the snapshot grew 944 -> 952 B (#626). Re-walked on platform 55.03.313 (#696): the AP station count under buildStatusJson() walks the rows of g_wifi_osi_funcs each function loads and hands ieee80211_ioctl's work to the WiFi task, so it is no longer the deepest route; 4752 B, on the rule at 6144 B. #639: 4752 -> 4800 B, buildStatusJson() 1504 -> 1552 B for the dome peer and WiFi share views StatusJsonInputs now carries; their keys are written without printf, in a frame of their own off this route. Still inside 6144 B by the rule.",
           "created": "always"
         },
         "esp32p4": {
@@ -715,9 +715,9 @@
             }
           ],
           "stitch_reason": "The status document asks the Foot Drive backend bound at boot for its link word, through linkWord in its DriveBackend row (include/drive_backend.h, #555), a call through a pointer. Only the VESC UART row sets it (the hoverboard's and the R/C PWM row's are null), so it is the one callee stitched, under buildStatusJson(), into which captureStatusJsonInputs() is inlined. artoo-esp32 links no row that sets it.",
-          "chain_bytes": 7168,
+          "chain_bytes": 7232,
           "stack_bytes": 9216,
-          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1584 B (16 B wider when the frame gained the Foot Drive and kill-switch inputs, #545, and 16 B more when the ConfigSnapshot captureStatusJsonInputs() holds grew 944 -> 952 B, #626), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B.",
+          "note": "Deepest route: eventStreamTask -> buildStatusJson() -> networkManagerQueryConnectivity() -> wifiNetworkManagerQueryConnectivityCommon() -> IPAddress::toString() -> _Unwind_Resume -> uw_init_context_1 -> pthread_once -> esp_log -> ... (22 more); widest frames buildStatusJson() 1584 B (16 B wider when the frame gained the Foot Drive and kill-switch inputs, #545, and 16 B more when the ConfigSnapshot captureStatusJsonInputs() holds grew 944 -> 952 B, #626), _svfprintf_r 1152 B, _Unwind_Resume 912 B, eventStreamTask 656 B. #639: 7168 -> 7232 B, buildStatusJson() 1584 -> 1648 B for the same two views in StatusJsonInputs. Still inside 9216 B by the rule.",
           "created": "always"
         }
       }
