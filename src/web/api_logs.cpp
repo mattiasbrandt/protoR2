@@ -8,7 +8,7 @@
 #include "api_logs.h"
 
 #include "log_buffer.h"
-#include "web_server.h"
+#include "log_ring_access.h"
 
 void handleLogsGet(WebRequest& req) {
     // The body buffer is allocated once at boot alongside the ring, sized to
@@ -23,7 +23,7 @@ void handleLogsGet(WebRequest& req) {
     // (src/tasks/console_task.cpp) is a second, independent Core 0 task, and
     // its system.status.logs query answers the same "recent log lines"
     // question without going through this buffer at all - it reads the ring
-    // directly via getLogBufferCount()/copyLogLineAt() (include/web_server.h,
+    // directly via getLogBufferCount()/copyLogLineAt() (include/log_ring_access.h,
     // src/console/console_module.cpp), each call taking the ring's own lock
     // for one line rather than sharing this allocation (#239). Do not widen
     // this function or this buffer to a second caller; add a ring-direct

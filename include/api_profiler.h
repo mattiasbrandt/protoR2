@@ -20,6 +20,10 @@
 // compiled into every build; this header only renders what it already counted.
 #include "failed_alloc_tracker.h"
 
+// profilerRequestStarted()/profilerRequestFinished(), and their no-op stubs
+// when PA_HEAP_PROFILE is 0.
+#include "web_request_trace.h"
+
 // =============================================================================
 // Profiler reading - the shared core beneath every profiler adapter (ADR 0036)
 //
@@ -145,11 +149,9 @@ void profilerCollectTaskHeap();
 void profilerObserveOptionalSubsystems();
 void profilerPeriodicCollect();
 
-// Bounded request lifecycle trace. The token is an opaque ring index used only
-// to finish the same entry after the handler returns. The profiler owns its
-// timestamp reads so a disabled hook cannot leave millis() work at the caller.
-uint8_t profilerRequestStarted(const char* path);
-void profilerRequestFinished(uint8_t token);
+// The bounded request lifecycle trace, profilerRequestStarted() and
+// profilerRequestFinished(), is declared in web_request_trace.h (included
+// above), which the shared admission layer reads.
 
 // One consistent read of every counter above, for whichever adapter is
 // rendering it. Each block is internally consistent; the blocks are captured
@@ -209,7 +211,5 @@ inline void profilerCollectHwm() {}
 inline void profilerCollectTaskHeap() {}
 inline void profilerObserveOptionalSubsystems() {}
 inline void profilerPeriodicCollect() {}
-inline uint8_t profilerRequestStarted(const char*) { return 0; }
-inline void profilerRequestFinished(uint8_t) {}
 
 #endif  // PA_HEAP_PROFILE

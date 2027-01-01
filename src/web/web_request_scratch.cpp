@@ -1,22 +1,18 @@
 // =============================================================================
 // src/web/web_request_scratch.cpp
 //
-// The web request scratch's store and its claim check
-// (include/web_request_scratch.h).
+// The web request scratch's claim check (include/web_request_scratch_store.h),
+// shared by both firmwares. Each firmware's store is its own, sized by its
+// own layout: the body's is src/web/web_request_scratch_layout.cpp.
 // =============================================================================
 
-#include "web_request_scratch.h"
+#include "web_request_scratch_store.h"
 
 #include "logging.h"
 
 static const char* TAG = "WebScratch";
 
 namespace {
-
-// Static, not heap: it is claimed on every request that uses it, and a
-// per-request allocation of the largest handler's buffer on a fragmenting
-// heap is the failure this store exists to make cheaper, not more likely.
-alignas(WebRequestScratchLayout) unsigned char s_store[sizeof(WebRequestScratchLayout)];
 
 // Written once, when the server task exists; read on every claim. Only the
 // owner ever reads s_held or writes it, so it needs no lock.
@@ -41,7 +37,7 @@ void* webRequestScratchClaim() {
         return nullptr;
     }
     s_held = true;
-    return s_store;
+    return webRequestScratchStorage();
 }
 
 void webRequestScratchRelease() {

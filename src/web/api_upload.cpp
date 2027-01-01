@@ -26,7 +26,7 @@
 
 #include "heap_reading.h"
 #include "logging.h"
-#include "web_server.h"
+#include "web_restart.h"
 
 static const char* TAG = "Upload";
 

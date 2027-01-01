@@ -35,9 +35,8 @@
 #include "../../include/web_backend_psychic.h"
 #include "../../include/web_event_stream.h"
 #include "../../include/web_request.h"
-#include "../../include/web_request_scratch.h"
+#include "../../include/web_request_scratch_store.h"
 #include "../../include/web_response_deadline.h"
-#include "../../include/web_server.h"
 #include "../../include/web_server_psychic.h"
 #include "../../include/web_webp.h"
 
@@ -974,7 +973,7 @@ void initPsychicWebServer() {
     PA_LOG_INFO(TAG, "PsychicHttp server listening on port 80");
 
     // The web request scratch belongs to the task that runs every handler
-    // (include/web_request_scratch.h). httpd_queue_work() runs a function on
+    // (include/web_request_scratch_store.h). httpd_queue_work() runs a function on
     // exactly that task, so the scratch learns its owner from the owner itself
     // rather than from a task name. Until the work item runs, a scratch claim
     // is refused and its handler answers 500 - a request would have to arrive
