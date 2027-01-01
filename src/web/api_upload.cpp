@@ -50,6 +50,10 @@ struct UploadSession {
     // an empty POST leaves. Kept separately so the two can be told apart.
     bool sawChunk;
     ImageFirmware file;  // what a kWrongFirmware image read as
+    // This session's Update.begin() succeeded. Update is a global singleton
+    // that ArduinoOTA also drives from its own task: only an update this
+    // session began is ours to abort.
+    bool begun;
 };
 
 UploadSession s_firmwareSession = {};
@@ -79,6 +83,7 @@ void beginSession(UploadSession& session) {
     session.minHeapFree = heapReadInternalDataFree();
     session.startMs = millis();
     session.file = ImageFirmware::kUnknown;
+    session.begun = false;
 }
 
 void observeHeap(UploadSession& session) {
@@ -131,6 +136,7 @@ void handleUploadChunk(UploadSession& session, UploadTarget target, int updateCo
             session.outcome = UploadOutcome::kFailed;
             return;
         }
+        session.begun = true;
     }
 
     // A rejected upload still has its body drained: the transfer is already in
@@ -184,11 +190,13 @@ UploadOutcome handleUploadDone(UploadSession& session, UploadTarget target, cons
     // upload: Update is a global singleton, and begin() against a transaction a
     // failed upload left open refuses until the device reboots. Covers every
     // failure path at once -- write failure, end() failure, and a body the
-    // parser abandoned after begin() -- and is a no-op when begin() never ran
-    // or the failure path already aborted.
-    if (effective != UploadOutcome::kComplete && Update.isRunning()) {
+    // parser abandoned after begin() -- and is a no-op when this session's
+    // begin() never ran (an update ArduinoOTA is running is not this handler's
+    // to tear down) or the failure path already aborted.
+    if (effective != UploadOutcome::kComplete && session.begun && Update.isRunning()) {
         Update.abort();
     }
+    session.begun = false;
 
     // Rearm here rather than at the start of the next upload: the chunk handler
     // is the only thing that runs at the start of one, and the case that has to
