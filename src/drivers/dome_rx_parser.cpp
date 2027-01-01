@@ -245,11 +245,24 @@ MarcduinoBodyOutcome executeMarcduinoBodyCommand(const char* line) {
         if (!marcduino_is_body_hash_command(line)) {
             return MarcduinoBodyOutcome::NotHandled;
         }
-        if (strcmp(line, "#PAHB") == 0) {
+        if (domeLinkHeadIs(line, kDomeLinkHeadPaHb)) {
             logBodyHash(true, false);
             return MarcduinoBodyOutcome::Applied;
         }
-        const bool syncSleep = strcmp(line, "#APSL") == 0;
+        if (domeLinkHeadIs(line, kDomeLinkHeadApSt)) {
+            // The dome's Stop, from a builder's line: the same non-latching
+            // stop as POST /api/seq/stop. The dome's own arrives through
+            // domeLinkRxLine() (include/dome_link_rx.h), which runs the same.
+            sequenceStopRequest();
+            return MarcduinoBodyOutcome::Applied;
+        }
+        if (domeLinkHeadIs(line, kDomeLinkHeadApWf)) {
+            // Only the dome's own answer on the slip ring gives a WiFi share
+            // its outcome (domeLinkRxLine()); a builder's is taken and
+            // changes nothing.
+            return MarcduinoBodyOutcome::Applied;
+        }
+        const bool syncSleep = domeLinkHeadIs(line, "#APSL");
         if (commandedSetSleep(syncSleep, SRC_INTERNAL)) {
             requestStatusBroadcastNow();
             logBodyHash(false, syncSleep);

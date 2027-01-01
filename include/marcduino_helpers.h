@@ -14,6 +14,7 @@
 #include <stdlib.h>  // atoi
 #include <string.h>  // strcmp, strlen, strncmp
 
+#include "dome_link_lines.h"  // domeLinkHeadIs(), the link lines' heads
 #include "ledc_pwm.h"       // SERVO_PULSE_MIN_US, SERVO_PULSE_MAX_US
 #include "servo_backend.h"  // boardOutputAddress() - a panel number is a board Output
 
@@ -162,16 +163,25 @@ inline ServoOutputAddress marcduino_panel_command_output(const char* line) {
 
 // -----------------------------------------------------------------------------
 // marcduino_is_body_hash_command()
-// The '#' lines the body acts on: the dome's sleep and wake sync, and the
-// body's own heartbeat echoed back. Every other '#' line is the dome's.
+// The '#' lines the body acts on: the dome's sleep and wake sync, the body's
+// own heartbeat echoed back, the dome's Stop, and the dome's answer to a WiFi
+// share. Every other '#' line is the dome's.
 //
-// One home for the three, read by the body handler and the ownership resolver
+// One home for the list, read by the body handler and the ownership resolver
 // alike, so the list the body answers and the list it executes cannot differ.
+// It matches the whole head of a line, up to its first ',' or its end, so a
+// line with fields (#APWF,ok) is covered and #APSLX is still not #APSL.
+// Slices 4b and 19a add only their heads.
 // -----------------------------------------------------------------------------
 inline bool marcduino_is_body_hash_command(const char* line) {
-    return line != nullptr &&
-           (strcmp(line, "#APSL") == 0 || strcmp(line, "#APWU") == 0 ||
-            strcmp(line, "#PAHB") == 0);
+    static const char* const kBodyHashHeads[] = {"#APSL", "#APWU", kDomeLinkHeadPaHb, kDomeLinkHeadApSt,
+                                                 kDomeLinkHeadApWf};
+    for (const char* head : kBodyHashHeads) {
+        if (domeLinkHeadIs(line, head)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // -----------------------------------------------------------------------------
