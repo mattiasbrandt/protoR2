@@ -387,9 +387,10 @@ line or in `user.mk`: `OTA_IP`, `UPLOAD_PORT`, `BUILD_ENV`.
 Six rules the Makefile cannot enforce for you:
 
 - **Dual-target builds go through `make`, never bare `pio`.** The artoo-esp32 and
-  ESP32-P4 targets pin different pioarduino platform versions, so each gets its
-  own `PLATFORMIO_CORE_DIR`, selected from `BUILD_ENV`. A bare `pio run -e
-  firebeetle2` swaps the artoo-esp32 Arduino core in place.
+  ESP32-P4 targets each rebuild the one framework libs package under their core
+  dir for their own chip, and a switch of chip reinstalls that whole package, so
+  each gets its own `PLATFORMIO_CORE_DIR`, selected from `BUILD_ENV`. A bare `pio
+  run -e firebeetle2` deletes and rebuilds the artoo-esp32 libs in place.
 - **Seated controller: OTA + HTTP only.** USB flash/read fails in-PCB
   (GPIO15/SBUS strapping); unseat the ESP32 for USB. Crash/heap evidence comes
   over HTTP (`/api/coredump`, `/api/profiler`, `/api/logs`); procedures incl.
