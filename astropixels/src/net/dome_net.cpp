@@ -12,6 +12,7 @@
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <mdns.h>
+#include <sdkconfig.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -71,9 +72,14 @@ constexpr uint32_t kDomeNetStopSettleMs = 50;
 constexpr uint32_t kDomeRecoveryStableMs = 20000;
 // A save waits this long for the store before it answers busy.
 constexpr uint32_t kDomeStoreWaitMs = 200;
-// An mDNS lookup listens this long for an answer. mDNS stopping waits for a
-// running one to end, at most this long.
+// An mDNS lookup listens this long for an answer.
 constexpr uint32_t kDomeMdnsLookupMs = 1000;
+// mDNS ends a search only on its own timer, once the timeout has passed since
+// the search started (mdns_querier.c mdns_priv_query_start_stop()), so a
+// search lives up to one timer period past its timeout, and the stop may come
+// in the pass just after the start. mDNS stopping waits this long, a period
+// more than that, for a running search to end.
+constexpr uint32_t kDomeMdnsLookupLongestMs = kDomeMdnsLookupMs + 2u * CONFIG_MDNS_TIMER_PERIOD_MS;
 constexpr size_t kDomeMdnsLookupNameMax = 15;
 
 // WiFi events reach the task through this queue: a few a second at most, while
@@ -302,13 +308,14 @@ void act(const DomeNetActions& a) {
     if (a.stopMdns) {
         // MDNS.end() frees what mDNS holds, and a search can only be deleted
         // once it has finished (mdns.h mdns_query_async_delete()): a running
-        // one is waited out first, which its own timeout bounds.
+        // one is waited out first, which its longest life bounds.
         if (s_search != nullptr) {
-            lookupFinish(kDomeMdnsLookupMs);
+            lookupFinish(kDomeMdnsLookupLongestMs);
         }
         if (s_search != nullptr) {
-            // Past its own timeout and still not finished: it is left to
-            // mDNS's stop rather than read after it.
+            // Past its longest life and still not finished, which mDNS's own
+            // timer rules out: a hang. It is left to mDNS's stop rather than
+            // read after it.
             PA_LOG_ERROR(TAG, "an mDNS lookup did not end before mDNS stopped");
             s_search = nullptr;
             lookupFailed();
