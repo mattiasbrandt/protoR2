@@ -12,6 +12,7 @@
 
 #include "logging.h"
 #include "owner_loop.h"
+#include "update/dome_ota.h"
 #include "update/dome_update.h"
 #include "web_server_psychic.h"
 
@@ -32,6 +33,9 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
         return;
     }
     s_serverStarted = true;
+    // ArduinoOTA starts beside the server, as on the body, whatever the
+    // server's own start came to.
+    domeOtaBegin();
     if (initPsychicWebServer()) {
         domeOwnerReportWebListening();
     } else {

@@ -13,6 +13,7 @@
 
 #include "../dome_log.h"
 #include "../owner_loop.h"
+#include "../update/dome_ota.h"
 #include "dome_status.h"
 #include "events.h"
 #include "log_buffer.h"
@@ -65,6 +66,10 @@ void eventsTask(void*) {
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kDomeEventsTickMs));
         requested = domeEventsTakeStatusRequest() || requested;
+        // A push holds the flash and the network; the stream waits it out.
+        if (domeOtaActive()) {
+            continue;
+        }
         if (webEventStreamClientCount() == 0) {
             clock.sent = false;
             requested = false;
