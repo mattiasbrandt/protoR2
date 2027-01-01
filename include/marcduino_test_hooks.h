@@ -13,7 +13,8 @@
 // =============================================================================
 #pragma once
 
-#include "dome_rx_parser.h"  // MarcduinoBodyOutcome
+#include "dome_rx_parser.h"   // MarcduinoBodyOutcome
+#include "dome_wifi_share.h"  // DomeWifiShare
 
 // domeConnected() answers this. Default true.
 extern bool g_test_dome_connected;
@@ -30,6 +31,14 @@ extern MarcduinoBodyOutcome g_test_marcduino_body_outcome;
 // What the body's handler was last handed (executeMarcduinoBodyCommand() or
 // parseMarcduinoCommand(), which both count in g_test_marcduino_calls).
 extern char g_test_marcduino_last_line[32];
+
+// domeLinkPeerTakesLine() answers this for every kind. Default false: the
+// dome AstroPixelsPlus is today.
+extern bool g_test_dome_peer_takes_line;
+// domeLinkWifiShareRequest() counts here, and domeLinkWifiShareRead() reads
+// g_test_dome_share.
+extern unsigned g_test_dome_share_requests;
+extern DomeWifiShare g_test_dome_share;
 
 // Back to the defaults above; call from setUp().
 void marcduinoTestHooksReset();

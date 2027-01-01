@@ -858,6 +858,14 @@ void configCacheReadActiveWifi(WifiConfig* out) {
     taskEXIT_CRITICAL(&configCacheMux);
 }
 
+// See declaration comment in config_cache.h.
+bool configCacheReadActiveWifiProvisioned() {
+    taskENTER_CRITICAL(&configCacheMux);
+    const bool provisioned = activeWifiConfig.provisioned;
+    taskEXIT_CRITICAL(&configCacheMux);
+    return provisioned;
+}
+
 // See declaration comment in config_store.h.
 void configCacheSetActiveWifiRecovery(bool recovering) {
     taskENTER_CRITICAL(&configCacheMux);

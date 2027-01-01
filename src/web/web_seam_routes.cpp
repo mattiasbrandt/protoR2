@@ -102,6 +102,7 @@ void webRegisterSeamRoutes() {
     webRegisterRoute("/api/dome/front", WebMethod::kPost, handleDomeFrontPost);
     webRegisterRoute("/api/dome/home", WebMethod::kPost, handleDomeHomePost);
     webRegisterRoute("/api/dome/layout", WebMethod::kGet, handleDomeLayoutGet);
+    webRegisterRoute("/api/dome/wifi-share", WebMethod::kPost, handleDomeWifiSharePost);
 
     webRegisterRoute("/api/servo", WebMethod::kPost, handleServoPost);
     webRegisterRoute("/api/servo/outputs", WebMethod::kGet, handleServoOutputsGet);

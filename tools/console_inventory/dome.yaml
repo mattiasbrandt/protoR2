@@ -167,6 +167,14 @@ rows:
       - "src/web/api_drive.cpp - `domeBearingActRequest()`: domeBearingActRefusal(), then DOME_ROTATION_CMD_TURN_TO front on domeRotationCmdQueue"
       - "src/tasks/dome_rotation_task.cpp - `bearingPlanTurn()` rewrites it into the timed turn domeBearingTurnPlan() names"
     notes: "Web-API and Console (#445). Does not move the dome while the bearing is unknown or the dome is not calibrated, and says which."
+  - name: dome.action.share-wifi
+    anchor_kind: "api"
+    evidence:
+      - "src/web/web_seam_routes.cpp - `webRegisterRoute(\"/api/dome/wifi-share\", WebMethod::kPost, handleDomeWifiSharePost)`"
+      - "include/api_dome.h - `void handleDomeWifiSharePost(WebRequest& req)`"
+      - "src/web/api_dome.cpp - `domeWifiShareRefusal()`, then `domeLinkWifiShareRequest()`"
+      - "src/tasks/dome_link.cpp - `sendShareLine()` writes each #PAWF line through `domeUartWrite()`"
+    notes: "Web-API (#639); the body web's button is #658's. Refused unless the dome runs protoR2astropixels, the link is on the slip ring and the body has a network of its own."
   - name: dome.action.save-sequence
     anchor_kind: "api"
     evidence:
