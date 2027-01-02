@@ -96,9 +96,13 @@ class WebRequest {
     // this is for the handler's own metadata: the dome layout's cache age on
     // the body, and on the dome a page's encoding and cache rule plus the two
     // headers that let the body's pages read an answer
-    // (astropixels/src/web/dome_origin.h), four at most. Silently more than
-    // kMaxStagedHeaders staged headers would be a header lost at runtime, so
-    // the overflow is logged and dropped rather than swallowed.
+    // (astropixels/src/web/dome_origin.h), four at most. What happens past the
+    // cap differs by path, and none of it is an error a handler sees:
+    // PsychicHttp keeps every staged header (one per name), and ESP-IDF drops
+    // any past its max_resp_headers, 8 by default, without a word
+    // (httpd_resp_set_hdr() returns an error PsychicResponse ignores); the
+    // event stream head logs and drops any past the cap; the host-test backend
+    // drops them silently.
     static constexpr size_t kMaxStagedHeaders = 4;
     void addHeader(const char* name, const char* value);
 
