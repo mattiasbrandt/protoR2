@@ -243,8 +243,10 @@ void test_before_any_paid_or_manual_ip_only_the_domes_own_origins_are_allowed(vo
     TEST_ASSERT_EQUAL(DomeOriginKind::kOwn, domeOriginJudge("http://astropixelsplus.local", origins));
     TEST_ASSERT_EQUAL(DomeOriginKind::kForeign, domeOriginJudge("http://192.168.50.10", origins));
     TEST_ASSERT_EQUAL(DomeOriginKind::kForeign, domeOriginJudge("http://artoo.local", origins));
-    // A UDP heartbeat's sender is where the dome sends its own heartbeats,
-    // never an origin: DomeOrigins has no place for it.
+    // Any other host on the LAN is foreign, the dome's UDP peer included. That
+    // a #PAID by UDP or /api/cmd never sets the body's address is the line
+    // table's, proven in test_dome_body_link
+    // (test_paid_counts_only_from_the_slip_ring_with_from_body).
     TEST_ASSERT_EQUAL(DomeOriginKind::kForeign, domeOriginJudge("http://192.168.50.99", origins));
     TEST_ASSERT_EQUAL(DomeOriginKind::kAbsent, domeOriginJudge(nullptr, origins));
     TEST_ASSERT_EQUAL(DomeOriginKind::kAbsent, domeOriginJudge("", origins));
