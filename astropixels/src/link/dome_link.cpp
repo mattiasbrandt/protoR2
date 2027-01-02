@@ -102,11 +102,11 @@ uint32_t s_lookupAnswersSeen = 0;
 bool s_passSerialHb = false;
 bool s_passUdpHb = false;
 uint32_t s_passUdpSender = 0;
-// The WiFi share from the body (wifi_share.h), and whether one handed to the
-// network task waits for its result.
+// The WiFi share from the body (wifi_share.h), and the shares handed to the
+// network task against those answered, so each answer is its own share's.
 DomeWifiShareAssembly s_share = {};
-bool s_shareAwaiting = false;
-uint32_t s_shareResultsSeen = 0;
+uint32_t s_sharesHanded = 0;
+uint32_t s_sharesAnswered = 0;
 // A line of this pass's UDP packet was a #PAWF: the packet is wiped.
 bool s_packetHeldShare = false;
 
@@ -152,26 +152,36 @@ __attribute__((noinline)) void handShareOver() {
     const bool taken = domeNetShareSave(change);
     domeWipe(&change, sizeof(change));
     if (taken) {
-        s_shareAwaiting = true;
+        s_sharesHanded++;
     } else {
         answerShare(false);
     }
 }
 
-// The link pass: a share that stopped coming is dropped, and a stored one is
-// answered once the network task has written it.
+// The link pass: a share that stopped coming is dropped, and each share handed
+// over is answered once the network task has written it. The network task
+// counts only the shares it took from the link, so its done count runs level
+// with s_sharesHanded, and an answer is sent for each share done that is not
+// answered yet, oldest first.
+//
+// Each answer reads the one `stored` the network task publishes, its last
+// share's. Two shares finish in one pass of this task only if the network task
+// saves twice in 10 ms, and it takes at most one share a 50 ms pass
+// (dome_net.cpp kDomeNetTickMs), the slot holding one; a share is also 7
+// lines of at least 10 ms each. Were it to happen, both answers would carry
+// the later share's outcome; the body, which waits only for the share it sent
+// last, takes the first of them as that share's and ignores the second
+// (include/dome_wifi_share.h domeWifiShareAnswer()), so it still sees the
+// right outcome.
 void sharePass(uint32_t nowMs) {
     if (domeWifiShareExpire(s_share, nowMs)) {
         answerShare(false);
     }
     DomeNetShareResult result;
     domeNetShareResultRead(&result);
-    if (result.done != s_shareResultsSeen) {
-        s_shareResultsSeen = result.done;
-        if (s_shareAwaiting) {
-            s_shareAwaiting = false;
-            answerShare(result.stored);
-        }
+    while (s_sharesAnswered != s_sharesHanded && s_sharesAnswered != result.done) {
+        s_sharesAnswered++;
+        answerShare(result.stored);
     }
 }
 
