@@ -64,16 +64,14 @@ constexpr size_t kDomeIdentityJsonMax = 384;
 // the browser first.
 constexpr uint32_t kDomeRebootDelayMs = 500;
 
-// A foreign-origin upload, refused at its first chunk: its body is drained and
-// ignored, and the completion answers 403. Written and read only on the web
-// server task.
-bool s_uploadRefused = false;
-// An upload refused at its first chunk because this image is still pending or
-// the slots were switched this start (domeUpdateUploadRefused()). Latched at
-// the first chunk and answered from the completion, never read again there:
-// the proof can turn the image proven mid-upload, and the shared handler would
+// The upload's verdict from its first chunk (dome_origin.h DomeUploadGate): a
+// foreign Origin, or busy because this image is still pending or the slots
+// were switched this start (domeUpdateUploadRefused()). Either way its body is
+// drained and ignored, and the completion answers 403 or 503. Latched at the
+// first chunk and never judged again for an upload whose chunks it saw: the
+// proof can turn the image proven mid-upload, and the shared handler would
 // then see a body that reached it with no chunk. Web server task only.
-bool s_uploadBusy = false;
+DomeUploadGate s_uploadGate = {};
 
 DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
     switch (outcome) {
@@ -247,15 +245,18 @@ void domeHandleIdentityGet(WebRequest& req) {
 // upload never reaches the flash; its body is drained and ignored.
 void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
                                    const uint8_t* data, size_t len, bool final) {
+    bool refused = false;
+    bool busy = false;
     if (index == 0) {
         // No answer goes in the chunk phase, so nothing is staged here: the
         // completion stages the headers for its own answer.
         DomeOrigins origins;
         domeOriginsRead(&origins);
-        s_uploadRefused = domeOriginJudgeRequest(req, origins) == DomeOriginKind::kForeign;
-        s_uploadBusy = !s_uploadRefused && domeUpdateUploadRefused();
+        refused = domeOriginJudgeRequest(req, origins) == DomeOriginKind::kForeign;
+        busy = !refused && domeUpdateUploadRefused();
     }
-    if (s_uploadRefused || s_uploadBusy) {
+    domeUploadGateChunk(s_uploadGate, index, final, refused, busy);
+    if (s_uploadGate.refused || s_uploadGate.busy) {
         return;
     }
     handleFirmwareUploadChunk(req, filename, index, data, len, final);
@@ -272,18 +273,17 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
 }
 
 void domeHandleFirmwareUploadDone(WebRequest& req) {
-    // Read again here: a request that carried no chunk never set the flag.
+    // Admitted here for the headers of this answer, whatever it is; its kind
+    // decides only for a request whose own chunks did not reach this.
     DomeOrigins origins;
     domeOriginsRead(&origins);
-    const bool refused = domeOriginAdmit(req, origins) == DomeOriginKind::kForeign || s_uploadRefused;
-    const bool busy = s_uploadBusy;
-    s_uploadRefused = false;
-    s_uploadBusy = false;
-    if (refused) {
+    const bool foreignNow = domeOriginAdmit(req, origins) == DomeOriginKind::kForeign;
+    const DomeUploadVerdict verdict = domeUploadGateDone(s_uploadGate, foreignNow);
+    if (verdict.refused) {
         domeOriginRefuse(req);
         return;
     }
-    if (busy) {
+    if (verdict.busy) {
         char body[kDomeResultJsonMax];
         domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
         req.send(503, "application/json", body);

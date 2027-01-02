@@ -128,3 +128,20 @@ void domeOriginRefuse(WebRequest& req) {
 uint32_t domeOriginRefusedCount() {
     return s_refused.load(std::memory_order_relaxed);
 }
+
+void domeUploadGateChunk(DomeUploadGate& gate, size_t index, bool final, bool refused, bool busy) {
+    if (index == 0) {
+        gate = {true, false, refused, busy};
+    }
+    if (final) {
+        gate.finalSeen = true;
+    }
+}
+
+DomeUploadVerdict domeUploadGateDone(DomeUploadGate& gate, bool foreignNow) {
+    const bool chunked = gate.firstSeen && gate.finalSeen;
+    const DomeUploadVerdict verdict = chunked ? DomeUploadVerdict{gate.refused, gate.busy}
+                                              : DomeUploadVerdict{foreignNow, false};
+    gate = {};
+    return verdict;
+}

@@ -303,6 +303,49 @@ void test_the_header_echoes_the_request_origin_and_never_a_star(void) {
     assertAllowedHeaders(upper.backend, "http://ARTOO.LOCAL");
 }
 
+// The upload judges its Origin at the first chunk, before any byte reaches
+// the flash; its completion answers by that verdict, whatever the list of
+// origins has become since (a new #PAID mid-upload).
+void test_an_upload_completion_answers_by_its_first_chunks_verdict(void) {
+    DomeUploadGate gate = {};
+    domeUploadGateChunk(gate, 0, false, false, false);
+    domeUploadGateChunk(gate, 4096, true, false, false);
+    DomeUploadVerdict done = domeUploadGateDone(gate, true);
+    TEST_ASSERT_FALSE(done.refused);
+    TEST_ASSERT_FALSE(done.busy);
+
+    domeUploadGateChunk(gate, 0, false, true, false);
+    domeUploadGateChunk(gate, 4096, true, true, false);
+    done = domeUploadGateDone(gate, false);
+    TEST_ASSERT_TRUE(done.refused);
+
+    domeUploadGateChunk(gate, 0, true, false, true);
+    done = domeUploadGateDone(gate, false);
+    TEST_ASSERT_FALSE(done.refused);
+    TEST_ASSERT_TRUE(done.busy);
+}
+
+void test_an_upload_with_no_chunk_is_judged_at_its_completion(void) {
+    DomeUploadGate gate = {};
+    TEST_ASSERT_TRUE(domeUploadGateDone(gate, true).refused);
+    TEST_ASSERT_FALSE(domeUploadGateDone(gate, false).refused);
+}
+
+void test_an_aborted_upload_leaves_no_verdict_for_the_next(void) {
+    // Foreign and cut off before its final chunk: its completion never ran.
+    DomeUploadGate gate = {};
+    domeUploadGateChunk(gate, 0, false, true, true);
+    DomeUploadVerdict next = domeUploadGateDone(gate, false);
+    TEST_ASSERT_FALSE(next.refused);
+    TEST_ASSERT_FALSE(next.busy);
+
+    // Allowed and cut off: a foreign request that carries no chunk is still refused.
+    domeUploadGateChunk(gate, 0, false, false, false);
+    TEST_ASSERT_TRUE(domeUploadGateDone(gate, true).refused);
+    // And the gate is clear after every completion.
+    TEST_ASSERT_FALSE(domeUploadGateDone(gate, false).refused);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_paid_body_origin_gets_the_header_on_status_events_and_body_files);
@@ -315,5 +358,8 @@ int main(int, char**) {
     RUN_TEST(test_before_any_paid_or_manual_ip_only_the_domes_own_origins_are_allowed);
     RUN_TEST(test_the_body_host_name_is_matched_strictly);
     RUN_TEST(test_the_header_echoes_the_request_origin_and_never_a_star);
+    RUN_TEST(test_an_upload_completion_answers_by_its_first_chunks_verdict);
+    RUN_TEST(test_an_upload_with_no_chunk_is_judged_at_its_completion);
+    RUN_TEST(test_an_aborted_upload_leaves_no_verdict_for_the_next);
     return UNITY_END();
 }

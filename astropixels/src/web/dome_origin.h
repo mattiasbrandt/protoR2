@@ -88,3 +88,31 @@ void domeOriginRefuse(WebRequest& req);
 
 // POSTs refused by the rule since boot: web.originRefused. Any task.
 uint32_t domeOriginRefusedCount();
+
+// The firmware upload's verdict, carried from its first chunk to its
+// completion (routes.cpp). The Origin is judged at the first chunk, before any
+// byte reaches the flash, and the completion answers by that verdict: the list
+// of origins may change mid-upload (a new #PAID), and an image already written
+// must not be answered 403 and left un-restarted. A completion judges by
+// itself only when no chunk of its own reached it. An upload cut off before
+// its final chunk never reaches its completion, so its verdict is not one the
+// next request may use. Web server task only.
+struct DomeUploadGate {
+    bool firstSeen;  // this upload's first chunk was judged
+    bool finalSeen;  // and its final chunk arrived
+    bool refused;    // the first chunk's Origin was foreign
+    bool busy;       // the update refused it at the first chunk
+};
+
+struct DomeUploadVerdict {
+    bool refused;
+    bool busy;
+};
+
+// Every chunk. Index 0 starts the gate again with that chunk's verdicts;
+// refused and busy are read only then.
+void domeUploadGateChunk(DomeUploadGate& gate, size_t index, bool final, bool refused, bool busy);
+
+// The completion: the first chunk's verdict when the upload's chunks ran to
+// the final one, otherwise foreignNow and never busy. Leaves the gate clear.
+DomeUploadVerdict domeUploadGateDone(DomeUploadGate& gate, bool foreignNow);
