@@ -647,10 +647,11 @@ carries the name or the password.
 
 - Body fields: none
 - Success: `200` `{"ok":true}`: the link task sends the share on its next passes
-- Errors, each `409`, and nothing sent:
-- `{"ok":false,"error":"the Dome Controller does not take a WiFi share"}` -- the dome is
-  not protoR2astropixels, or has not been heard for 5 s
+- Errors, each `409`, and nothing sent, asked in this order:
 - `{"ok":false,"error":"needs the slip ring"}` -- protoR2link is on WiFi
+- `{"ok":false,"error":"the Dome Controller does not take a WiFi share"}` -- on the slip
+  ring, no protoR2astropixels dome has been heard there for 5 s: the dome runs another
+  firmware, is quiet, or has been heard only by WiFi
 - `{"ok":false,"error":"the body is on no WiFi network of its own"}` -- the body is not
   provisioned, or is in network recovery
 - `{"ok":false,"error":"a WiFi share is being sent"}`

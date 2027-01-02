@@ -33,11 +33,13 @@ void domeWifiShareWipe(void* buffer, size_t size) {
 
 DomeWifiShareRefusal domeWifiShareRefusal(bool domeTakesShare, DomeLinkTransport transport, bool provisioned,
                                           bool recovery, const DomeWifiShare& share) {
-    if (!domeTakesShare) {
-        return DomeWifiShareRefusal::kDomeDoesNotTakeIt;
-    }
+    // The transport first: a dome heard only by WiFi never takes a share
+    // (include/dome_peer.h), and what the builder can change is the slip ring.
     if (transport != DOME_LINK_TRANSPORT_UART) {
         return DomeWifiShareRefusal::kNotOnSlipRing;
+    }
+    if (!domeTakesShare) {
+        return DomeWifiShareRefusal::kDomeDoesNotTakeIt;
     }
     // In recovery the body hosts its recovery network, which is not one the
     // dome should join.

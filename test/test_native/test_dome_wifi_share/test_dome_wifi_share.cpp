@@ -201,11 +201,14 @@ void test_the_route_refuses_without_the_dome_off_the_slip_ring_or_unprovisioned(
     TEST_ASSERT_EQUAL_INT(409, postShare(notTaken));
     g_test_dome_peer_takes_line = true;
 
-    // On WiFi.
+    // On WiFi: a dome heard only by WiFi does not take a share either
+    // (include/dome_peer.h), and the reason given is the transport.
     robotState.domeActiveTransport = DOME_LINK_TRANSPORT_WIFI;
+    g_test_dome_peer_takes_line = false;
     WebRequestTestBackend onWifi;
     TEST_ASSERT_EQUAL_INT(409, postShare(onWifi));
     TEST_ASSERT_NOT_NULL(strstr(onWifi.sentBody, "needs the slip ring"));
+    g_test_dome_peer_takes_line = true;
     robotState.domeActiveTransport = DOME_LINK_TRANSPORT_UART;
 
     // Unprovisioned, and in recovery.
