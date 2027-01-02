@@ -479,9 +479,10 @@
         if (next.kind === "dome" && !next.version) next.version = current.version;
         const transportMoved = next.transport !== current.transport;
         current = next;
-        // A mount taken out of the page since the last frame is parked here.
+        // A mount the page took out or put back itself, with no surface
+        // change, is parked or brought back here.
         if (transportMoved) settleAll();
-        else mounts.forEach((m) => { if (!m.el.isConnected) park(m); });
+        else mounts.slice().forEach((m) => { if (m.parked === m.el.isConnected) settle(m); });
         return;
       }
       currentKey = key;
