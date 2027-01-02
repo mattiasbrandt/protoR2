@@ -75,7 +75,11 @@
       defaultPw.append("The dome's own network still has the default password. Change it on ", wifiPage, ".");
       defaultPw.hidden = true;
 
+      // Which network the dome is on, beside the offer, so the builder sees what
+      // the press changes (an extender's name, say, is still the same LAN).
       const share = node("div");
+      const onNetwork = node("p", "hint");
+      share.append(onNetwork);
       share.hidden = true;
 
       el.replaceChildren(sect, grid, defaultPw, share);
@@ -89,6 +93,7 @@
         ctx.wifiShare.network().then((network) => {
           if (!card.live) return;
           const differs = domeSsid !== "" && network !== "" && domeSsid !== network;
+          onNetwork.textContent = `The Dome Controller is on ${domeSsid}.`;
           if (differs && !card.offered) {
             card.offered = true;
             ctx.wifiShare.offer(share);
@@ -118,12 +123,21 @@
           (error) => console.warn("[dome maintenance] the dome's status was not read:", error),
         );
 
-      // The dome refused the page's stream: read it every 5 s instead.
+      // The dome refused the page's stream: read it every 5 s instead, until
+      // the stream gives a status again. A hidden tab asks nothing, as the
+      // loader closes its stream then.
       const poll = () => {
-        if (!card.live) return;
-        read().finally(() => {
-          if (card.live) card.pollTimer = window.setTimeout(poll, POLL_MS);
-        });
+        if (!card.live || !card.polling) return;
+        const next = () => {
+          if (card.live && card.polling) card.pollTimer = window.setTimeout(poll, POLL_MS);
+        };
+        if (document.visibilityState === "hidden") next();
+        else read().finally(next);
+      };
+      const stopPolling = () => {
+        card.polling = false;
+        window.clearTimeout(card.pollTimer);
+        card.pollTimer = null;
       };
 
       ctx.events.subscribe("status", (type, payload) => {
@@ -134,6 +148,7 @@
           }
           return;
         }
+        if (card.polling) stopPolling();
         render(payload);
       });
       read();
