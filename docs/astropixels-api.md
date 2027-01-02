@@ -177,7 +177,7 @@ is dropped, and `EventSource` reconnects by itself.
 ### `GET /api/identity`
 
 ```json
-{"board":"astropixels","firmware":"protor2astropixels","version":"v1.12.0","provides":["panels","holos","lights"],"shared":["dome_words.js"]}
+{"board":"astropixels","firmware":"protor2astropixels","version":"v1.12.0","provides":["panels","holos","lights"],"shared":["dome_words.js","dome_api.js"]}
 ```
 
 - `provides` lists what this firmware can drive. A body page gates each dome
