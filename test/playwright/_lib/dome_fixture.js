@@ -15,6 +15,9 @@
 //                               a fixture section when one is given, else
 //                               astropixels/web/body/<name>.js.
 //
+// /surface-fixture.html?page=<name> is the body surface data/<name>.html: its
+// markup, its data-scripts in order, without the Operator Shell itself.
+//
 // In the page: window.__fx.started counts the timers and listeners the page's
 // scripts started, window.__fx.streams lists every EventSource the page opened
 // ({ url, closed }), window.__fx.setHidden(bool) hides or shows the tab, and
@@ -33,6 +36,21 @@ const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset
 <link rel="stylesheet" href="/style.css"></head>
 <body data-page="a"><main class="page" data-surface="a"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
 <script src="/status_stream.js"></script>${withLoader ? '<script src="/dome_loader.js"></script>' : ''}</body></html>`;
+
+// A body surface as the shell would put it on screen: data/<name>.html's body,
+// its own inline scripts dropped (the shell never runs them), and each of its
+// data-scripts but the shell's own, in order. data/page_bootstrap.js's
+// PASurface.poll() is a stand-in that never polls: no body route but the
+// fixture's answers.
+const surface = (name) => {
+  const html = fs.readFileSync(path.join(ROOT, 'data', `${name}.html`), 'utf8');
+  const scripts = (html.match(/data-scripts="([^"]*)"/) || [, ''])[1].split(',').filter((src) => src && src !== '/shell.js');
+  const body = html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head>
+<body data-page="${name}"><main class="page" data-surface="${name}">${body}</main>
+<script>window.PASurface = { poll: () => ({ start() {}, stop() {}, cancelRetry() {} }) };</script>
+${scripts.map((src) => `<script src="${src}"></script>`).join('')}</body></html>`;
+};
 
 // What the page needs before any script: a visibility it can be told, and a
 // record of every EventSource opened and closed.
@@ -122,6 +140,14 @@ const fixtureSection = (name, { subscribe = false } = {}) => `(() => {
   });
 })();`;
 
+// The dome's GET /api/status, in part (docs/astropixels-api.md "Status").
+const DOME_STATUS = {
+  firmware: 'protor2astropixels', firmwareVersion: 'v1.12.0+feat', heapFree: 81920, heapMin: 70000,
+  heapLargestBlock: 40960, update: { state: 'proven', previousVersion: '', canGoBack: false },
+  wifi: { mode: 'station', ssid: 'HomeNetwork', ip: DOME_IP, apPasswordIsDefault: false },
+  link: { transport: 'uart' },
+};
+
 const IDENTITY = {
   board: 'astropixels', firmware: 'protor2astropixels', version: 'v1.12.0+feat', provides: ['panels', 'holos', 'lights'],
   shared: ['dome_words.js', 'dome_api.js'],
@@ -162,6 +188,11 @@ const installDomeFixture = async (context) => {
     bodyWifi: { ...BODY_WIFI },
     shareAnswer: { status: 200, body: { ok: true } },
     bodyRequests: [],
+    // The dome's GET /api/status and its event stream's status event; the
+    // answer to POST /upload/firmware, and the uploads it took.
+    status: JSON.parse(JSON.stringify(DOME_STATUS)),
+    uploadAnswer: { status: 200, body: { ok: true, result: 'ok' } },
+    uploads: [],
   };
   context.on('request', (request) => {
     const url = new URL(request.url());
@@ -173,6 +204,9 @@ const installDomeFixture = async (context) => {
   const cors = { 'Access-Control-Allow-Origin': BODY, Vary: 'Origin' };
   await context.route(`${BODY}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/surface-fixture.html') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: surface(url.searchParams.get('page')) });
+    }
     if (url.pathname === '/dome-fixture.html') {
       return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
     }
@@ -199,6 +233,11 @@ const installDomeFixture = async (context) => {
   await context.route(`${DOME}/**`, async (route) => {
     const url = new URL(route.request().url());
     const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/api/status') return json(200, dome.status);
+    if (url.pathname === '/upload/firmware' && route.request().method() === 'POST') {
+      dome.uploads.push({ origin: route.request().headers().origin || '', bytes: (route.request().postDataBuffer() || Buffer.alloc(0)).length });
+      return json(dome.uploadAnswer.status, dome.uploadAnswer.body);
+    }
     if (url.pathname === '/api/identity') {
       if (dome.identityHang) return undefined;  // never answered: the loader's own clock decides
       return json(200, dome.identity);
@@ -206,7 +245,7 @@ const installDomeFixture = async (context) => {
     if (url.pathname === '/api/events') {
       if (dome.eventsStatus !== 200) return json(dome.eventsStatus, { ok: false, recognized: true, result: 'busy' });
       // A long retry, so an ended body is not re-asked during the check.
-      const body = `retry: 600000\n\nevent: status\ndata: {"firmware":"protor2astropixels"}\n\n`;
+      const body = `retry: 600000\n\nevent: status\ndata: ${JSON.stringify(dome.status)}\n\n`;
       return route.fulfill({ status: 200, headers: { ...cors, 'Cache-Control': 'no-cache' }, contentType: 'text/event-stream', body });
     }
     const js = (text) => route.fulfill({ status: 200, headers: cors, contentType: 'application/javascript', body: text });
@@ -237,6 +276,16 @@ const openBodyPage = async (context, { withLoader = true } = {}) => {
   return tab;
 };
 
+// A fresh page on a body surface (surface() above).
+const openSurface = async (context, name) => {
+  const tab = await context.newPage();
+  tab.__errors = [];
+  tab.on('pageerror', (error) => tab.__errors.push(String(error)));
+  await tab.addInitScript(INIT);
+  await tab.goto(`${BODY}/surface-fixture.html?page=${name}`);
+  return tab;
+};
+
 // The body's status, handed to the page as the shell's one read would be.
 const seedStatus = (page, domeLink) =>
   page.evaluate((dl) => {
@@ -250,4 +299,7 @@ const mountText = (page, id) => page.evaluate((el) => {
   return node.hidden ? '' : node.textContent.trim();
 }, id);
 
-module.exports = { BODY, DOME, DOME_IP, IDENTITY, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText };
+module.exports = {
+  BODY, DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage,
+  openSurface, seedStatus, mountText,
+};

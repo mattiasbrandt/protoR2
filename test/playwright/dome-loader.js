@@ -52,13 +52,20 @@
 //   s4 sent, ok and bad show their lines for a press made on this page, an old
 //      outcome never does, a refusal shows the body's own reason with the
 //      button back, and a share with no answer for 30 s says so.
+//   c1 The Maintenance surface mounts the Dome Controller card: its heading,
+//      Answering, the dome's address, version, heapFree and heapLargestBlock
+//      with the body's names; with no dome serving sections, no card at all.
+//   c2 The default-password line shows while the dome's status says
+//      apPasswordIsDefault, and goes when it turns false.
+//   c3 The reachable card offers the WiFi share only while the dome's
+//      wifi.ssid differs from the body's network, and never over WiFi.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
 //     node test/playwright/dome-loader.js
 const { chromium } = require('playwright');
 const {
-  DOME, IDENTITY, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
+  DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, openSurface, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
 } = require('./_lib/dome_fixture');
 
 const HEADLESS = process.env.HEADLESS === 'true';
@@ -99,6 +106,9 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       dome.bodyWifi = { ...BODY_WIFI };
       dome.shareAnswer = { status: 200, body: { ok: true } };
       dome.bodyRequests.length = 0;
+      dome.status = JSON.parse(JSON.stringify(DOME_STATUS));
+      dome.uploadAnswer = { status: 200, body: { ok: true, result: 'ok' } };
+      dome.uploads.length = 0;
     };
 
     // z
@@ -768,6 +778,110 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       await page.close();
       add('s4', 'sent, ok and bad for this page\'s press; an old outcome never; a refusal in the body\'s words; 30 s with no answer',
         bad.length === 0, bad.join('; ') || 'old ok, sent, ok, bad, refusal, no answer');
+    }
+    // c1 - c3: the Dome Controller card on Maintenance.
+    const CARD = 'dome-controller-card';
+    const cardText = (page) => page.evaluate((id) => {
+      const card = document.getElementById(id);
+      if (!card) return null;
+      // innerText, so a hidden line is not read; lower case, as CSS may set a
+      // heading's case.
+      return card.hidden ? '' : card.innerText.replace(/\s+/g, ' ').trim().toLowerCase();
+    }, CARD);
+    const waitCard = async (page, want, timeoutMs = 4000) => {
+      const until = Date.now() + timeoutMs;
+      let text = await cardText(page);
+      while (!want(text || '') && Date.now() < until) {
+        await sleep(50);
+        text = await cardText(page);
+      }
+      return text;
+    };
+    // c1
+    {
+      const bad = [];
+      reset();
+      let page = await openSurface(context, 'maintenance');
+      await seedStatus(page, link({ firmware: 'unknown', serves_sections: false, address: '' }));
+      await sleep(300);
+      const none = await cardText(page);
+      if (none !== '') bad.push(`a bare heartbeat: card "${none}"`);
+      await page.close();
+
+      reset();
+      page = await openSurface(context, 'maintenance');
+      await seedStatus(page, link());
+      const text = await waitCard(page, (t) => t.includes('largest block') && t.includes('40 kb'));
+      for (const want of ['Dome Controller', 'Answering', DOME_IP, 'v1.12.0+feat', 'Memory free', '80 KB', 'Largest block', '40 KB']) {
+        if (!(text || '').includes(want.toLowerCase())) bad.push(`missing "${want}"`);
+      }
+      // The card sits right after Serial links.
+      const after = await page.evaluate((id) => {
+        const card = document.getElementById(id);
+        const prev = card && card.previousElementSibling;
+        return prev ? prev.textContent.trim().split('\n')[0] : '';
+      }, CARD);
+      if (!after.startsWith('Serial links')) bad.push(`after "${after}"`);
+      if (page.__errors.length) bad.push(page.__errors[0]);
+      add('c1', 'the Maintenance surface mounts the card: address, version, heapFree, heapLargestBlock; none without a dome',
+        bad.length === 0, bad.join('; ') || `"${text}"`);
+      await page.close();
+    }
+    // c2
+    {
+      const bad = [];
+      reset();
+      dome.eventsStatus = 503;  // the card reads the dome's status itself, every 5 s
+      dome.status.wifi.apPasswordIsDefault = true;
+      const page = await openSurface(context, 'maintenance');
+      await seedStatus(page, link());
+      const LINE = "The dome's own network still has the default password. Change it on the dome's WiFi page.".toLowerCase();
+      const shown = await waitCard(page, (t) => t.includes(LINE));
+      const href = await page.evaluate((id) => {
+        const card = document.getElementById(id);
+        const a = card && card.querySelector('a');
+        return a ? a.href : '';
+      }, CARD);
+      if (!(shown || '').includes(LINE)) bad.push(`true: "${shown}"`);
+      if (href !== `${DOME}/wifi.html`) bad.push(`link "${href}"`);
+      dome.status.wifi.apPasswordIsDefault = false;
+      const gone = await waitCard(page, (t) => t.includes('answering') && !t.includes('default password'), 7000);
+      if ((gone || '').includes('default password')) bad.push(`false: still "${gone}"`);
+      add('c2', 'the default-password line shows with apPasswordIsDefault true, and goes when it turns false',
+        bad.length === 0, bad.join('; ') || 'shown, then gone');
+      await page.close();
+    }
+    // c3
+    {
+      const bad = [];
+      for (const [name, ssid, transport, want] of [
+        ['same network', 'HomeNetwork', 'uart', false],
+        ['another network', 'OtherNet', 'uart', true],
+        ['another network over WiFi', 'OtherNet', 'wifi', false],
+      ]) {
+        reset();
+        dome.status.wifi.ssid = ssid;
+        const page = await openSurface(context, 'maintenance');
+        await seedStatus(page, link({ transport }));
+        await waitCard(page, (t) => t.includes('answering'));
+        await sleep(500);
+        const button = await page.evaluate((id) => {
+          const card = document.getElementById(id);
+          const b = card && card.querySelector('button');
+          return b && b.offsetParent !== null ? b.textContent.trim() : '';
+        }, CARD);
+        if (want && button !== 'Put the Dome Controller on HomeNetwork') bad.push(`${name}: "${button}"`);
+        if (!want && button) bad.push(`${name}: a button "${button}"`);
+        if (want) {
+          await page.click(`#${CARD} button`, { timeout: 1000 }).catch(() => bad.push(`${name}: no press`));
+          await sleep(300);
+          if (!dome.bodyRequests.includes('POST /api/dome/wifi-share')) bad.push(`${name}: the press posted nothing to the body`);
+          if (dome.requests.some((u) => u.includes('wifi'))) bad.push(`${name}: asked the dome about WiFi`);
+        }
+        await page.close();
+      }
+      add('c3', 'the reachable card offers the share only when the dome\'s wifi.ssid differs, never over WiFi',
+        bad.length === 0, bad.join('; ') || 'same, other, other over WiFi');
     }
   } finally {
     await browser.close();
