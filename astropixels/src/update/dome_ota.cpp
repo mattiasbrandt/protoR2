@@ -20,9 +20,6 @@ static const char* TAG = "ArduinoOTA";
 
 namespace {
 
-// The body's ESP32 ArduinoOTA figure (include/task_stack_figures.h), not yet
-// measured for this task.
-constexpr uint32_t kDomeOtaTaskStackBytes = 4096;
 constexpr int kDomeOtaReceiveTimeoutMs = 15000;
 // The name ArduinoOTA takes. Its own mDNS stays off: the network task answers
 // for this name while the dome is on a network.

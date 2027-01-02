@@ -31,10 +31,6 @@ static_assert(PA_ADMISSION_MAX_SSE_CLIENTS == kDomeEventStreamsMax,
 
 namespace {
 
-// The body's ESP32 WebEvents figure (include/task_stack_figures.h): the same
-// work, a fixed document and a log line handed to webEventStreamBroadcast(),
-// not yet measured for this task.
-constexpr uint32_t kDomeEventsTaskStackBytes = 6144;
 
 // Log lines sent per tick at most, so a burst cannot hold the status back.
 constexpr size_t kDomeLogLinesPerTick = 8;

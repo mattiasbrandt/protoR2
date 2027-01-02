@@ -5,6 +5,13 @@
 // =============================================================================
 #pragma once
 
+#include <stdint.h>
+
+// The stack of the server task, which esp_http_server creates and names
+// "httpd" (components/esp_http_server/src/httpd_main.c httpd_start()). Every
+// handler runs on it.
+constexpr uint32_t kWebServerTaskStackBytes = 8192;
+
 // Start the PsychicHttp server and register the route table. Must be called
 // from the WiFi event callback path (startHttpServerOnce() on the body), never
 // directly from setup(). True once the server is listening; false, logged,

@@ -30,12 +30,6 @@ static const char* TAG = "DomeLink";
 
 namespace {
 
-// Not measured yet. On this stack: the step, a heartbeat line and a network
-// view (about 300 B of locals), one line's hand-off to its row, lwIP's
-// recvfrom() and sendto(), HardwareSerial reads and writes, and the log's
-// out-of-line call. The dome's health slice (#640, 1d1) reports the free stack
-// of every dome task, this one included, and this figure is to be set from it.
-constexpr uint32_t kDomeLinkTaskStackBytes = 4096;
 // The body's own link pass: a #PAHB is answered in the pass after it arrives.
 constexpr uint32_t kDomeLinkTickMs = 10;
 // Above the network task and the event stream: the answer to a #PAHB has to

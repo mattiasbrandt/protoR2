@@ -14,6 +14,8 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
+#include "health/judge.h"
+#include "health/queues.h"
 #include "logging.h"
 #include "update/dome_update.h"
 
@@ -52,24 +54,42 @@ uint32_t s_firstPassMs = 0;
 bool s_skipNextGap = false;
 bool s_restartArmed = false;
 uint32_t s_restartAtMs = 0;
+// The busy share's window: work summed since its start.
+constexpr int64_t kBusyWindowUs = 60LL * 1000LL * 1000LL;
+int64_t s_busyStartUs = 0;
+uint64_t s_busyWorkUs = 0;
+bool s_busyMinuteDone = false;
 
 // The two per-pass hooks the dome's health reporting builds on: one with the
-// pass's work time, one with the start-to-start gap. Here they keep the two
-// loop counters.
-void loopHookWork(uint32_t workUs) {
+// pass's work time, one with the start-to-start gap. They keep the two loop
+// counters and the health timing (#640).
+void loopHookWork(uint32_t workUs, int64_t nowUs) {
     const uint32_t workMs = workUs / 1000u;
     if (workMs > s_working.loopMaxMs) {
         s_working.loopMaxMs = workMs;
         s_working.changes++;
     }
+    domeTimingRecord(s_working.work, workUs, kDomeLoopPeriodMs * 1000u, millis());
+
+    s_busyWorkUs += workUs;
+    const int64_t wallUs = nowUs - s_busyStartUs;
+    if (wallUs >= kBusyWindowUs) {
+        s_working.busyPct = (uint8_t)(s_busyWorkUs * 100u / (uint64_t)wallUs);
+        s_busyMinuteDone = true;
+        s_busyStartUs = nowUs;
+        s_busyWorkUs = 0;
+    } else if (!s_busyMinuteDone && wallUs > 0) {
+        s_working.busyPct = (uint8_t)(s_busyWorkUs * 100u / (uint64_t)wallUs);
+    }
 }
 
 void loopHookGap(uint32_t gapUs, bool overran) {
-    (void)gapUs;
     if (overran) {
         s_working.loopOverruns++;
         s_working.changes++;
     }
+    domeTimingRecord(s_working.gap, gapUs, kDomeHealthLoopSlowGapUs, millis());
+    s_working.gapTimed = true;
 }
 
 void handleRequest(const DomeRequest& request) {
@@ -94,7 +114,11 @@ bool post(DomeRequestKind kind, uint32_t delayMs) {
         return false;
     }
     const DomeRequest request = {kind, delayMs};
-    return xQueueSend(s_requests, &request, 0) == pdTRUE;
+    if (xQueueSend(s_requests, &request, 0) != pdTRUE) {
+        domeQueueDrop(DomeQueueId::kOwnerRequests);
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -102,6 +126,7 @@ bool post(DomeRequestKind kind, uint32_t delayMs) {
 void domeOwnerBegin() {
     s_requests = xQueueCreateStatic(kDomeRequestQueueDepth, sizeof(DomeRequest),
                                     s_requestQueueBuffer, &s_requestQueueStorage);
+    domeQueueWatch(DomeQueueId::kOwnerRequests, s_requests, kDomeRequestQueueDepth);
 }
 
 void domeOwnerPass() {
@@ -113,6 +138,7 @@ void domeOwnerPass() {
         s_started = true;
         s_lastWake = xTaskGetTickCount();
         s_firstPassMs = millis();
+        s_busyStartUs = esp_timer_get_time();
     }
     // xTaskDelayUntil() returns pdFALSE, without waiting, when the tick was
     // already past: the pass before overran. It then advances the wake time by
@@ -147,7 +173,8 @@ void domeOwnerPass() {
     if (domeUpdateProofPass(millis() - s_firstPassMs)) {
         s_skipNextGap = true;
     } else {
-        loopHookWork((uint32_t)(esp_timer_get_time() - startUs));
+        const int64_t endUs = esp_timer_get_time();
+        loopHookWork((uint32_t)(endUs - startUs), endUs);
     }
 
     taskENTER_CRITICAL(&s_snapshotMux);

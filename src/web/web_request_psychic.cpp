@@ -980,7 +980,7 @@ bool initPsychicWebServer() {
     // Configuration: nothing binds or listens until begin();
     // on()/serveStatic() only record configuration.
     s_server.config.max_open_sockets = 10;
-    s_server.config.stack_size = 8192;
+    s_server.config.stack_size = kWebServerTaskStackBytes;
 
     // Connection Admission callbacks. Installed in the documented pre-begin()
     // window where server.config is an ordinary ESP-IDF httpd_config.

@@ -15,6 +15,7 @@
 
 #include <esp_debug_helpers.h>  // esp_backtrace_get_start/next_frame
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 
 #include "logging.h"
 
@@ -43,6 +44,16 @@ static volatile uint8_t s_lastFailBtDepth = 0;
 // /api/profiler handler format them where allocation is safe.
 static void failedAllocCb(size_t requested_size, uint32_t caps, const char* function_name) {
     (void)function_name;
+
+    // The time of every failure, the re-entrant ones too, like the count.
+    // esp_timer_get_time() only reads the timer's registers: no lock, no
+    // allocation, safe on any task and in an ISR (ESP-IDF
+    // components/esp_timer/src/esp_timer_impl_lac.c on the ESP32;
+    // esp_timer_impl_systimer.c and components/hal/systimer_hal.c on the
+    // ESP32-P4).
+    // millis() is the same call divided.
+    const uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+    __atomic_store_n(&s_state.lastMs, nowMs != 0 ? nowMs : 1U, __ATOMIC_RELAXED);
 
     if (!failedAllocTrackerBegin(s_state, (uint32_t)requested_size, caps)) {
         // Re-entrant call: counted, but the outer call owns the detail.
@@ -104,6 +115,7 @@ void failedAllocTrackerRead(FailedAllocReading* out) {
     out->count = __atomic_load_n(&s_state.count, __ATOMIC_RELAXED);
     out->lastSize = s_state.lastSize;
     out->lastCaps = s_state.lastCaps;
+    out->lastMs = __atomic_load_n(&s_state.lastMs, __ATOMIC_RELAXED);
     out->btDepth = s_lastFailBtDepth;
     for (uint8_t i = 0; i < FAILED_ALLOC_BT_MAX; ++i) {
         out->bt[i] = s_lastFailBt[i];

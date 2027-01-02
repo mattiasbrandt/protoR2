@@ -22,10 +22,23 @@
 // =============================================================================
 #pragma once
 
+#include <stdint.h>
+
 #include <stddef.h>
 
 #include "dome_result.h"
 #include "wifi_rules.h"
+
+// Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
+// start, WiFi.begin() (which stops only a connected station itself), a
+// disconnectAsync() and a 50 ms wait, WiFi.softAP(), MDNS.begin(), an NVS read
+// and write, a scan copy (about 420 B of locals), and the start and read of an
+// mDNS lookup. The body calls
+// WiFi.begin() and its NVS reads from setup() on loopTask (src/main.cpp
+// webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). GET
+// /api/health/detail reports the free stack of every dome task, this one
+// included (#640), and this figure is to be set from that reading.
+constexpr uint32_t kDomeNetTaskStackBytes = 5120;
 
 // setup(), after domeOwnerBegin() and domeUpdateBegin(): reads apx_net, counts
 // the recovery gesture, starts the network task and the posture.

@@ -25,6 +25,13 @@
 #include "line_table.h"
 #include "link_rules.h"
 
+// Not measured yet. On this stack: the step, a heartbeat line and a network
+// view (about 300 B of locals), one line's hand-off to its row, lwIP's
+// recvfrom() and sendto(), HardwareSerial reads and writes, and the log's
+// out-of-line call. GET /api/health/detail reports the free stack of every
+// dome task, this one included (#640), and this figure is to be set from it.
+constexpr uint32_t kDomeLinkTaskStackBytes = 4096;
+
 // setup(), after domeNetworkBegin(): opens the slip ring and starts the task.
 void domeLinkBegin();
 

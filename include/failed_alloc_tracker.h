@@ -45,6 +45,7 @@ struct FailedAllocTrackerState {
     volatile bool inCallback;   // re-entry guard for the detail capture below
     volatile uint32_t lastSize; // bytes requested by the most recent failure
     volatile uint32_t lastCaps; // MALLOC_CAP_* mask of that request
+    uint32_t lastMs;            // millis() of the most recent failure, re-entrant ones included; 0 = never
 };
 
 // Count one failed allocation and claim the detail capture.
@@ -85,6 +86,7 @@ struct FailedAllocReading {
     uint32_t count;
     uint32_t lastSize;
     uint32_t lastCaps;
+    uint32_t lastMs;                 // 0 = never
     uint8_t btDepth;                 // 0 on RISC-V - esp_backtrace_* is Xtensa-only
     uint32_t bt[FAILED_ALLOC_BT_MAX];
 };
@@ -96,6 +98,7 @@ void failedAllocTrackerInit();
 // publishes as "failedAllocs".
 uint32_t failedAllocTrackerCount();
 
-// Count plus the most recent failure's detail, for /api/profiler. lastSize,
-// lastCaps and the backtrace are meaningful only when count > 0.
+// Count plus the most recent failure's detail and time, for /api/profiler and
+// the dome's GET /api/health/detail. lastSize, lastCaps and the backtrace are
+// meaningful only when count > 0.
 void failedAllocTrackerRead(FailedAllocReading* out);

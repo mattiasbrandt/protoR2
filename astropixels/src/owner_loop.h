@@ -22,13 +22,24 @@
 
 #include <stdint.h>
 
+#include "dome_health.h"
+
 constexpr uint32_t kDomeLoopPeriodMs = 10;
 
 // What the loop publishes at the end of every pass.
 struct DomeLoopSnapshot {
     uint32_t loopMaxMs;     // the longest pass's work since boot
     uint32_t loopOverruns;  // passes that started late because the one before ran past its tick
-    uint32_t changes;       // counts every change of the fields above: the event stream's edge
+    uint32_t changes;       // counts every change of the two fields above: the event stream's edge
+
+    // The health readings (#640), which move on every pass and so never count
+    // in `changes`. work is each pass's work, over budget past its 10 ms tick;
+    // gap is start to start, over budget past the loop_slow starting value
+    // (astropixels/src/health/judge.h). gapTimed is false until the first gap.
+    DomeTiming work;
+    DomeTiming gap;
+    bool gapTimed;
+    uint8_t busyPct;  // work over wall time, for the last whole minute; until then, since the first pass
 };
 
 // setup(), before WiFi: the request queue, which the WiFi event path posts

@@ -107,6 +107,35 @@ def created_task_names() -> set:
     return set(created_task_sites())
 
 
+# -- the Dome Controller's tasks ----------------------------------------------
+#
+# protoR2astropixels (ADR 0072) lives in astropixels/src/ and creates tasks of
+# its own, some under the body's names (WebEvents, ArduinoOTA). They are kept
+# apart from the body's inventory above: the body's profiler list and stack
+# recipes describe the body's image, and a dome task in them would be a task
+# no body build creates. test_dome_task_list.py holds the dome's own list to
+# these.
+
+ASTROPIXELS_SRC_DIR = REPO_ROOT / "astropixels" / "src"
+
+# Tasks the dome's list names that astropixels/src/ does not create itself:
+# loopTask by the Arduino core (cores/esp32/main.cpp), which runs the owner
+# loop, and httpd by ESP-IDF's esp_http_server (httpd_main.c httpd_start()),
+# which the shared web server starts.
+DOME_EXTERNALLY_CREATED = {"loopTask", "httpd"}
+
+
+def created_dome_task_sites() -> dict:
+    """{registered task name: repo-relative file} for every xTaskCreate* in astropixels/src/."""
+    found: dict[str, str] = {}
+    for path in sorted(ASTROPIXELS_SRC_DIR.rglob("*.cpp")):
+        for call in task_create_calls(path.read_text(encoding="utf-8")):
+            name = second_argument_string_literal(call)
+            if name is not None:
+                found[name] = str(path.relative_to(REPO_ROOT))
+    return found
+
+
 # -- where each call sits ------------------------------------------------------
 #
 # The boot heap figure (tools/slice_verify.py, #468) counts the tasks every boot

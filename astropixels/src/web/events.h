@@ -57,5 +57,10 @@ void domeEventsRequestStatus();
 // Reads and clears the request. The stream task.
 bool domeEventsTakeStatusRequest();
 
+// The body's ESP32 WebEvents figure (include/task_stack_figures.h): the same
+// work, a fixed document and a log line handed to webEventStreamBroadcast(),
+// not yet measured for this task.
+constexpr uint32_t kDomeEventsTaskStackBytes = 6144;
+
 // setup(), whether or not the network is up: starts the stream task.
 void domeEventsBegin();

@@ -16,6 +16,12 @@
 // =============================================================================
 #pragma once
 
+#include <stdint.h>
+
+// The body's ESP32 ArduinoOTA figure (include/task_stack_figures.h), not yet
+// measured for this task.
+constexpr uint32_t kDomeOtaTaskStackBytes = 4096;
+
 // The WiFi event path, beside the web server's start: starts the OTA task once.
 void domeOtaBegin();
 

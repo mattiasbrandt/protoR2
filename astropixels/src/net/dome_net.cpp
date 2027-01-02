@@ -13,7 +13,6 @@
 #include <esp_wifi.h>
 #include <mdns.h>
 #include <sdkconfig.h>
-#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -21,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../health/queues.h"
 #include "../owner_loop.h"
 #include "../update/dome_ota.h"
 #include "../update/dome_update.h"
@@ -50,16 +50,6 @@ namespace {
 
 void joinAgain(uint32_t nowMs);
 
-// Not measured yet. On this stack: initPsychicWebServer() and the OTA task's
-// start, WiFi.begin() (which stops only a connected station itself), a
-// disconnectAsync() and a 50 ms wait, WiFi.softAP(), MDNS.begin(), an NVS read
-// and write, a scan copy (about 420 B of locals), and the start and read of an
-// mDNS lookup. The body calls
-// WiFi.begin() and its NVS reads from setup() on loopTask (src/main.cpp
-// webServerInit(), CONFIG_ARDUINO_LOOP_STACK_SIZE 8,192). The dome's health
-// slice (#640, 1d1) will report the free stack of every dome task, this one
-// included, and this figure is to be set from that reading.
-constexpr uint32_t kDomeNetTaskStackBytes = 5120;
 constexpr uint32_t kDomeNetTickMs = 50;
 // A save is answered before the radio changes, so the page learns it worked
 // while it can still hear the dome.
@@ -88,7 +78,6 @@ constexpr UBaseType_t kDomeNetEventQueueDepth = 16;
 StaticQueue_t s_eventQueueStorage;
 uint8_t s_eventQueueBuffer[kDomeNetEventQueueDepth * sizeof(DomeNetEvent)];
 QueueHandle_t s_events = nullptr;
-std::atomic<uint32_t> s_eventsDropped{0};
 
 // The stored settings, passwords included, under this mutex. A save on a web
 // server task and the join on the network task read them; nothing else.
@@ -117,7 +106,6 @@ DomeNetShareResult s_shareResult = {};
 DomeNetState s_state = {};
 bool s_scanRunning = false;
 bool s_recoveryCleared = false;
-uint32_t s_dropsWarned = 0;
 mdns_search_once_t* s_search = nullptr;
 
 uint32_t ipOf(const IPAddress& address) {
@@ -162,7 +150,7 @@ void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
             return;
     }
     if (s_events == nullptr || xQueueSend(s_events, &e, 0) != pdTRUE) {
-        s_eventsDropped.fetch_add(1, std::memory_order_relaxed);
+        domeQueueDrop(DomeQueueId::kNetEvents);
     }
 }
 
@@ -390,7 +378,7 @@ void setRadio(DomeWifiPosture posture, const DomeNetSettings& settings, uint32_t
         started.kind = DomeNetEventKind::kApStarted;
         started.ip = ipOf(WiFi.softAPIP());
         if (xQueueSend(s_events, &started, 0) != pdTRUE) {
-            s_eventsDropped.fetch_add(1, std::memory_order_relaxed);
+            domeQueueDrop(DomeQueueId::kNetEvents);
         }
     }
 }
@@ -553,12 +541,6 @@ void netTask(void*) {
             }
         }
 
-        const uint32_t dropped = s_eventsDropped.load(std::memory_order_relaxed);
-        if (dropped != s_dropsWarned) {
-            s_dropsWarned = dropped;
-            PA_LOG_WARN(TAG, "%lu WiFi events were dropped", (unsigned long)dropped);
-        }
-
         publishState();
     }
 }
@@ -584,6 +566,7 @@ bool evaluateRecoveryGesture() {
 void domeNetworkBegin() {
     s_events = xQueueCreateStatic(kDomeNetEventQueueDepth, sizeof(DomeNetEvent), s_eventQueueBuffer,
                                   &s_eventQueueStorage);
+    domeQueueWatch(DomeQueueId::kNetEvents, s_events, kDomeNetEventQueueDepth);
     s_storeMutex = xSemaphoreCreateMutexStatic(&s_storeMutexStorage);
 
     domeNetStoreLoad(&s_settings);
