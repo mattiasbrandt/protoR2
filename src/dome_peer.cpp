@@ -47,6 +47,7 @@ bool domePeerHeartbeat(DomePeer& peer, const char* line, DomePeerSource source, 
         peer.uartSeen = true;
     }
     peer.lastMs = nowMs;
+    peer.lastByUart = source == DomePeerSource::kUart;
     memcpy(peer.fw, hb.fw, sizeof(peer.fw));
     memcpy(peer.version, hb.version, sizeof(peer.version));
     peer.wifi = hb.wifi;
@@ -63,7 +64,7 @@ bool domePeerTakesLine(const DomePeer& peer, DomePeerLine kind, uint32_t nowMs) 
     switch (kind) {
         case DomePeerLine::kPaId:
         case DomePeerLine::kWifiShare:
-            return domePeerFresh(peer, nowMs) && isProtoR2Astropixels(peer);
+            return domePeerFresh(peer, nowMs) && peer.lastByUart && isProtoR2Astropixels(peer);
     }
     return false;
 }

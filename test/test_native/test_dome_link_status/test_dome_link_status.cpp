@@ -204,7 +204,9 @@ void test_paid_is_never_queued_on_wifi(void) {
         rx.nowMs = t;
         bool heartbeat = false;
         domeLinkRxLine(rx, "#APHB,fw=p2a,v=1.12.0,w=ok,ip=10.0.0.30", &heartbeat);
-        TEST_ASSERT_TRUE(domePeerTakesLine(s_peer, DomePeerLine::kPaId, t));
+        // Facts by UDP never earn a slip-ring line, nor does the route.
+        TEST_ASSERT_FALSE(domePeerTakesLine(s_peer, DomePeerLine::kPaId, t));
+        TEST_ASSERT_TRUE(domePeerServesSections(s_peer, t));
         TEST_ASSERT_FALSE(paidQueued(s, t, /*onWifi=*/true));
     }
 }

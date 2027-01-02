@@ -38,6 +38,7 @@ struct DomePeer {
     bool seen;        // facts taken at least once this boot
     bool uartSeen;    // a heartbeat came on the slip ring this boot
     uint32_t lastMs;  // the last heartbeat whose facts were taken
+    bool lastByUart;  // and it came on the slip ring
     char fw[kDomeLinkFwMax + 1];
     char version[kDomeLinkVersionMax + 1];
     DomeLinkWifi wifi;
@@ -55,7 +56,10 @@ bool domePeerHeartbeat(DomePeer& peer, const char* line, DomePeerSource source, 
 // True while facts came within kDomePeerFreshMs.
 bool domePeerFresh(const DomePeer& peer, uint32_t nowMs);
 
-// Whether the dome takes a new link line of this kind now.
+// Whether the dome takes a new link line of this kind now. Both kinds today
+// go only on the slip ring, so they are taken only while the fresh facts came
+// by the slip ring: facts from the found peer by UDP serve sections, but they
+// say nothing of the dome, if any, on the slip ring.
 bool domePeerTakesLine(const DomePeer& peer, DomePeerLine kind, uint32_t nowMs);
 
 // Whether the dome serves its web sections to the body's page now.

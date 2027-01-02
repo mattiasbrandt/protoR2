@@ -160,6 +160,22 @@ void test_on_wifi_only_facts_come_only_from_the_peer_the_body_found(void) {
     TEST_ASSERT_TRUE(domePeerServesSections(peer, 1100));
 }
 
+void test_slip_ring_lines_are_taken_only_on_facts_from_the_slip_ring(void) {
+    // A WiFi-only droid: fresh facts from the found peer serve sections, but
+    // #PAID and the share go only on the slip ring, where no dome has spoken.
+    DomePeer peer = {};
+    TEST_ASSERT_TRUE(domePeerHeartbeat(peer, kP2aHeartbeat, DomePeerSource::kUdp, kFoundIp, kFoundIp, 1000));
+    TEST_ASSERT_TRUE(domePeerServesSections(peer, 1000));
+    for (DomePeerLine kind : kEveryLine) {
+        TEST_ASSERT_FALSE(domePeerTakesLine(peer, kind, 1000));
+    }
+    // Once the slip ring speaks, they are taken.
+    TEST_ASSERT_TRUE(domePeerHeartbeat(peer, kP2aHeartbeat, DomePeerSource::kUart, 0, 0, 1100));
+    for (DomePeerLine kind : kEveryLine) {
+        TEST_ASSERT_TRUE(domePeerTakesLine(peer, kind, 1100));
+    }
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_bare_heartbeat_takes_no_new_line);
@@ -170,5 +186,6 @@ int main(int, char**) {
     RUN_TEST(test_nothing_is_known_before_a_heartbeat);
     RUN_TEST(test_once_the_slip_ring_spoke_a_udp_heartbeat_changes_no_fact);
     RUN_TEST(test_on_wifi_only_facts_come_only_from_the_peer_the_body_found);
+    RUN_TEST(test_slip_ring_lines_are_taken_only_on_facts_from_the_slip_ring);
     return UNITY_END();
 }
