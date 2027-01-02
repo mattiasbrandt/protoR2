@@ -78,16 +78,38 @@ and `too long` when its document did not fit the buffer.
 
 ## The Origin rule
 
-Every POST checks its `Origin` header before it acts:
+Every request's `Origin` header is judged against the allowed origins:
 
-- A POST whose `Origin` is present and is not one of the dome's own origins
-  answers `403` with `blocked` / `not from the body`, and does nothing.
-- The dome's own origins are `http://<its current IP>`,
-  `http://astropixelsplus.local` and `http://192.168.4.1`. The current IP is
-  the address the dome has now, and follows it when the network gives it a
-  new one.
-- The `Host` header is never compared.
-- A POST with no `Origin` acts: tools such as curl send none.
+- The dome's own: `http://<its current IP>`, `http://astropixelsplus.local`
+  and `http://192.168.4.1`. The current IP is the address the dome has now,
+  and follows it when the network gives it a new one.
+- The linked body's: `http://<body IP>` and `http://<body host>.local` from
+  the `#PAID` heard on the slip ring, and `http://<body IP>` set on the WiFi
+  page. A new `#PAID` replaces the last one's. Nothing else: not a UDP
+  heartbeat's sender, not an mDNS answer.
+- An origin is compared whole, as a browser writes it: `http://`, then the
+  address or the name, with no port and no path. A name is compared without
+  regard to case. The `Host` header is never compared.
+
+What it decides:
+
+- A POST whose `Origin` is present and not allowed answers `403` with
+  `blocked` / `not from the body`, does nothing, and counts one in
+  `web.originRefused`.
+- A POST with no `Origin` acts: tools such as curl, and the body itself, send
+  none.
+- Every answer to an allowed origin, refusals and errors included, carries
+  `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin`, on every
+  route, `/api/events` and `/body/` included, so the body's pages can read it.
+  Never `*`. A `GET` from any other origin is answered without them.
+- The answers the web server gives before a route runs carry no headers, and
+  a page on the body reads each as a network failure: a refusal for too little
+  memory (a closed connection, or the Busy Recovery Page for a navigation), a
+  body that arrived shorter than it said (`400`), an unsupported method
+  (`405`) and a body over the server's limit (`400`).
+- Every call the body's pages make is a simple request (a `GET`, or a `POST`
+  with form fields or a multipart upload and no custom header), so the dome
+  answers no `OPTIONS`.
 
 ## Status
 
@@ -137,6 +159,7 @@ firmwares.
 | `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, the UDP send failed, the send queue was full, or the line was longer than a link line. Rising: check the link. |
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
 | `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
+| `web.originRefused` | POSTs the [Origin rule](#the-origin-rule) refused. Above 0: another website tried to change the dome; nothing was changed. Close tabs you do not know. |
 
 ## Events
 
@@ -159,7 +182,7 @@ is dropped, and `EventSource` reconnects by itself.
 ### `GET /api/identity`
 
 ```json
-{"board":"astropixels","firmware":"protor2astropixels","version":"v1.12.0","provides":["panels","holos","lights"],"shared":["dome_words.js"]}
+{"board":"astropixels","firmware":"protor2astropixels","version":"v1.12.0","provides":["panels","holos","lights"],"shared":["dome_words.js","dome_api.js"]}
 ```
 
 - `provides` lists what this firmware can drive. A body page gates each dome
@@ -447,6 +470,32 @@ answers 404 with `unknown`:
 
 Each is sent gzip-encoded (`Content-Encoding: gzip`), in chunks of at most
 2,048 B, with `Cache-Control: no-cache`.
+
+### How the body's pages load a section
+
+The body keeps one loader, `data/dome_loader.js`; everything else a dome
+section needs comes from the dome:
+
+- The loader finds the dome from the body's `dome_link` (`serves_sections`
+  with an `address`) and asks `GET /api/identity`, which must answer
+  `board: "astropixels"` within 2000 ms.
+- It then loads, as plain scripts and once per page view, each module the
+  identity names in `shared`, in that order, from `/body/shared/`, and then
+  `/body/<section>.js` for each section the page mounts. Every URL carries
+  `?v=<identity version>`, so a section is always the running firmware's.
+  A module added to `shared/load_order.txt` loads with no change to the body.
+- A section registers itself with
+  `PADome.registerSection(name, { mount(el, ctx), unmount(el) })`. `ctx`
+  carries `base` (the dome's address), `identity`, `api`
+  (`shared/dome_api.js` bound to `base`), `words` (`shared/dome_words.js`),
+  `events` and `onDomeLost(fn)`.
+- `ctx.events.subscribe(type, fn)` is the page's one stream from
+  `GET /api/events`, shared by every section; it calls `fn(type, payload)`
+  and returns an unsubscribe. A stream the dome refuses reaches every
+  subscriber as `busy`, and a section then reads `GET /api/status` no more
+  than once every 5 s. A section never opens a stream of its own.
+- A section never finds the dome itself and never reads `dome_link`. When the
+  dome goes, the loader calls `unmount()` and shows its own line instead.
 
 ## Web server protections
 

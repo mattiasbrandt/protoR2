@@ -3,8 +3,10 @@
 //
 // The dome's routes (routes.h), on the shared web server (ADR 0021, ADR 0072):
 // the same backend, admission, deadlines and upload handling as the body, so a
-// fix to one reaches both images. Every POST goes through the Origin rule
-// (dome_origin.h) before it acts.
+// fix to one reaches both images. Every route is registered through the Origin
+// rule (dome_origin.h): a POST is judged before it acts, and every answer to
+// an allowed origin, refusals included, carries the headers that let the
+// body's pages read it.
 //
 //   GET  /api/status        the snapshot, in the body's field names
 //   GET  /api/events        the status and log as an event stream (events.h)
@@ -62,16 +64,14 @@ constexpr size_t kDomeIdentityJsonMax = 384;
 // the browser first.
 constexpr uint32_t kDomeRebootDelayMs = 500;
 
-// A foreign-origin upload, refused at its first chunk: its body is drained and
-// ignored, and the completion answers 403. Written and read only on the web
-// server task.
-bool s_uploadRefused = false;
-// An upload refused at its first chunk because this image is still pending or
-// the slots were switched this start (domeUpdateUploadRefused()). Latched at
-// the first chunk and answered from the completion, never read again there:
-// the proof can turn the image proven mid-upload, and the shared handler would
+// The upload's verdict from its first chunk (dome_origin.h DomeUploadGate): a
+// foreign Origin, or busy because this image is still pending or the slots
+// were switched this start (domeUpdateUploadRefused()). Either way its body is
+// drained and ignored, and the completion answers 403 or 503. Latched at the
+// first chunk and never judged again for an upload whose chunks it saw: the
+// proof can turn the image proven mid-upload, and the shared handler would
 // then see a body that reached it with no chunk. Web server task only.
-bool s_uploadBusy = false;
+DomeUploadGate s_uploadGate = {};
 
 DomeUploadOutcome domeUploadOutcome(UploadOutcome outcome) {
     switch (outcome) {
@@ -109,16 +109,31 @@ void cmdPostAct(WebRequest& req) {
     domeCmdPost(req, kDomeCmdPort);
 }
 
-bool originAllowed(WebRequest& req) {
-    char ip[kDomeIpTextMax];
-    domeNetworkCurrentIp(ip, sizeof(ip));
-    return domeRequestOriginAllowed(req, ip);
+// Read afresh for every request, so a new #PAID or a new address of the
+// dome's own takes effect on the next one and a stale origin goes with it.
+void domeOriginsRead(DomeOrigins* out) {
+    DomeNetView net;
+    domeNetViewRead(&net);
+    *out = {};
+    out->ownIp = net.ip;
+    out->manualBodyIp = net.bodyIp;
+    domeLinkPaidAddressRead(&out->paidBodyIp, out->paidBodyHost);
 }
 
-void refuseForeignOrigin(WebRequest& req) {
-    char body[kDomeResultJsonMax];
-    domeResultFormat(body, sizeof(body), DomeResult::kBlocked, DomeWhy::kNotFromBody);
-    req.send(403, "application/json", body);
+// The route table's two wrappers: every GET and the not-found route through
+// answered<>, every POST through guarded<>.
+template <WebRequestHandler answer>
+void answered(WebRequest& req) {
+    DomeOrigins origins;
+    domeOriginsRead(&origins);
+    domeGetAnswered(req, origins, answer);
+}
+
+template <WebRequestHandler act>
+void guarded(WebRequest& req) {
+    DomeOrigins origins;
+    domeOriginsRead(&origins);
+    domePostGuarded(req, origins, act);
 }
 
 // Asks the owner loop directly rather than through requestSystemRestart(),
@@ -177,6 +192,7 @@ void domeStatusInputsRead(DomeStatusInputs* out) {
     in.refusedInflightCap = g_webRefusedInflightCap;
     in.busyRecoveryPagesServed = g_webBusyRecoveryPagesServed;
     in.responseDeadlineClosures = g_webResponseDeadlineClosures;
+    in.originRefused = domeOriginRefusedCount();
     in.uploadOutcome = domeUploadOutcome(uploadLastFirmwareOutcome());
     DomeUpdateStatus update = {};
     domeUpdateStatusRead(&update);
@@ -224,28 +240,23 @@ void domeHandleIdentityGet(WebRequest& req) {
     req.send(200, "application/json", body);
 }
 
-void domeHandleRebootPost(WebRequest& req) {
-    char ip[kDomeIpTextMax];
-    domeNetworkCurrentIp(ip, sizeof(ip));
-    domePostGuarded(req, ip, rebootAct);
-}
-
-void domeHandleRevertPost(WebRequest& req) {
-    char ip[kDomeIpTextMax];
-    domeNetworkCurrentIp(ip, sizeof(ip));
-    domePostGuarded(req, ip, revertAct);
-}
-
 // The shared upload handler (src/web/api_upload.cpp) behind the Origin rule.
 // The rule is read at the first chunk, before Update begins, so a refused
 // upload never reaches the flash; its body is drained and ignored.
 void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t index,
                                    const uint8_t* data, size_t len, bool final) {
+    bool refused = false;
+    bool busy = false;
     if (index == 0) {
-        s_uploadRefused = !originAllowed(req);
-        s_uploadBusy = !s_uploadRefused && domeUpdateUploadRefused();
+        // No answer goes in the chunk phase, so nothing is staged here: the
+        // completion stages the headers for its own answer.
+        DomeOrigins origins;
+        domeOriginsRead(&origins);
+        refused = domeOriginJudgeRequest(req, origins) == DomeOriginKind::kForeign;
+        busy = !refused && domeUpdateUploadRefused();
     }
-    if (s_uploadRefused || s_uploadBusy) {
+    domeUploadGateChunk(s_uploadGate, index, final, refused, busy);
+    if (s_uploadGate.refused || s_uploadGate.busy) {
         return;
     }
     handleFirmwareUploadChunk(req, filename, index, data, len, final);
@@ -262,16 +273,17 @@ void domeHandleFirmwareUploadChunk(WebRequest& req, const char* filename, size_t
 }
 
 void domeHandleFirmwareUploadDone(WebRequest& req) {
-    // Read again here: a request that carried no chunk never set the flag.
-    const bool refused = s_uploadRefused || !originAllowed(req);
-    const bool busy = s_uploadBusy;
-    s_uploadRefused = false;
-    s_uploadBusy = false;
-    if (refused) {
-        refuseForeignOrigin(req);
+    // Admitted here for the headers of this answer, whatever it is; its kind
+    // decides only for a request whose own chunks did not reach this.
+    DomeOrigins origins;
+    domeOriginsRead(&origins);
+    const bool foreignNow = domeOriginAdmit(req, origins) == DomeOriginKind::kForeign;
+    const DomeUploadVerdict verdict = domeUploadGateDone(s_uploadGate, foreignNow);
+    if (verdict.refused) {
+        domeOriginRefuse(req);
         return;
     }
-    if (busy) {
+    if (verdict.busy) {
         char body[kDomeResultJsonMax];
         domeResultFormat(body, sizeof(body), DomeResult::kBusy, DomeWhy::kNone);
         req.send(503, "application/json", body);
@@ -284,22 +296,8 @@ void domeHandleWifiGet(WebRequest& req) {
     domeWifiGet(req, kDomeNetPort);
 }
 
-void domeHandleWifiPost(WebRequest& req) {
-    char ip[kDomeIpTextMax];
-    domeNetworkCurrentIp(ip, sizeof(ip));
-    domePostGuarded(req, ip, wifiPostAct);
-}
-
 void domeHandleWifiScanGet(WebRequest& req) {
     domeWifiScanGet(req, kDomeNetPort);
-}
-
-// The body sends no Origin (an HTTPClient, not a browser), so its lines pass
-// the rule, and every answer is status 200 but the rule's own 403.
-void domeHandleCmdPost(WebRequest& req) {
-    char ip[kDomeIpTextMax];
-    domeNetworkCurrentIp(ip, sizeof(ip));
-    domePostGuarded(req, ip, cmdPostAct);
 }
 
 void domeHandleNotFound(WebRequest& req) {
@@ -307,18 +305,22 @@ void domeHandleNotFound(WebRequest& req) {
 }
 
 void webRegisterSeamRoutes() {
-    webRegisterRoute("/api/status", WebMethod::kGet, domeHandleStatusGet);
-    webRegisterRoute("/api/identity", WebMethod::kGet, domeHandleIdentityGet);
-    webRegisterRoute("/api/events", WebMethod::kGet, domeHandleEventsGet);
-    webRegisterRoute("/api/logs", WebMethod::kGet, handleLogsGet);
-    webRegisterRoute("/api/reboot", WebMethod::kPost, domeHandleRebootPost);
-    webRegisterRoute("/api/update/revert", WebMethod::kPost, domeHandleRevertPost);
-    webRegisterRoute("/api/wifi", WebMethod::kGet, domeHandleWifiGet);
-    webRegisterRoute("/api/wifi", WebMethod::kPost, domeHandleWifiPost);
-    webRegisterRoute("/api/wifi/scan", WebMethod::kGet, domeHandleWifiScanGet);
-    webRegisterRoute("/api/cmd", WebMethod::kPost, domeHandleCmdPost);
+    webRegisterRoute("/api/status", WebMethod::kGet, answered<domeHandleStatusGet>);
+    webRegisterRoute("/api/identity", WebMethod::kGet, answered<domeHandleIdentityGet>);
+    webRegisterRoute("/api/events", WebMethod::kGet, answered<domeHandleEventsGet>);
+    webRegisterRoute("/api/logs", WebMethod::kGet, answered<handleLogsGet>);
+    webRegisterRoute("/api/reboot", WebMethod::kPost, guarded<rebootAct>);
+    webRegisterRoute("/api/update/revert", WebMethod::kPost, guarded<revertAct>);
+    webRegisterRoute("/api/wifi", WebMethod::kGet, answered<domeHandleWifiGet>);
+    webRegisterRoute("/api/wifi", WebMethod::kPost, guarded<wifiPostAct>);
+    webRegisterRoute("/api/wifi/scan", WebMethod::kGet, answered<domeHandleWifiScanGet>);
+    // The body sends no Origin (an HTTPClient, not a browser), so its lines
+    // pass the rule, and every answer is status 200 but the rule's own 403.
+    webRegisterRoute("/api/cmd", WebMethod::kPost, guarded<cmdPostAct>);
+    // The upload judges at its first chunk and answers, with the headers,
+    // from its completion.
     webRegisterUploadRoute("/upload/firmware", domeHandleFirmwareUploadChunk,
                            domeHandleFirmwareUploadDone);
     // Last: the embedded web and every miss.
-    webRegisterNotFoundRoute(domeHandleNotFound);
+    webRegisterNotFoundRoute(answered<domeHandleNotFound>);
 }

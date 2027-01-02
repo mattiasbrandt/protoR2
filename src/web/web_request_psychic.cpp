@@ -94,7 +94,11 @@ void (*s_vendorCloseFn)(httpd_handle_t, int) = nullptr;
 constexpr uint32_t kStreamRetryDelayMs = 5;
 
 // The stream response head, byte for byte what PsychicEventSourceResponse
-// assembles, as a compile-time constant so the upgrade allocates nothing.
+// assembles, as a compile-time constant so the upgrade allocates nothing. The
+// headers a handler staged go between its lines and the blank line that ends
+// it. With none staged, as on every body stream, the whole head goes out as
+// one segment: a second write of the blank line alone could wait on the
+// client's ACK, since esp_http_server leaves Nagle on.
 const char kEventStreamHead[] =
     "HTTP/1.1 200 OK\r\n"
     "Content-Type: text/event-stream\r\n"
@@ -102,6 +106,12 @@ const char kEventStreamHead[] =
     "Connection: keep-alive\r\n"
     "\r\n";
 constexpr size_t kEventStreamHeadLength = sizeof(kEventStreamHead) - 1;
+const char kHeaderSeparator[] = ": ";
+const char kLineEnd[] = "\r\n";
+// The head's lines without the blank line that ends it.
+constexpr size_t kEventStreamHeadLinesLength = kEventStreamHeadLength - (sizeof(kLineEnd) - 1);
+// The head's lines, four segments per staged header, and the blank line.
+constexpr size_t kEventStreamHeadSegmentsMax = 1 + 4 * WebRequest::kMaxStagedHeaders + 1;
 
 struct EventSegment {
     const char* data;
@@ -526,8 +536,31 @@ bool WebRequest::beginEventStream() {
         g_webSseClientsPeak = open;
     }
 
-    const EventSegment head[1] = {{kEventStreamHead, kEventStreamHeadLength}};
-    if (sendEventBounded(socket, head, 1) != StreamSendOutcome::kSent) {
+    // The staged headers' strings live in the response object, which outlives
+    // this send: the head goes out before the handler returns. Only an
+    // upload's chunk phase has no response object, and no stream begins there.
+    EventSegment head[kEventStreamHeadSegmentsMax];
+    size_t segments = 0;
+    head[segments++] = {kEventStreamHead, kEventStreamHeadLinesLength};
+    size_t staged = 0;
+    for (const HTTPHeader& header : ctx->resp->headers()) {
+        if (staged == WebRequest::kMaxStagedHeaders) {
+            PA_LOG_ERROR(TAG, "event stream head: more than %u staged headers; %s dropped",
+                         (unsigned)WebRequest::kMaxStagedHeaders, header.field.c_str());
+            continue;
+        }
+        staged++;
+        head[segments++] = {header.field.c_str(), header.field.size()};
+        head[segments++] = {kHeaderSeparator, sizeof(kHeaderSeparator) - 1};
+        head[segments++] = {header.value.c_str(), header.value.size()};
+        head[segments++] = {kLineEnd, sizeof(kLineEnd) - 1};
+    }
+    if (staged == 0) {
+        head[0] = {kEventStreamHead, kEventStreamHeadLength};
+    } else {
+        head[segments++] = {kLineEnd, sizeof(kLineEnd) - 1};
+    }
+    if (sendEventBounded(socket, head, segments) != StreamSendOutcome::kSent) {
         // Unwind rather than hand a half-written stream to the broadcaster.
         // The registry entry goes, but the close does not come from here: this
         // runs on the server task, so returning ESP_FAIL is already the

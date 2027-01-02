@@ -1,3 +1,4 @@
 # The shared modules, one a line, in the order a page loads them.
 # GET /api/identity reports this list as `shared`.
 dome_words.js
+dome_api.js

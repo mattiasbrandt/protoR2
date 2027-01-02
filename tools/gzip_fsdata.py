@@ -176,7 +176,8 @@ SHELL_DELEGATE_MARKER = "window.PAShellDelegate = true"
 # loading or failing; it reuses the words the surfaces give the members.
 SCRIPT_BUNDLES = (
     ("/bundle_shell.js", "live updates and page layout",
-     ("/status_stream.js", "/live_reading.js", "/health_signals.js", "/shell.js")),
+     ("/status_stream.js", "/live_reading.js", "/health_signals.js", "/shell.js",
+      "/dome_loader.js")),
     ("/bundle_configuration.js", "droid configuration", ("/configuration.js", "/setup.js")),
     ("/bundle_body.js", "droid picture", ("/body_art.js", "/body_view.js")),
     ("/bundle_dashboard.js", "home dashboard", ("/dome_control.js", "/app.js")),

@@ -1,0 +1,601 @@
+// The body's loader for the dome's sections (data/dome_loader.js, #658),
+// offline: a body page and a dome on two origins (_lib/dome_fixture.js), at
+// desktop width. Nothing reaches a droid.
+//
+// WHAT IT PROVES.
+//   a  With today's status (no dome_link), disabled, not_seen, a bare
+//      heartbeat, or a lost bare heartbeat, every mount is empty and the page
+//      asks no other host anything.
+//   z  Loaded and never mounted, the loader asks nothing, starts no timer,
+//      adds no listener and opens no stream: the page is as without it.
+//   b  Each line of the loader's table shows, and nothing is sent to the dome
+//      while a line shows (Starting and the not-on-this-network lines ask only
+//      the identity); heard over WiFi, the off-network line says so, and the
+//      body moving to the slip ring changes the words and asks nothing.
+//   c  A mount with needs "panels" shows the cannot-set-up line when the
+//      identity lacks it, or is not a protoR2astropixels dome; a mount without
+//      needs then shows nothing.
+//   d  The shared modules load in the identity's `shared` order, and a module
+//      added to that list loads with no change to the loader.
+//   e  Two mounts of one section load dome_words.js, dome_api.js and the
+//      section once each.
+//   f  Every module URL carries the identity's version, encoded.
+//   g  When dome_link goes lost, the section's unmount() runs and the line
+//      replaces it; when it is heard again and the identity answers, it mounts
+//      again. Off this network, the identity is asked again every 10 s.
+//   h  Two sections share one dome stream, which closes when the last one
+//      leaves and when the tab is hidden, and opens again when it is shown; a
+//      refused stream reaches both as busy.
+//   i  Races: the address changes while the identity is on its way (only the
+//      new address's dome is mounted); the link goes lost while a module
+//      loads (nothing mounts); a mount taken out of the page is dropped.
+//   j  The Operator Shell's surface change: a mount whose surface was left is
+//      parked - its section unmounted, its stream gone, nothing asked of the
+//      dome for it - and comes back to the situation of that moment at once:
+//      after the link changed while away, with a stream open, and while a
+//      module was loading. Two surfaces with mounts both work.
+//   k  The same dome, still connected at the same address, with a new
+//      version (an update over WiFi): a new identity, the section mounted
+//      again from URLs with the new version; a version briefly absent takes
+//      nothing down.
+//   i2 A section the dome does not serve, or one that loads and never
+//      registers, shows the cannot-set-up line on its own mount only; the
+//      section beside it stays up.
+//
+// RUN:
+//   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
+//     node test/playwright/dome-loader.js
+const { chromium } = require('playwright');
+const {
+  DOME, IDENTITY, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
+} = require('./_lib/dome_fixture');
+
+const HEADLESS = process.env.HEADLESS === 'true';
+const rows = [];
+const add = (id, what, ok, detail) => rows.push({ id, what, verdict: ok ? 'PASS' : 'FAIL', detail });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const mount = (page, id, options) =>
+  page.evaluate(([el, opts]) => window.PADome.mountSection(document.getElementById(el), opts), [id, options]);
+
+// Waits until the mount's text satisfies want, or the time is up; the text.
+const waitText = async (page, id, want, timeoutMs = 4000) => {
+  const until = Date.now() + timeoutMs;
+  let text = await mountText(page, id).catch(() => '');
+  while (!want(text) && Date.now() < until) {
+    await sleep(50);
+    text = await mountText(page, id).catch(() => '');
+  }
+  return text;
+};
+
+const log = (page) => page.evaluate(() => window.__fx.log.slice());
+const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ ...s })));
+
+(async () => {
+  const browser = await chromium.launch({ headless: HEADLESS });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const dome = await installDomeFixture(context);
+    const reset = () => {
+      dome.identity = { ...IDENTITY };
+      dome.identityHang = false;
+      dome.eventsStatus = 200;
+      dome.sections = { probe: fixtureSection('probe'), panels: fixtureSection('panels') };
+      dome.extraShared = {};
+      dome.requests.length = 0;
+      dome.hosts.clear();
+    };
+
+    // z
+    {
+      reset();
+      const counts = [];
+      for (const withLoader of [false, true]) {
+        const page = await openBodyPage(context, { withLoader });
+        await seedStatus(page, link());
+        await sleep(300);
+        counts.push(await page.evaluate(() => ({ ...window.__fx.started, streams: window.__fx.streams.length,
+          loaded: typeof window.PADome === 'object' })));
+        await page.close();
+      }
+      const [without, withIt] = counts;
+      add('z', 'loaded, never mounted: no request, no timer, no listener, no stream',
+        withIt.loaded && withIt.timers === without.timers && withIt.listeners === without.listeners &&
+          withIt.streams === 0 && dome.requests.length === 0,
+        `timers ${without.timers}/${withIt.timers}, listeners ${without.listeners}/${withIt.listeners} (without/with), ${withIt.streams} stream(s), ${dome.requests.length} request(s) off the body`);
+    }
+
+    // a
+    {
+      reset();
+      const page = await openBodyPage(context);
+      const loaded = await page.evaluate(() => typeof window.PADome === 'object');
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await mount(page, 'm2', { section: 'panels', needs: 'panels' }).catch(() => {});
+      const cases = [
+        ['today', undefined],
+        ['disabled', { state: 'disabled', transport: 'none', serves_sections: false, address: '' }],
+        ['not_seen', { state: 'not_seen', transport: 'none', serves_sections: false, address: '' }],
+        ['bare heartbeat', link({ firmware: 'unknown', serves_sections: false, address: '' })],
+        ['lost bare heartbeat', link({ state: 'lost', firmware: 'unknown', serves_sections: false })],
+      ];
+      const shown = [];
+      for (const [name, dl] of cases) {
+        await seedStatus(page, dl);
+        await sleep(300);
+        const t1 = await mountText(page, 'm1');
+        const t2 = await mountText(page, 'm2');
+        if (t1 || t2) shown.push(`${name}: "${t1}" "${t2}"`);
+      }
+      add('a', 'today\'s status or a bare heartbeat: every mount empty, no request to another host',
+        loaded && shown.length === 0 && dome.requests.length === 0 && page.__errors.length === 0,
+        !loaded ? 'PADome not loaded' : `${shown.join('; ') || 'all empty'}; ${dome.requests.length} request(s) off the body${page.__errors.length ? `; ${page.__errors[0]}` : ''}`);
+      await page.close();
+    }
+
+    // b
+    {
+      const lines = [
+        ['auth', link({ wifi: 'auth', address: '' }), 'Cannot join WiFi: wrong password'],
+        ['nf', link({ wifi: 'nf', address: '' }), 'Cannot join WiFi: network not found'],
+        ['noip', link({ wifi: 'noip', address: '' }), 'Cannot join WiFi: no address from the network'],
+        ['err', link({ wifi: 'err', address: '' }), 'Cannot join WiFi'],
+        ['ap', link({ wifi: 'ap', address: '192.168.4.1' }), 'Hosting its own network'],
+        ['rec', link({ wifi: 'rec', address: '' }), 'Hosting its own network'],
+        ['lost', link({ state: 'lost', serves_sections: false }), 'Not heard'],
+      ];
+      const bad = [];
+      for (const [name, dl, want] of lines) {
+        reset();
+        const page = await openBodyPage(context);
+        await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+        await seedStatus(page, dl);
+        const text = await waitText(page, 'm1', (t) => t.startsWith(want), 1500);
+        if (!text.startsWith(want) || dome.requests.length !== 0) bad.push(`${name}: "${text}", ${dome.requests.length} request(s)`);
+        if (name === 'ap' && !text.includes('Join AstroPixels to set its WiFi.')) bad.push('ap: no join sentence');
+        if (name === 'err' && text !== 'Cannot join WiFi') bad.push(`err: "${text}"`);
+        await page.close();
+      }
+      // Starting, then the not-on-this-network line once 2000 ms pass unanswered.
+      reset();
+      dome.identityHang = true;
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      const starting = await waitText(page, 'm1', (t) => t === 'Starting', 1000);
+      const off = await waitText(page, 'm1', (t) => t.startsWith('On the slip ring, not on this network'), 3500);
+      const asked = dome.requests.filter((u) => !u.endsWith('/api/identity'));
+      if (starting !== 'Starting') bad.push(`starting: "${starting}"`);
+      if (!off.startsWith('On the slip ring, not on this network') || !off.includes('Its setup needs the dome and this computer on the same network.')) bad.push(`off network: "${off}"`);
+      if (asked.length) bad.push(`asked ${asked.join(', ')}`);
+      await page.close();
+      // Heard over WiFi: the same line without the slip ring; moving to the
+      // slip ring changes the words and asks nothing more.
+      reset();
+      dome.identityHang = true;
+      const wifiPage = await openBodyPage(context);
+      await mount(wifiPage, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(wifiPage, link({ transport: 'wifi' }));
+      const overWifi = await waitText(wifiPage, 'm1', (t) => t.startsWith('Not on this network'), 3500);
+      const asks = dome.requests.length;
+      await seedStatus(wifiPage, link({ transport: 'uart' }));
+      const overUart = await waitText(wifiPage, 'm1', (t) => t.startsWith('On the slip ring'), 1000);
+      if (overWifi !== 'Not on this network. Its setup needs the dome and this computer on the same network.') bad.push(`wifi: "${overWifi}"`);
+      if (!overUart.startsWith('On the slip ring, not on this network') || dome.requests.length !== asks) bad.push(`back on uart: "${overUart}", ${dome.requests.length - asks} more request(s)`);
+      await wifiPage.close();
+      add('b', 'each state of the table shows its line; nothing but the identity is sent to the dome',
+        bad.length === 0, bad.join('; ') || `${lines.length + 3} lines shown`);
+    }
+
+    // c
+    {
+      const bad = [];
+      for (const [name, identity] of [
+        ['provides lacks panels', { ...IDENTITY, provides: ['holos'] }],
+        ['not a protoR2astropixels dome', { ...IDENTITY, board: 'other' }],
+      ]) {
+        reset();
+        dome.identity = identity;
+        const page = await openBodyPage(context);
+        await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+        await mount(page, 'm2', { section: 'panels', needs: 'panels' }).catch(() => {});
+        await seedStatus(page, link());
+        const t2 = await waitText(page, 'm2', (t) => t.startsWith('The Dome Controller runs'), 3000);
+        await sleep(300);
+        const t1 = await mountText(page, 'm1');
+        if (t2 !== 'The Dome Controller runs firmware that this page cannot set up.') bad.push(`${name}: needs mount "${t2}"`);
+        const wantM1 = name === 'provides lacks panels' ? 'section probe' : '';
+        if (t1 !== wantM1) bad.push(`${name}: mount without needs "${t1}"`);
+        if (dome.requests.some((u) => u.includes('/body/panels.js'))) bad.push(`${name}: loaded panels.js`);
+        await page.close();
+      }
+      add('c', 'needs not in provides: cannot-set-up line; a mount without needs shows nothing beyond its own section',
+        bad.length === 0, bad.join('; ') || 'both cases');
+    }
+
+    // d, e, f
+    {
+      reset();
+      dome.identity = { ...IDENTITY, shared: ['dome_words.js', 'extra_mod.js', 'dome_api.js'] };
+      dome.extraShared['extra_mod.js'] = 'window.__fx.log.push({ what: "extra", words: !!window.PADomeWords, api: !!window.PADomeApi });';
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await mount(page, 'm2', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm2', (t) => t === 'section probe', 4000);
+      await sleep(200);
+      const modules = dome.requests.filter((u) => u.includes('/body/'));
+      const names = modules.map((u) => new URL(u).pathname);
+      const wantOrder = ['/body/shared/dome_words.js', '/body/shared/extra_mod.js', '/body/shared/dome_api.js', '/body/probe.js'];
+      const extra = (await log(page)).find((e) => e.what === 'extra');
+      add('d', 'shared modules load in the identity\'s order; a module added to the list loads with no loader change',
+        JSON.stringify(names) === JSON.stringify(wantOrder) && extra && extra.words && !extra.api,
+        `${names.join(' > ')}; extra ran ${extra ? `after words ${extra.words}, before api ${!extra.api}` : 'never'}`);
+      const texts = [await mountText(page, 'm1'), await mountText(page, 'm2')];
+      add('e', 'two mounts load dome_words.js, dome_api.js and a shared section once each',
+        names.length === new Set(names).size && texts.every((t) => t === 'section probe'),
+        `${modules.length} module request(s) for ${new Set(names).size} modules; mounts "${texts.join('", "')}"`);
+      const version = encodeURIComponent(IDENTITY.version);
+      add('f', 'every module URL carries the identity version',
+        modules.length > 0 && modules.every((u) => new URL(u).search === `?v=${version}`),
+        modules.map((u) => new URL(u).search).join(' '));
+      await page.close();
+    }
+
+    // g
+    {
+      reset();
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      const first = await waitText(page, 'm1', (t) => t === 'section probe');
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      const lost = await waitText(page, 'm1', (t) => t === 'Not heard');
+      const afterLost = await log(page);
+      await seedStatus(page, link());
+      const again = await waitText(page, 'm1', (t) => t === 'section probe');
+      const events = (await log(page)).map((e) => e.what);
+      const okLost = afterLost.some((e) => e.what === 'unmount') && afterLost.some((e) => e.what === 'lost');
+      // Off this network: the identity is asked again within 10 s.
+      dome.identityHang = true;
+      await seedStatus(page, link({ address: '10.0.0.51' }));
+      const off = await waitText(page, 'm1', (t) => t.startsWith('On the slip ring'), 3500);
+      // A tick that changes only the address's age changes nothing, and asks nothing.
+      dome.identityHang = false;
+      const asksBefore = dome.requests.filter((u) => u.endsWith('/api/identity')).length;
+      await seedStatus(page, link({ address: '10.0.0.51', address_age_ms: 200 }));
+      await sleep(300);
+      const stillOff = await mountText(page, 'm1');
+      add('g', 'lost: unmount() runs and the line replaces it; heard again with an answer: mounted again',
+        first === 'section probe' && lost === 'Not heard' && okLost && again === 'section probe' &&
+          events.filter((w) => w === 'mount').length === 2 && off.startsWith('On the slip ring') &&
+          stillOff.startsWith('On the slip ring') && dome.requests.filter((u) => u.endsWith('/api/identity')).length === asksBefore,
+        `"${first}" > "${lost}" > "${again}"; ${events.join(',')}; off network "${off.slice(0, 40)}", a tick that changes nothing asks nothing`);
+      await page.close();
+    }
+    {
+      reset();
+      dome.identityHang = true;
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t.startsWith('On the slip ring'), 3500);
+      dome.identityHang = false;
+      const started = Date.now();
+      const back = await waitText(page, 'm1', (t) => t === 'section probe', 12000);
+      const took = Date.now() - started;
+      add('g2', 'off this network, the identity is asked again every 10 s and the section mounts once it answers',
+        back === 'section probe' && took <= 11000, `"${back}" after ${took} ms`);
+      await page.close();
+    }
+
+    // h
+    {
+      reset();
+      dome.sections = { probe: fixtureSection('probe', { subscribe: true }), panels: fixtureSection('panels', { subscribe: true }) };
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await mount(page, 'm2', { section: 'panels', needs: 'panels' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm2', (t) => t === 'section panels', 4000);
+      await sleep(500);
+      const open = await streams(page);
+      const heard = (await log(page)).filter((e) => e.what === 'status').map((e) => e.name);
+      await page.evaluate(() => window.__fx.setHidden(true));
+      const hidden = await streams(page);
+      await page.evaluate(() => window.__fx.setHidden(false));
+      await sleep(200);
+      const shown = await streams(page);
+      // One section leaves its subscription: the stream stays for the other;
+      // the last one leaves: it closes.
+      await page.evaluate(() => (document.getElementById('m1').__unsubscribe || (() => {}))());
+      const oneLeft = await streams(page);
+      await page.evaluate(() => (document.getElementById('m2').__unsubscribe || (() => {}))());
+      const gone = await streams(page);
+      const one = open.length === 1 && open[0].url === `${DOME}/api/events`;
+      add('h', 'two sections share one dome stream; it closes when the tab is hidden and when the last leaves',
+        one && heard.includes('probe') && heard.includes('panels') && hidden.every((s) => s.closed) &&
+          shown.length === 2 && !shown[1].closed && !!oneLeft[1] && !oneLeft[1].closed && gone.every((s) => s.closed),
+        `${open.length} open with both mounted, heard by ${heard.join('+')}; hidden: ${hidden.filter((s) => s.closed).length} closed; shown: ${shown.length} opened in all; one left: ${oneLeft[1] && !oneLeft[1].closed ? 'open' : 'closed'}; last left: ${gone.filter((s) => !s.closed).length} open`);
+      await page.close();
+    }
+    {
+      reset();
+      dome.eventsStatus = 503;
+      dome.sections = { probe: fixtureSection('probe', { subscribe: true }), panels: fixtureSection('panels', { subscribe: true }) };
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await mount(page, 'm2', { section: 'panels' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm2', (t) => t === 'section panels', 4000);
+      const until = Date.now() + 3000;
+      let busy = [];
+      while (Date.now() < until) {
+        busy = (await log(page)).filter((e) => e.what === 'busy').map((e) => e.name);
+        if (busy.length >= 2) break;
+        await sleep(100);
+      }
+      add('h2', 'a refused dome stream reaches both sections as busy',
+        busy.includes('probe') && busy.includes('panels'), `busy heard by ${busy.join('+') || 'nobody'}`);
+      await page.close();
+    }
+
+    // i
+    {
+      const bad = [];
+      reset();
+      dome.identityHang = true;
+      let page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link({ address: '10.0.0.51' }));
+      await sleep(200);
+      dome.identityHang = false;
+      await seedStatus(page, link());
+      const text = await waitText(page, 'm1', (t) => t === 'section probe', 4000);
+      const bases = (await log(page)).filter((e) => e.what === 'mount').map((e) => e.base);
+      if (text !== 'section probe' || bases.length !== 1 || bases[0] !== DOME) bad.push(`address change: "${text}", mounted on ${bases.join(',')}`);
+      await page.close();
+
+      reset();
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await context.route(`${DOME}/body/probe.js*`, async (route) => { await held; return route.fallback(); });
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await sleep(400);
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      release();
+      await sleep(400);
+      const lostText = await mountText(page, 'm1');
+      if (lostText !== 'Not heard' || (await log(page)).some((e) => e.what === 'mount')) bad.push(`lost while loading: "${lostText}"`);
+      await context.unroute(`${DOME}/body/probe.js*`);
+      await page.close();
+
+      reset();
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await mount(page, 'm2', { section: 'probe' }).catch(() => {});
+      await page.evaluate(() => document.getElementById('m1').remove());
+      await seedStatus(page, link());
+      await waitText(page, 'm2', (t) => t === 'section probe', 4000);
+      const mounts = (await log(page)).filter((e) => e.what === 'mount').map((e) => e.el);
+      if (mounts.join(',') !== 'm2') bad.push(`removed mount: mounted ${mounts.join(',')}`);
+      if (page.__errors.length) bad.push(page.__errors[0]);
+      await page.close();
+      add('i', 'races: an address change mid-identity, lost mid-load, a mount taken out of the page',
+        bad.length === 0, bad.join('; ') || 'all three');
+    }
+    {
+      const bad = [];
+      for (const [name, panels] of [['not served', undefined], ['never registers', '/* registers nothing */']]) {
+        reset();
+        dome.sections = { probe: fixtureSection('probe') };
+        if (panels !== undefined) dome.sections.panels = panels;
+        const page = await openBodyPage(context);
+        await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+        await mount(page, 'm2', { section: 'panels', needs: 'panels' }).catch(() => {});
+        await seedStatus(page, link());
+        const t2 = await waitText(page, 'm2', (t) => t.startsWith('The Dome Controller runs'), 4000);
+        const t1 = await waitText(page, 'm1', (t) => t === 'section probe', 2000);
+        await sleep(300);
+        const unmounts = (await log(page)).filter((e) => e.what === 'unmount').length;
+        if (t2 !== 'The Dome Controller runs firmware that this page cannot set up.' || t1 !== 'section probe' || unmounts)
+          bad.push(`${name}: "${t1}" / "${t2}", ${unmounts} unmount(s)`);
+        await page.close();
+      }
+      add('i2', 'a section not served, or never registered: its own mount says so; the one beside it stays up',
+        bad.length === 0, bad.join('; ') || 'both cases');
+    }
+    // j
+    {
+      const bad = [];
+      const identities = () => dome.requests.filter((u) => u.endsWith('/api/identity')).length;
+      const modules = () => dome.requests.filter((u) => u.includes('/body/')).length;
+      const leave = (page) => page.evaluate(() => window.__fx.showSurface(null));
+      const back = (page, name = 'a') => page.evaluate((n) => window.__fx.showSurface(n), name);
+
+      // Leave, change the link, return.
+      reset();
+      let page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await leave(page);
+      await sleep(100);
+      const unmountedOnLeave = (await log(page)).some((e) => e.what === 'unmount');
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      await sleep(100);
+      await back(page);
+      const onReturn = await waitText(page, 'm1', (t) => t === 'Not heard', 500);
+      if (!unmountedOnLeave) bad.push('leaving left the section mounted');
+      if (onReturn !== 'Not heard') bad.push(`lost while away, back: "${onReturn}"`);
+      // Away again; the dome comes back at a new address: nothing is asked until the return.
+      await leave(page);
+      const asked = identities();
+      await seedStatus(page, link({ address: '10.0.0.50', address_age_ms: 5 }));
+      await sleep(300);
+      const askedAway = identities() - asked;
+      await back(page);
+      const remounted = await waitText(page, 'm1', (t) => t === 'section probe', 4000);
+      if (askedAway !== 0) bad.push(`asked the dome ${askedAway} time(s) while away`);
+      if (remounted !== 'section probe') bad.push(`heard again while away, back: "${remounted}"`);
+      // Back with no change of the link at all: the section comes back by itself.
+      await leave(page);
+      await sleep(100);
+      await back(page);
+      const unchanged = await waitText(page, 'm1', (t) => t === 'section probe', 1000);
+      if (unchanged !== 'section probe') bad.push(`no change while away, back: "${unchanged}"`);
+      await page.close();
+
+      // Leave with a stream open.
+      reset();
+      dome.sections = { probe: fixtureSection('probe', { subscribe: true }) };
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await sleep(300);
+      const before = await streams(page);
+      await leave(page);
+      await sleep(200);
+      const away = await streams(page);
+      await back(page);
+      await waitText(page, 'm1', (t) => t === 'section probe', 2000);
+      await sleep(300);
+      const returned = await streams(page);
+      if (before.length !== 1 || !away.every((x) => x.closed)) bad.push(`stream while away: ${away.filter((x) => !x.closed).length} open`);
+      if (returned.filter((x) => !x.closed).length !== 1) bad.push(`stream after return: ${returned.filter((x) => !x.closed).length} open`);
+      await page.close();
+
+      // Leave while a module loads.
+      reset();
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await context.route(`${DOME}/body/probe.js*`, async (route) => { await held; return route.fallback(); });
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await sleep(400);
+      await leave(page);
+      release();
+      await sleep(400);
+      const mountedAway = (await log(page)).filter((e) => e.what === 'mount').length;
+      await context.unroute(`${DOME}/body/probe.js*`);
+      await back(page);
+      const loadedBack = await waitText(page, 'm1', (t) => t === 'section probe', 3000);
+      if (mountedAway !== 0) bad.push(`mounted ${mountedAway} time(s) while away`);
+      if (loadedBack !== 'section probe') bad.push(`left mid-load, back: "${loadedBack}"`);
+      await page.close();
+
+      // Two surfaces with mounts in one session.
+      reset();
+      page = await openBodyPage(context);
+      await page.evaluate(() => window.__fx.addSurface('b', ['m3']));
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await back(page, 'b');
+      await mount(page, 'm3', { section: 'probe' }).catch(() => {});
+      const onB = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      await back(page, 'a');
+      const onA = await waitText(page, 'm1', (t) => t === 'section probe', 3000);
+      await back(page, 'b');
+      const onBAgain = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      if ([onB, onA, onBAgain].some((t) => t !== 'section probe')) bad.push(`two surfaces: "${onB}", "${onA}", "${onBAgain}"`);
+      if (modules() === 0) bad.push('no module asked');
+      await page.close();
+
+      // A new situation while no mount was on screen, then a first visit to a
+      // surface that mounts late, as the shell attaches a surface before its
+      // scripts have run: the mount asks the dome at once.
+      reset();
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await leave(page);
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      await seedStatus(page, link());
+      await sleep(200);
+      let asksBefore = identities();
+      await page.evaluate(() => { window.__fx.addSurface('b', ['m3', 'm4']); window.__fx.showSurface('b'); });
+      await sleep(100);
+      // Two mounts at once: one identity request between them.
+      await page.evaluate(() => {
+        window.PADome.mountSection(document.getElementById('m3'), { section: 'probe' });
+        window.PADome.mountSection(document.getElementById('m4'), { section: 'probe' });
+      });
+      const lateMount = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      const lateSecond = await waitText(page, 'm4', (t) => t === 'section probe', 1000);
+      if (lateMount !== 'section probe' || lateSecond !== 'section probe' || identities() - asksBefore !== 1) {
+        bad.push(`first visit after a change away: "${lateMount}" / "${lateSecond}", ${identities() - asksBefore} identity ask(s)`);
+      }
+      await page.close();
+
+      // The same with a retry that came due while nothing was on screen.
+      reset();
+      dome.identityHang = true;
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t.startsWith('On the slip ring'), 3500);
+      await leave(page);
+      dome.identityHang = false;
+      await sleep(10500);
+      asksBefore = identities();
+      await page.evaluate(() => { window.__fx.addSurface('b', ['m3']); window.__fx.showSurface('b'); });
+      await sleep(100);
+      await mount(page, 'm3', { section: 'probe' }).catch(() => {});
+      const afterRetry = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      if (afterRetry !== 'section probe' || identities() - asksBefore !== 1) {
+        bad.push(`first visit after a retry came due away: "${afterRetry}", ${identities() - asksBefore} identity ask(s)`);
+      }
+      await page.close();
+
+      add('j', 'a left surface parks its mount; back, it shows the situation of that moment',
+        bad.length === 0, bad.join('; ') || 'link changed away, stream open, module loading, two surfaces, late first mounts');
+    }
+    // k
+    {
+      reset();
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link({ version: 'v1.12.0' }));
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      const asked = dome.requests.filter((u) => u.endsWith('/api/identity')).length;
+      // A frame without the version, then one with it empty: nothing changes.
+      await seedStatus(page, link({ version: undefined }));
+      await seedStatus(page, link({ version: '' }));
+      await sleep(300);
+      const quiet = (await log(page)).filter((e) => e.what === 'unmount').length;
+      dome.identity = { ...IDENTITY, version: 'v1.13.0' };
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      const until = Date.now() + 4000;
+      let mounts = [];
+      while (Date.now() < until) {
+        mounts = (await log(page)).filter((e) => e.what === 'mount');
+        if (mounts.length >= 2) break;
+        await sleep(50);
+      }
+      const reasked = dome.requests.filter((u) => u.endsWith('/api/identity')).length - asked;
+      const newUrls = dome.requests.filter((u) => u.includes('/body/') && u.endsWith('?v=v1.13.0'));
+      add('k', 'same dome, same address, new version: new identity, remounted from the new version\'s URLs',
+        quiet === 0 && reasked === 1 && mounts.length === 2 && newUrls.some((u) => u.includes('/body/probe.js')),
+        `${quiet} unmount(s) on an empty version; ${reasked} identity ask(s) after the new one; ${mounts.length} mount(s); new-version URLs ${newUrls.length}`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+
+  const width = Math.max(...rows.map((r) => r.what.length));
+  for (const r of rows) console.log(`${r.verdict.padEnd(4)}  ${r.id.padEnd(3)} ${r.what.padEnd(width)}  ${r.detail}`);
+  const failed = rows.filter((r) => r.verdict !== 'PASS').length;
+  console.log(`\n${rows.length - failed} of ${rows.length} rows PASS`);
+  process.exit(failed ? 1 : 0);
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

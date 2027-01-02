@@ -1,0 +1,227 @@
+// A body page and a dome on two origins, inside one browser context, for the
+// dome sections the body's pages load from the dome (#658, data/dome_loader.js).
+// Nothing reaches a droid.
+//
+//   body  http://body.fixture   data/ as the fixture server would serve it,
+//                               plus /dome-fixture.html, a bare page with two
+//                               mount points that loads status_stream.js and
+//                               the loader (?loader=0: without it). The body's status is handed in
+//                               with PAStatusStream.seed(): the page never
+//                               opens the body's own stream.
+//   dome  http://<DOME_IP>      GET /api/identity, /api/events and /body/...,
+//                               answered with Access-Control-Allow-Origin as
+//                               the dome answers the linked body. /body/shared/
+//                               is astropixels/web/shared/, /body/<name>.js is
+//                               a fixture section when one is given, else
+//                               astropixels/web/body/<name>.js.
+//
+// In the page: window.__fx.started counts the timers and listeners the page's
+// scripts started, window.__fx.streams lists every EventSource the page opened
+// ({ url, closed }), window.__fx.setHidden(bool) hides or shows the tab, and
+// window.__fx.addSurface()/showSurface() leave and return to a surface the way
+// the Operator Shell does.
+// A fixture section records its mounts and unmounts in window.__fx.log.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+const BODY = 'http://body.fixture';
+const DOME_IP = '10.0.0.50';
+const DOME = `http://${DOME_IP}`;
+
+const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link rel="stylesheet" href="/style.css"></head>
+<body data-page="a"><main class="page" data-surface="a"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
+<script src="/status_stream.js"></script>${withLoader ? '<script src="/dome_loader.js"></script>' : ''}</body></html>`;
+
+// What the page needs before any script: a visibility it can be told, and a
+// record of every EventSource opened and closed.
+const INIT = () => {
+  let hidden = false;
+  Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+  // What the page's scripts start while they load: timers and listeners.
+  const started = { timers: 0, listeners: 0 };
+  const nativeTimeout = window.setTimeout;
+  const nativeInterval = window.setInterval;
+  window.setTimeout = (...args) => { started.timers++; return nativeTimeout(...args); };
+  window.setInterval = (...args) => { started.timers++; return nativeInterval(...args); };
+  for (const target of [window, document]) {
+    const add = target.addEventListener.bind(target);
+    target.addEventListener = (...args) => { started.listeners++; return add(...args); };
+  }
+  const streams = [];
+  const Native = window.EventSource;
+  window.EventSource = class extends Native {
+    constructor(url, init) {
+      super(url, init);
+      this.__entry = { url: String(url), closed: false };
+      streams.push(this.__entry);
+    }
+    close() {
+      this.__entry.closed = true;
+      super.close();
+    }
+  };
+  window.__fx = {
+    started,
+    streams,
+    log: [],
+    setHidden(value) {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    // The Operator Shell's surface change (data/shell.js mount()): the surface
+    // on screen is taken out of the document and kept, then the next one's
+    // name goes on <body data-page> and its kept node goes back in. null is a
+    // surface with no mount at all.
+    surfaces: new Map(),
+    addSurface(name, ids) {
+      const main = document.createElement('main');
+      main.className = 'page';
+      main.dataset.surface = name;
+      ids.forEach((id) => {
+        const section = document.createElement('section');
+        section.id = id;
+        section.className = 'card';
+        main.append(section);
+      });
+      window.__fx.surfaces.set(name, main);
+    },
+    showSurface(name) {
+      const shown = document.querySelector('main[data-surface]');
+      if (shown) {
+        window.__fx.surfaces.set(shown.dataset.surface, shown);
+        shown.remove();
+      }
+      document.body.dataset.page = name || 'elsewhere';
+      const next = name ? window.__fx.surfaces.get(name) : null;
+      if (next) document.body.prepend(next);
+    },
+  };
+};
+
+// A section that records its life and, when told, holds the dome's stream.
+const fixtureSection = (name, { subscribe = false } = {}) => `(() => {
+  window.PADome.registerSection(${JSON.stringify(name)}, {
+    mount(el, ctx) {
+      el.textContent = 'section ' + ${JSON.stringify(name)};
+      const entry = { name: ${JSON.stringify(name)}, el: el.id, base: ctx.base, version: ctx.identity.version,
+        events: [] };
+      window.__fx.log.push({ what: 'mount', name: entry.name, el: el.id, base: ctx.base });
+      if (${subscribe}) {
+        el.__unsubscribe = ctx.events.subscribe('status', (type, payload) => {
+          window.__fx.log.push({ what: type, name: entry.name, el: el.id });
+        });
+      }
+      ctx.onDomeLost(() => window.__fx.log.push({ what: 'lost', name: entry.name, el: el.id }));
+    },
+    unmount(el) {
+      if (el.__unsubscribe) el.__unsubscribe();
+      window.__fx.log.push({ what: 'unmount', name: ${JSON.stringify(name)}, el: el.id });
+    },
+  });
+})();`;
+
+const IDENTITY = {
+  board: 'astropixels', firmware: 'protor2astropixels', version: 'v1.12.0+feat', provides: ['panels', 'holos', 'lights'],
+  shared: ['dome_words.js', 'dome_api.js'],
+};
+
+// A dome_link block of the body's /api/status.
+const link = (fields = {}) => ({
+  state: 'connected', transport: 'uart', firmware: 'protor2astropixels', serves_sections: true,
+  version: 'v1.12.0', wifi: 'ok', address: DOME_IP, address_age_ms: 100, wifiShare: 'idle', wifi_share_age_ms: 0,
+  ...fields,
+});
+
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript' };
+
+// Installs both origins on context. Returns the dome's controls: what it
+// answers (dome.identity, dome.identityHang, dome.eventsStatus, dome.sections,
+// dome.extraShared) and what it was asked (dome.requests, every request's URL
+// on any host but the body's).
+const installDomeFixture = async (context) => {
+  const dome = {
+    identity: { ...IDENTITY },
+    identityHang: false,
+    eventsStatus: 200,
+    sections: {},
+    extraShared: {},
+    requests: [],
+    hosts: new Set(),
+  };
+  context.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.origin !== BODY) {
+      dome.requests.push(request.url());
+      dome.hosts.add(url.origin);
+    }
+  });
+  const cors = { 'Access-Control-Allow-Origin': BODY, Vary: 'Origin' };
+  await context.route(`${BODY}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/dome-fixture.html') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
+    }
+    if (url.pathname.startsWith('/api/')) {
+      return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
+    }
+    const file = path.join(ROOT, 'data', url.pathname.slice(1));
+    if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'text/plain', body: fs.readFileSync(file) });
+  });
+  await context.route(`${DOME}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/api/identity') {
+      if (dome.identityHang) return undefined;  // never answered: the loader's own clock decides
+      return json(200, dome.identity);
+    }
+    if (url.pathname === '/api/events') {
+      if (dome.eventsStatus !== 200) return json(dome.eventsStatus, { ok: false, recognized: true, result: 'busy' });
+      // A long retry, so an ended body is not re-asked during the check.
+      const body = `retry: 600000\n\nevent: status\ndata: {"firmware":"protor2astropixels"}\n\n`;
+      return route.fulfill({ status: 200, headers: { ...cors, 'Cache-Control': 'no-cache' }, contentType: 'text/event-stream', body });
+    }
+    const js = (text) => route.fulfill({ status: 200, headers: cors, contentType: 'application/javascript', body: text });
+    if (url.pathname.startsWith('/body/shared/')) {
+      const name = url.pathname.slice('/body/shared/'.length);
+      if (dome.extraShared[name] !== undefined) return js(dome.extraShared[name]);
+      const file = path.join(ROOT, 'astropixels', 'web', 'shared', name);
+      if (fs.existsSync(file)) return js(fs.readFileSync(file, 'utf8'));
+    } else if (url.pathname.startsWith('/body/')) {
+      const name = url.pathname.slice('/body/'.length).replace(/\.js$/, '');
+      if (dome.sections[name] !== undefined) return js(dome.sections[name]);
+      const file = path.join(ROOT, 'astropixels', 'web', 'body', `${name}.js`);
+      if (fs.existsSync(file)) return js(fs.readFileSync(file, 'utf8'));
+    }
+    return json(404, { ok: false, recognized: false, result: 'unknown' });
+  });
+  return dome;
+};
+
+// A fresh page on the body's fixture page.
+// withLoader false serves the same page without data/dome_loader.js.
+const openBodyPage = async (context, { withLoader = true } = {}) => {
+  const tab = await context.newPage();
+  tab.__errors = [];
+  tab.on('pageerror', (error) => tab.__errors.push(String(error)));
+  await tab.addInitScript(INIT);
+  await tab.goto(`${BODY}/dome-fixture.html${withLoader ? '' : '?loader=0'}`);
+  return tab;
+};
+
+// The body's status, handed to the page as the shell's one read would be.
+const seedStatus = (page, domeLink) =>
+  page.evaluate((dl) => {
+    const status = { firmwareVersion: 'v1.12.0', estop: false };
+    if (dl !== null) status.dome_link = dl;
+    window.PAStatusStream.seed(status);
+  }, domeLink === undefined ? null : domeLink);
+
+const mountText = (page, id) => page.evaluate((el) => {
+  const node = document.getElementById(el);
+  return node.hidden ? '' : node.textContent.trim();
+}, id);
+
+module.exports = { BODY, DOME, DOME_IP, IDENTITY, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText };

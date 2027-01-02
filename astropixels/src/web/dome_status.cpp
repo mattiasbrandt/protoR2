@@ -60,7 +60,7 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         // domeLinkReadPaId()), so it needs no escaping.
         "\"bodyHost\":\"%.*s\",\"peerSource\":\"%s\",\"hbRxSerial\":%lu,\"hbRxUdp\":%lu,\"rxOverflow\":%lu,"
         "\"rxUnrecognised\":%lu,\"mdnsLookupFails\":%lu,\"txDropped\":%lu},\"cmd\":{\"badLine\":%lu},"
-        "\"wifiShare\":{\"received\":%lu,\"dropped\":%lu}}",
+        "\"wifiShare\":{\"received\":%lu,\"dropped\":%lu},\"web\":{\"originRefused\":%lu}}",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.firmwareVersion != nullptr ? in.firmwareVersion : "",
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
@@ -82,7 +82,8 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         (unsigned long)in.link.hbRxUdp, (unsigned long)in.link.rxOverflow,
         (unsigned long)in.link.rxUnrecognised, (unsigned long)in.link.mdnsLookupFails,
         (unsigned long)in.link.txDropped, (unsigned long)in.link.cmdBadLine,
-        (unsigned long)in.link.shareReceived, (unsigned long)in.link.shareDropped);
+        (unsigned long)in.link.shareReceived, (unsigned long)in.link.shareDropped,
+        (unsigned long)in.originRefused);
     if (written <= 0 || (size_t)written >= outSize) {
         out[0] = '\0';
         return false;

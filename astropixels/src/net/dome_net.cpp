@@ -615,13 +615,6 @@ void domeNetworkBegin() {
     }
 }
 
-void domeNetworkCurrentIp(char* out, size_t outSize) {
-    taskENTER_CRITICAL(&s_mux);
-    const uint32_t ip = domeNetCurrentIp(s_publishedState);
-    taskEXIT_CRITICAL(&s_mux);
-    domeIpFormat(ip, out, outSize);
-}
-
 void domeNetViewRead(DomeNetView* out) {
     taskENTER_CRITICAL(&s_mux);
     const DomeNetView saved = s_savedView;
