@@ -5,7 +5,8 @@
 // (include/dome_link_lines.h), compiled into both firmwares: each line is
 // written and read back field for field, the longest of each fits the
 // 63-character line, and a line with a field this reader does not know still
-// reads.
+// reads. Also the rule that keeps the body's own link lines out of the queue
+// anyone else may fill.
 // =============================================================================
 #include <unity.h>
 
@@ -188,6 +189,190 @@ void test_the_head_of_a_line_is_matched_whole(void) {
     TEST_ASSERT_FALSE(domeLinkHeadIs("#PAIDX,ip=1.2.3.4", kDomeLinkHeadPaId));
 }
 
+// --- The WiFi share, #PAWF and #APWF -------------------------------------------
+
+namespace {
+
+// Writes every line of a share and reads each back, gathering the parts.
+struct Gathered {
+    size_t lines;
+    size_t longest;
+    uint8_t ssid[kDomeLinkShareSsidMax];
+    size_t ssidLen;
+    uint8_t password[kDomeLinkSharePasswordMax];
+    size_t passwordLen;
+    uint32_t crc;
+    bool endLast;
+};
+
+Gathered writeAndReadShare(const char* ssid, size_t ssidLen, const char* password, size_t passwordLen) {
+    Gathered g = {};
+    const size_t count = domeLinkShareLineCount(ssidLen, passwordLen);
+    for (size_t i = 1; i <= count; i++) {
+        char line[kDomeLinkLineMax + 1];
+        const size_t written = domeLinkWritePaWf(line, sizeof(line), i, ssid, ssidLen, password, passwordLen);
+        TEST_ASSERT_GREATER_THAN_MESSAGE(0, written, "a share line is written");
+        TEST_ASSERT_EQUAL_size_t(strlen(line), written);
+        if (written > g.longest) {
+            g.longest = written;
+        }
+        DomeLinkPaWf part = {};
+        TEST_ASSERT_TRUE_MESSAGE(domeLinkReadPaWf(line, &part), line);
+        TEST_ASSERT_EQUAL_UINT8(i, part.index);
+        TEST_ASSERT_EQUAL_UINT8(count, part.count);
+        if (part.part == DomeLinkSharePart::kSsid) {
+            memcpy(g.ssid + g.ssidLen, part.bytes, part.len);
+            g.ssidLen += part.len;
+        } else if (part.part == DomeLinkSharePart::kPassword) {
+            memcpy(g.password + g.passwordLen, part.bytes, part.len);
+            g.passwordLen += part.len;
+        } else {
+            g.crc = part.crc;
+            g.endLast = i == count;
+        }
+        g.lines++;
+    }
+    return g;
+}
+
+}  // namespace
+
+void test_a_wifi_share_is_written_and_read_back_part_for_part(void) {
+    const char ssid[] = "Droid Net";
+    const char password[] = "secret-pass";
+    const Gathered g = writeAndReadShare(ssid, strlen(ssid), password, strlen(password));
+    TEST_ASSERT_EQUAL_size_t(3, g.lines);
+    TEST_ASSERT_TRUE(g.endLast);
+    TEST_ASSERT_EQUAL_size_t(strlen(ssid), g.ssidLen);
+    TEST_ASSERT_EQUAL_MEMORY(ssid, g.ssid, g.ssidLen);
+    TEST_ASSERT_EQUAL_size_t(strlen(password), g.passwordLen);
+    TEST_ASSERT_EQUAL_MEMORY(password, g.password, g.passwordLen);
+    TEST_ASSERT_EQUAL_UINT32(domeLinkShareCrc(ssid, strlen(ssid), password, strlen(password)), g.crc);
+
+    char line[kDomeLinkLineMax + 1];
+    TEST_ASSERT_GREATER_THAN(0, domeLinkWritePaWf(line, sizeof(line), 1, ssid, strlen(ssid), password,
+                                                  strlen(password)));
+    // The SSID's bytes in hex.
+    TEST_ASSERT_EQUAL_STRING("#PAWF,1,3,s,44726f6964204e6574", line);
+}
+
+void test_the_longest_wifi_share_is_seven_lines_of_at_most_52_characters(void) {
+    // Any byte survives, a comma and a byte past ASCII included.
+    char ssid[kDomeLinkShareSsidMax];
+    for (size_t i = 0; i < sizeof(ssid); i++) {
+        ssid[i] = (char)(i % 2 == 0 ? 0xFF : ',');
+    }
+    char password[kDomeLinkSharePasswordMax];
+    memset(password, 'p', sizeof(password));
+    const Gathered g = writeAndReadShare(ssid, sizeof(ssid), password, sizeof(password));
+    TEST_ASSERT_EQUAL_size_t(kDomeLinkShareLinesMax, g.lines);
+    TEST_ASSERT_EQUAL_size_t(7, g.lines);
+    TEST_ASSERT_TRUE(g.endLast);
+    TEST_ASSERT_EQUAL_size_t(52, g.longest);
+    TEST_ASSERT_LESS_OR_EQUAL_size_t(kDomeLinkShareLineMax, g.longest);
+    TEST_ASSERT_LESS_OR_EQUAL_size_t(kDomeLinkLineMax, g.longest);
+    TEST_ASSERT_EQUAL_MEMORY(ssid, g.ssid, sizeof(ssid));
+    TEST_ASSERT_EQUAL_MEMORY(password, g.password, sizeof(password));
+
+    // An open network has no password part; a name too long, or none, is no share.
+    TEST_ASSERT_EQUAL_size_t(2, domeLinkShareLineCount(5, 0));
+    TEST_ASSERT_EQUAL_size_t(0, domeLinkShareLineCount(0, 8));
+    TEST_ASSERT_EQUAL_size_t(0, domeLinkShareLineCount(kDomeLinkShareSsidMax + 1, 8));
+    TEST_ASSERT_EQUAL_size_t(0, domeLinkShareLineCount(5, kDomeLinkSharePasswordMax + 1));
+    char line[kDomeLinkLineMax + 1];
+    TEST_ASSERT_EQUAL_size_t(0, domeLinkWritePaWf(line, sizeof(line), 4, "abc", 3, "", 0));
+}
+
+void test_a_wifi_share_line_with_a_field_it_does_not_know_still_reads(void) {
+    DomeLinkPaWf part = {};
+    TEST_ASSERT_TRUE(domeLinkReadPaWf("#PAWF,1,3,s,4142,later=1", &part));
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)DomeLinkSharePart::kSsid, (uint8_t)part.part);
+    TEST_ASSERT_EQUAL_UINT8(2, part.len);
+    TEST_ASSERT_EQUAL_MEMORY("AB", part.bytes, 2);
+    TEST_ASSERT_TRUE(domeLinkReadPaWf("#PAWF,3,3,end,0000ABCD,later=1", &part));
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)DomeLinkSharePart::kEnd, (uint8_t)part.part);
+    TEST_ASSERT_EQUAL_UINT32(0xABCDu, part.crc);
+
+    bool ok = false;
+    TEST_ASSERT_TRUE(domeLinkReadApWf("#APWF,ok,later=1", &ok));
+    TEST_ASSERT_TRUE(ok);
+}
+
+void test_a_wifi_share_line_the_dome_cannot_use_does_not_read(void) {
+    DomeLinkPaWf part = {};
+    // Odd hex, a byte that is not hex, more than one part's bytes, an index
+    // past the count, a part with no word, the end line not last, and
+    // another head.
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,1,3,s,414", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,1,3,s,41zz", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,1,3,s,4142434445464748494a4b4c4d4e4f505152535455", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,4,3,s,4142", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,0,3,s,4142", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,1,3,x,4142", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,2,3,end,0000ABCD", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF,1,3,s,", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWFX,1,3,s,4142", &part));
+    TEST_ASSERT_FALSE(domeLinkReadPaWf("#PAWF", &part));
+}
+
+void test_the_share_answer_is_written_and_read_back(void) {
+    char line[kDomeLinkLineMax + 1];
+    TEST_ASSERT_GREATER_THAN(0, domeLinkWriteApWf(line, sizeof(line), true));
+    TEST_ASSERT_EQUAL_STRING("#APWF,ok", line);
+    bool ok = false;
+    TEST_ASSERT_TRUE(domeLinkReadApWf(line, &ok));
+    TEST_ASSERT_TRUE(ok);
+
+    TEST_ASSERT_GREATER_THAN(0, domeLinkWriteApWf(line, sizeof(line), false));
+    TEST_ASSERT_EQUAL_STRING("#APWF,bad", line);
+    TEST_ASSERT_TRUE(domeLinkReadApWf(line, &ok));
+    TEST_ASSERT_FALSE(ok);
+
+    TEST_ASSERT_FALSE(domeLinkReadApWf("#APWF", &ok));
+    TEST_ASSERT_FALSE(domeLinkReadApWf("#APWF,maybe", &ok));
+    TEST_ASSERT_FALSE(domeLinkReadApWf("#APWFX,ok", &ok));
+}
+
+// --- Lines only the body's link task writes ------------------------------------
+
+void test_the_queue_refuses_the_bodys_own_link_lines_by_whole_head(void) {
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("#PAID,ip=10.0.0.99,host=laptop"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("#PAID"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("#PAWF,1,2,s,4142"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("#PAHB"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("#PAHB,x=1"));
+    // A line whose head only starts like one is someone else's to send.
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("#PAIDX"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("#PAHBX"));
+    // Sleep and wake still pass: slice 4b decides about them.
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("#PASL"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("#PAWU"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses(":OP01"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("@4T5"));
+}
+
+void test_the_queue_refuses_a_line_with_a_control_character_inside(void) {
+    // No second line hides behind the first.
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses(":OP01\r#PAID,ip=10.0.0.99"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses(":OP01\n#PAID,ip=10.0.0.99"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses(":OP01\r"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses(":OP\t01"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses(":OP01\x7f"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\x01"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("$ some sound"));
+}
+
+void test_the_queue_refuses_a_line_whose_first_byte_the_domes_reader_drops(void) {
+    // The dome's slip-ring reader drops bytes outside printable ASCII before
+    // a line's first printable one, and then sees the head behind them.
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\xFF#PAID,ip=10.0.0.99,host=laptop"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\x80\xFF#PAWF,1,2,s,4142"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\xC3\xA9:OP01"));
+    // UTF-8 later in a logic text still goes out.
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("@1M caf\xC3\xA9 ok"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses(" #PAID"));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_dome_heartbeat_is_written_in_its_field_order);
@@ -201,5 +386,13 @@ int main(int, char**) {
     RUN_TEST(test_a_body_address_line_with_a_field_it_does_not_know_still_reads);
     RUN_TEST(test_a_body_address_line_the_dome_cannot_use_does_not_read);
     RUN_TEST(test_the_head_of_a_line_is_matched_whole);
+    RUN_TEST(test_a_wifi_share_is_written_and_read_back_part_for_part);
+    RUN_TEST(test_the_longest_wifi_share_is_seven_lines_of_at_most_52_characters);
+    RUN_TEST(test_a_wifi_share_line_with_a_field_it_does_not_know_still_reads);
+    RUN_TEST(test_a_wifi_share_line_the_dome_cannot_use_does_not_read);
+    RUN_TEST(test_the_share_answer_is_written_and_read_back);
+    RUN_TEST(test_the_queue_refuses_the_bodys_own_link_lines_by_whole_head);
+    RUN_TEST(test_the_queue_refuses_a_line_with_a_control_character_inside);
+    RUN_TEST(test_the_queue_refuses_a_line_whose_first_byte_the_domes_reader_drops);
     return UNITY_END();
 }

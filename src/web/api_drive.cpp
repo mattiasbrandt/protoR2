@@ -38,6 +38,7 @@
 #include "config_cache.h"
 #include "config_store.h"  // saveConfigToNvs()
 #include "dome_link.h"
+#include "dome_link_lines.h"        // domeLinkQueueRefuses()
 #include "dome_rotation_member.h"   // domeRotationBoundIsSyren() - the SyRen sharing the drive wire
 #include "dome_turn_calibration.h"  // domeTurnCalibrationOf() - is the full turn recorded
 #include "drive_arbiter.h"
@@ -568,6 +569,15 @@ void handleDomeCmdPost(WebRequest& req) {
     }
     if (strlen(raw) > 127) {
         webSendJsonError(req, 400, "cmd too long (max 127)");
+        return;
+    }
+    // A line the dome would take as the body's own link line, or one that
+    // hides a second line behind a control character: only the body's link
+    // task writes those (domeLinkQueueRefuses(), include/dome_link_lines.h).
+    // Asked here, before anything runs, so the answer is a 400 and not the
+    // queue's 503.
+    if (domeLinkQueueRefuses(raw)) {
+        webSendJsonError(req, 400, "cmd is a protoR2link line or holds a control character");
         return;
     }
     if (strncmp(raw, "DM:", 3) == 0) {

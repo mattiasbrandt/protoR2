@@ -46,4 +46,9 @@ bool networkManagerStationConnected() {
     return false;
 }
 
+// No network backend, so no address.
+uint32_t networkManagerOwnIpV4() {
+    return 0;
+}
+
 #endif  // !PA_CAP_NATIVE_WIFI && !PA_CAP_HOSTED_WIFI

@@ -74,6 +74,16 @@ void domeLineReaderDropLeadingNoise(DomeLineReader& reader) {
     reader.dropLeadingNoise = true;
 }
 
+void domeLineReaderWipe(DomeLineReader& reader) {
+    volatile char* p = reader.line;
+    for (size_t i = 0; i < sizeof(reader.line); i++) {
+        p[i] = '\0';
+    }
+    reader.len = 0;
+    reader.overlong = false;
+    reader.refused = false;
+}
+
 uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, DomeLineSink sink, void* ctx) {
     DomeLineReader reader = {};
     uint32_t overflows = 0;
@@ -109,6 +119,7 @@ uint32_t domeLinePacketSplit(const uint8_t* data, size_t len, bool mayBeCut, Dom
             }
         }
     }
+    domeLineReaderWipe(reader);
     return overflows;
 }
 

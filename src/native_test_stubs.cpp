@@ -86,6 +86,26 @@ char g_test_marcduino_last_line[32] = {};
 
 bool domeConnected() { return g_test_dome_connected; }
 
+#include "dome_link.h"  // declares what DomeLinkTask knows of the dome, and the share it keeps
+bool g_test_dome_peer_takes_line = false;
+unsigned g_test_dome_share_requests = 0;
+DomeWifiShare g_test_dome_share = {};
+bool domeLinkPeerTakesLine(DomePeerLine) { return g_test_dome_peer_takes_line; }
+void domeLinkPeerRead(DomePeerView* out) {
+    if (out != nullptr) {
+        *out = DomePeerView{};
+    }
+}
+bool domeLinkWifiShareRequest() {
+    g_test_dome_share_requests++;
+    return true;
+}
+void domeLinkWifiShareRead(DomeWifiShare* out) {
+    if (out != nullptr) {
+        *out = g_test_dome_share;
+    }
+}
+
 // sequence_dispatcher.cpp needs domeQueueTx, and Command Ownership's forward
 // (include/marcduino_router.h) is asserted through it: it records the line it
 // was handed and refuses when g_test_dome_tx_ok says so (#449). The sequence
@@ -94,9 +114,12 @@ bool domeConnected() { return g_test_dome_connected; }
 // sibling audio command queue stubs, #258 - it used to be this unconditional
 // no-op, which left g_test_audio_dollar_calls/g_test_audio_last_dollar
 // declared but never written by anything.
+#include "dome_link_lines.h"  // domeLinkQueueRefuses()
 #include "dome_tx_halt.h"
+// The refusal is the firmware's own rule (include/dome_link_lines.h), so a
+// test drives the rule src/tasks/dome_link.cpp runs.
 static bool domeQueueTxAs(const char* cmd, uint8_t origin) {
-    if (!g_test_dome_tx_ok) {
+    if (!g_test_dome_tx_ok || domeLinkQueueRefuses(cmd)) {
         return false;
     }
     g_test_dome_tx_calls++;
@@ -282,6 +305,9 @@ void marcduinoTestHooksReset() {
     g_test_marcduino_body_outcome = MarcduinoBodyOutcome::Applied;
     g_test_marcduino_last_line[0] = '\0';
     g_test_marcduino_calls = 0;
+    g_test_dome_peer_takes_line = false;
+    g_test_dome_share_requests = 0;
+    g_test_dome_share = DomeWifiShare{};
 }
 
 #include "mood.h"

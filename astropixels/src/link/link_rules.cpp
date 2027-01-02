@@ -130,6 +130,23 @@ DomeBodyLinkActions domeBodyLinkStep(DomeBodyLinkState& s, const DomeBodyLinkInp
     } else {
         a.shown = DOME_LINK_TRANSPORT_DISCONNECTED;
     }
+
+    // One of the dome's own lines, after the heartbeat, on the shown
+    // transport. On the slip ring it waits for room as the heartbeat does, so
+    // the write never waits on the UART's FIFO.
+    if (in.queuedLine) {
+        if (a.shown == DOME_LINK_TRANSPORT_UART) {
+            const int32_t nowOnWireMs = (int32_t)(s.serialBusyUntilMs - in.nowMs);
+            if (nowOnWireMs <= (int32_t)kDomeSerialLineMs) {
+                a.sendQueued = DomeLinkSendRoute::kSerial;
+                s.serialBusyUntilMs = (nowOnWireMs > 0 ? s.serialBusyUntilMs : in.nowMs) + kDomeSerialLineMs;
+            }
+        } else if (a.shown == DOME_LINK_TRANSPORT_WIFI && in.wifiUp && a.udpPeerIp != 0) {
+            a.sendQueued = DomeLinkSendRoute::kUdp;
+        } else {
+            a.sendQueued = DomeLinkSendRoute::kDrop;
+        }
+    }
     return a;
 }
 

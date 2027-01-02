@@ -23,6 +23,7 @@
 #include <string.h>  // strlen
 
 #include "dome_link.h"            // domeConnected(), domeQueueTx()
+#include "dome_link_lines.h"      // domeLinkQueueRefuses()
 #include "dome_rx_parser.h"       // executeMarcduinoBodyCommand()
 #include "logging.h"
 #include "marcduino_ownership.h"  // marcduinoCommandOwner(), MarcduinoRouteOutcome
@@ -105,6 +106,11 @@ inline MarcduinoRouteOutcome marcduinoForwardToDome(const char* line) {
     MarcduinoRouteOutcome outcome = MarcduinoRouteOutcome::Forwarded;
     if (!marcduinoLineFitsDomeTx(line)) {
         outcome = MarcduinoRouteOutcome::LineTooLong;
+    } else if (domeLinkQueueRefuses(line)) {
+        // The body's own link line, or a line with a control character in
+        // it: domeQueueTx() refuses it, and the route says so rather than
+        // calling it a full queue.
+        outcome = MarcduinoRouteOutcome::NotRun;
     } else if (!domeConnected()) {
         outcome = MarcduinoRouteOutcome::DomeLinkDown;
     } else if (!domeQueueTx(line)) {

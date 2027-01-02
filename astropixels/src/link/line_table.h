@@ -6,9 +6,9 @@
 // whose head is the line's whole head (include/dome_link_lines.h
 // domeLinkHeadIs()); a line no row takes answers `unknown`.
 //
-// This file registers the link's own rows: #PAHB and #PAID. Later slices add
-// their rows to kDomeLineRows (the light rows, then the whole command table),
-// without moving these.
+// This file registers the link's own rows: #PAHB, #PAID and #PAWF. Later
+// slices add their rows to kDomeLineRows (the light rows, then the whole
+// command table), without moving these.
 //
 // Where a handler runs: on the task that handed the line in, the link task for
 // the slip ring, UDP and USB, a web server task for POST /api/cmd, which needs
@@ -17,7 +17,9 @@
 // owner loop's queue and answers from whether that queue took it. What the
 // link's own rows change, they write into DomeLineEffects for the link task to
 // apply, and they change it only for a line from the slip ring or UDP, which
-// only the link task hands in.
+// only the link task hands in. The #PAWF row is the one that also writes its
+// own state: the WiFi share's assembly in DomeLineContext::share, the link
+// task's, which only a slip-ring line reaches.
 // =============================================================================
 #pragma once
 
@@ -26,6 +28,7 @@
 
 #include "dome_result.h"
 #include "link_rules.h"
+#include "wifi_share.h"
 
 struct DomeLineAnswer {
     DomeResult result;
@@ -40,6 +43,9 @@ struct DomeLineEffects {
     bool bodyAddress;      // a #PAID from the linked body
     uint32_t bodyIp;
     char bodyHost[kDomeLinkHostMax + 1];
+    bool shareComplete;    // a whole WiFi share is in DomeLineContext::share
+    bool shareDropped;     // a WiFi share was dropped: answer #APWF,bad
+    bool wipeLine;         // the line was a #PAWF: wipe every copy of it
 };
 
 struct DomeLineContext {
@@ -47,6 +53,10 @@ struct DomeLineContext {
     bool fromBody;         // domeLineFromBody(), decided before the hand-off
     uint32_t senderIp;     // UDP and /api/cmd; 0 where there is none, or it is not known
     DomeLineEffects* effects;
+    uint32_t nowMs;
+    // The WiFi share's assembly, the link task's; null for POST /api/cmd,
+    // which can never carry a share.
+    DomeWifiShareAssembly* share;
 };
 
 using DomeLineRowHandler = DomeLineAnswer (*)(const DomeLineContext& ctx, const char* line);

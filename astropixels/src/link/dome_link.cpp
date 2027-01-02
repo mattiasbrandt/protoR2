@@ -20,6 +20,7 @@
 #include "board_lane_wire.h"
 #include "line_reader.h"
 #include "logging.h"
+#include "wifi_share.h"
 
 #ifndef PA_FIRMWARE_VERSION
 #define PA_FIRMWARE_VERSION "v0.0.0-dev"
@@ -52,6 +53,8 @@ constexpr uint32_t kDomeUdpRetryMs = 1000;
 // A line no row takes is logged by its head alone, up to its first ',' and at
 // most this long: a later line may carry a secret in its fields.
 constexpr size_t kDomeUnknownHeadLogMax = 8;
+// The dome's own lines waiting for the body (domeLinkSend()): one goes a pass.
+constexpr size_t kDomeSendQueueDepth = 4;
 
 HardwareSerial& s_slipRing = Serial2;
 
@@ -76,6 +79,14 @@ DomeLinkShared s_shared = {};
 std::atomic<uint32_t> s_rxOverflow{0};
 std::atomic<uint32_t> s_rxUnrecognised{0};
 std::atomic<uint32_t> s_cmdBadLine{0};
+std::atomic<uint32_t> s_txDropped{0};
+std::atomic<uint32_t> s_shareReceived{0};
+std::atomic<uint32_t> s_shareDropped{0};
+
+// domeLinkSend()'s queue: any task puts, the link task takes. Under s_mux.
+char s_sendQueue[kDomeSendQueueDepth][kDomeLinkLineMax + 1];
+uint8_t s_sendHead = 0;
+uint8_t s_sendCount = 0;
 
 // Owned by the link task.
 DomeBodyLinkState s_step = {};
@@ -91,6 +102,13 @@ uint32_t s_lookupAnswersSeen = 0;
 bool s_passSerialHb = false;
 bool s_passUdpHb = false;
 uint32_t s_passUdpSender = 0;
+// The WiFi share from the body (wifi_share.h), and the shares handed to the
+// network task against those answered, so each answer is its own share's.
+DomeWifiShareAssembly s_share = {};
+uint32_t s_sharesHanded = 0;
+uint32_t s_sharesAnswered = 0;
+// A line of this pass's UDP packet was a #PAWF: the packet is wiped.
+bool s_packetHeldShare = false;
 
 uint32_t paidIpNow() {
     taskENTER_CRITICAL(&s_mux);
@@ -111,6 +129,59 @@ void noteUnrecognised(DomeLineSource source, const char* line) {
     PA_LOG_DEBUG(TAG, "unrecognised line (%u): %.*s", (unsigned)source, (int)head, line);
 }
 
+void answerShare(bool ok) {
+    char line[kDomeLinkLineMax + 1];
+    if (domeLinkWriteApWf(line, sizeof(line), ok) > 0) {
+        domeLinkSend(line);
+    }
+    if (ok) {
+        s_shareReceived.fetch_add(1, std::memory_order_relaxed);
+        PA_LOG_INFO(TAG, "WiFi settings received from the body");
+    } else {
+        s_shareDropped.fetch_add(1, std::memory_order_relaxed);
+        PA_LOG_WARN(TAG, "WiFi settings from the body dropped");
+    }
+}
+
+// A whole share to the network task, and every copy here wiped. Out of line:
+// the save's change is on this frame only while it is handed over.
+__attribute__((noinline)) void handShareOver() {
+    DomeNetChange change;
+    domeWifiShareChangeOf(s_share, &change);
+    domeWifiShareAssemblyWipe(s_share);
+    const bool taken = domeNetShareSave(change);
+    domeWipe(&change, sizeof(change));
+    if (taken) {
+        s_sharesHanded++;
+    } else {
+        answerShare(false);
+    }
+}
+
+// The link pass: a share that stopped coming is dropped, and each share handed
+// over is answered once the network task has written it. The network task
+// counts only the shares it took from the link, so its done count runs level
+// with s_sharesHanded, and an answer is sent for each share done that is not
+// answered yet, oldest first.
+//
+// Each answer reads the one `stored` the network task publishes, its last
+// share's. When two shares finish in one pass of this task, both answers carry
+// the later share's outcome; the body, which waits only for the share it sent
+// last, takes the first of them as that share's and ignores the second
+// (include/dome_wifi_share.h domeWifiShareAnswer()), so it still sees the
+// right outcome.
+void sharePass(uint32_t nowMs) {
+    if (domeWifiShareExpire(s_share, nowMs)) {
+        answerShare(false);
+    }
+    DomeNetShareResult result;
+    domeNetShareResultRead(&result);
+    while (s_sharesAnswered != s_sharesHanded && s_sharesAnswered != result.done) {
+        s_sharesAnswered++;
+        answerShare(result.stored);
+    }
+}
+
 // What the link's rows found, applied on the link task.
 void applyEffects(const DomeLineEffects& fx) {
     if (fx.serialHb) {
@@ -119,6 +190,11 @@ void applyEffects(const DomeLineEffects& fx) {
     if (fx.udpHb) {
         s_passUdpHb = true;
         s_passUdpSender = fx.udpSenderIp;
+    }
+    if (fx.shareComplete) {
+        handShareOver();
+    } else if (fx.shareDropped) {
+        answerShare(false);
     }
     taskENTER_CRITICAL(&s_mux);
     if (fx.serialHb) {
@@ -135,8 +211,10 @@ void applyEffects(const DomeLineEffects& fx) {
     taskEXIT_CRITICAL(&s_mux);
 }
 
-// One line from the slip ring, UDP or USB, on the link task.
-void submitOnLink(DomeLineSource source, uint32_t senderIp, const char* line, uint32_t nowMs,
+// One line from the slip ring, UDP or USB, on the link task. True when it was
+// a #PAWF line, whose every copy the caller wipes: a share line carries the
+// body's WiFi password, whatever became of it.
+bool submitOnLink(DomeLineSource source, uint32_t senderIp, const char* line, uint32_t nowMs,
                   uint32_t manualBodyIp) {
     // A #PAHB earlier in this pass already counts: the body sends its #PAID
     // straight after the heartbeat it answers.
@@ -144,25 +222,35 @@ void submitOnLink(DomeLineSource source, uint32_t senderIp, const char* line, ui
     DomeLineEffects fx = {};
     const DomeLineContext ctx = {source,
                                  domeLineFromBody(source, senderIp, serialFresh, paidIpNow(), manualBodyIp),
-                                 senderIp, &fx};
+                                 senderIp,
+                                 &fx,
+                                 nowMs,
+                                 &s_share};
     const DomeLineAnswer answer = domeLineDispatch(kDomeLineRows, kDomeLineRowCount, ctx, line);
     if (answer.result == DomeResult::kUnknown) {
         noteUnrecognised(source, line);
     }
     applyEffects(fx);
+    return fx.wipeLine;
 }
 
 void readSlipRing(uint32_t nowMs, uint32_t manualBodyIp) {
     for (int i = 0; i < kDomeStreamBytesPerPass && s_slipRing.available() > 0; i++) {
         switch (domeLineReaderPut(s_serialReader, (char)s_slipRing.read())) {
             case DomeLineFeed::kLine:
-                submitOnLink(DomeLineSource::kSerial, 0, s_serialReader.line, nowMs, manualBodyIp);
+                if (submitOnLink(DomeLineSource::kSerial, 0, s_serialReader.line, nowMs, manualBodyIp)) {
+                    domeLineReaderWipe(s_serialReader);
+                }
                 break;
+            // A line dropped whole may be share lines run together by a lost
+            // line end: what the reader kept of it goes too.
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_serialReader);
                 break;
             case DomeLineFeed::kRefused:
                 s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_serialReader);
                 break;
             case DomeLineFeed::kNone:
                 break;
@@ -175,16 +263,22 @@ void readUsb(uint32_t nowMs, uint32_t manualBodyIp) {
         switch (domeLineReaderPut(s_usbReader, (char)Serial.read())) {
             case DomeLineFeed::kLine:
                 if (domeUsbLineTaken(s_usbReader.line)) {
-                    submitOnLink(DomeLineSource::kUsb, 0, s_usbReader.line, nowMs, manualBodyIp);
+                    if (submitOnLink(DomeLineSource::kUsb, 0, s_usbReader.line, nowMs, manualBodyIp)) {
+                        domeLineReaderWipe(s_usbReader);
+                    }
                 } else {
                     noteUnrecognised(DomeLineSource::kUsb, s_usbReader.line);
                 }
                 break;
+            // A line dropped whole may be share lines run together by a lost
+            // line end: what the reader kept of it goes too.
             case DomeLineFeed::kOverflow:
                 s_rxOverflow.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_usbReader);
                 break;
             case DomeLineFeed::kRefused:
                 s_rxUnrecognised.fetch_add(1, std::memory_order_relaxed);
+                domeLineReaderWipe(s_usbReader);
                 break;
             case DomeLineFeed::kNone:
                 break;
@@ -242,7 +336,9 @@ struct UdpPacketContext {
 
 void udpLine(const char* line, void* ctx) {
     const UdpPacketContext* c = static_cast<const UdpPacketContext*>(ctx);
-    submitOnLink(DomeLineSource::kUdp, c->senderIp, line, c->nowMs, c->manualBodyIp);
+    if (submitOnLink(DomeLineSource::kUdp, c->senderIp, line, c->nowMs, c->manualBodyIp)) {
+        s_packetHeldShare = true;
+    }
 }
 
 void readUdp(uint32_t nowMs, uint32_t manualBodyIp) {
@@ -261,10 +357,14 @@ void readUdp(uint32_t nowMs, uint32_t manualBodyIp) {
             return;
         }
         UdpPacketContext ctx = {ntohl(from.sin_addr.s_addr), nowMs, manualBodyIp};
+        s_packetHeldShare = false;
         const uint32_t dropped =
             domeLinePacketSplit(s_packet, (size_t)n, (size_t)n == sizeof(s_packet), udpLine, &ctx);
         if (dropped > 0) {
             s_rxOverflow.fetch_add(dropped, std::memory_order_relaxed);
+        }
+        if (s_packetHeldShare) {
+            domeWipe(s_packet, sizeof(s_packet));
         }
     }
 }
@@ -274,9 +374,9 @@ void sendSerial(const char* line, size_t len) {
     s_slipRing.write('\r');
 }
 
-void sendUdp(uint32_t peerIp, const char* line, size_t len) {
+bool sendUdp(uint32_t peerIp, const char* line, size_t len) {
     if (s_udp < 0) {
-        return;
+        return false;
     }
     char packet[kDomeLinkLineMax + 2];
     memcpy(packet, line, len);
@@ -287,8 +387,43 @@ void sendUdp(uint32_t peerIp, const char* line, size_t len) {
     to.sin_addr.s_addr = htonl(peerIp);
     if (sendto(s_udp, packet, len + 1, 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) < 0) {
         // A network fault: the next beat tries again, and the shown transport
-        // says what the body hears.
-        PA_LOG_DEBUG(TAG, "UDP heartbeat not sent (errno %d)", errno);
+        // says what the body hears. A dome line sent here is not sent again,
+        // and its caller counts it.
+        PA_LOG_DEBUG(TAG, "UDP line not sent (errno %d)", errno);
+        return false;
+    }
+    return true;
+}
+
+// The first line domeLinkSend() holds, where the step sends it.
+void sendQueuedLine(const DomeBodyLinkActions& a) {
+    char line[kDomeLinkLineMax + 1];
+    taskENTER_CRITICAL(&s_mux);
+    const bool have = s_sendCount > 0;
+    if (have) {
+        memcpy(line, s_sendQueue[s_sendHead], sizeof(line));
+        s_sendHead = (uint8_t)((s_sendHead + 1) % kDomeSendQueueDepth);
+        s_sendCount--;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (!have) {
+        return;
+    }
+    const size_t len = strnlen(line, kDomeLinkLineMax);
+    switch (a.sendQueued) {
+        case DomeLinkSendRoute::kSerial:
+            sendSerial(line, len);
+            break;
+        case DomeLinkSendRoute::kUdp:
+            if (!sendUdp(a.udpPeerIp, line, len)) {
+                s_txDropped.fetch_add(1, std::memory_order_relaxed);
+            }
+            break;
+        case DomeLinkSendRoute::kDrop:
+            s_txDropped.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case DomeLinkSendRoute::kNone:
+            break;
     }
 }
 
@@ -346,6 +481,9 @@ void linkPass(uint32_t nowMs) {
     in.manualBodyIp = net.bodyIp;
     in.paidBodyIp = paidIpNow();
     in.mdnsAnswerIp = answered ? lookups.answerIp : 0;
+    taskENTER_CRITICAL(&s_mux);
+    in.queuedLine = s_sendCount > 0;
+    taskEXIT_CRITICAL(&s_mux);
     const DomeLinkTransport before = s_shared.shown;
     const DomeBodyLinkActions a = domeBodyLinkStep(s_step, in);
 
@@ -360,9 +498,13 @@ void linkPass(uint32_t nowMs) {
             sendUdp(a.udpPeerIp, line, len);
         }
     }
+    if (a.sendQueued != DomeLinkSendRoute::kNone) {
+        sendQueuedLine(a);
+    }
     if (a.lookupDue) {
         domeNetMdnsLookupRequest(a.lookupName);
     }
+    sharePass(in.nowMs);
     publish(a);
     logTransportChange(before, a.shown);
 }
@@ -406,6 +548,9 @@ void domeLinkStatusRead(DomeLinkStatus* out) {
     st.rxOverflow = s_rxOverflow.load(std::memory_order_relaxed);
     st.rxUnrecognised = s_rxUnrecognised.load(std::memory_order_relaxed);
     st.cmdBadLine = s_cmdBadLine.load(std::memory_order_relaxed);
+    st.txDropped = s_txDropped.load(std::memory_order_relaxed);
+    st.shareReceived = s_shareReceived.load(std::memory_order_relaxed);
+    st.shareDropped = s_shareDropped.load(std::memory_order_relaxed);
     st.mdnsLookupFails = lookups.fails;
     *out = st;
 }
@@ -421,8 +566,9 @@ DomeLineAnswer domeLinkSubmitFromWeb(const char* line, uint32_t senderIp) {
     taskEXIT_CRITICAL(&s_mux);
     const bool fromBody = domeLineFromBody(DomeLineSource::kApiCmd, senderIp,
                                            domeBodyLinkSerialFresh(serial, millis()), paidIp, net.bodyIp);
-    // The link's rows change nothing for a line from here (line_table.h), so
-    // these effects stay empty and are not applied.
+    // The link's rows change nothing for a line from here (line_table.h): a
+    // #PAWF is blocked and only marks wipeLine, and the route wipes its copy
+    // of every line (cmd_route.cpp). So these effects are not applied.
     DomeLineEffects fx = {};
     const DomeLineContext ctx = {DomeLineSource::kApiCmd, fromBody, senderIp, &fx};
     const DomeLineAnswer answer = domeLineDispatch(kDomeLineRows, kDomeLineRowCount, ctx, line);
@@ -434,4 +580,24 @@ DomeLineAnswer domeLinkSubmitFromWeb(const char* line, uint32_t senderIp) {
 
 void domeLinkCountBadCmd() {
     s_cmdBadLine.fetch_add(1, std::memory_order_relaxed);
+}
+
+bool domeLinkSend(const char* line) {
+    if (line == nullptr || line[0] == '\0' || strlen(line) > kDomeLinkLineMax) {
+        s_txDropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    taskENTER_CRITICAL(&s_mux);
+    const bool room = s_sendCount < kDomeSendQueueDepth;
+    if (room) {
+        const uint8_t slot = (uint8_t)((s_sendHead + s_sendCount) % kDomeSendQueueDepth);
+        strncpy(s_sendQueue[slot], line, kDomeLinkLineMax);
+        s_sendQueue[slot][kDomeLinkLineMax] = '\0';
+        s_sendCount++;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (!room) {
+        s_txDropped.fetch_add(1, std::memory_order_relaxed);
+    }
+    return room;
 }

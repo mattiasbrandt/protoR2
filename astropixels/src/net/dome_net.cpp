@@ -108,6 +108,10 @@ uint32_t s_joinAtMs = 0;
 bool s_lookupAsked = false;
 char s_lookupName[kDomeMdnsLookupNameMax + 1] = {};
 DomeNetLookups s_lookups = {};
+// The body's WiFi share, waiting for the network task, and how the last ended.
+bool s_sharePending = false;
+DomeNetChange s_share = {};
+DomeNetShareResult s_shareResult = {};
 
 // Owned by the network task.
 DomeNetState s_state = {};
@@ -490,6 +494,29 @@ void logErrorChange(DomeWifiError before) {
     PA_LOG_WARN(TAG, "joining the network failed: %s", text);
 }
 
+// The body's WiFi share, stored as a save would store it, and its copies
+// wiped: the slot, and the one taken out of it.
+void sharePass() {
+    DomeNetChange change;
+    taskENTER_CRITICAL(&s_mux);
+    const bool pending = s_sharePending;
+    if (pending) {
+        change = s_share;
+        s_sharePending = false;
+        domeWipe(&s_share, sizeof(s_share));
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (!pending) {
+        return;
+    }
+    const bool stored = domeNetSaveAndJoin(change) == DomeResult::kOk;
+    domeWipe(&change, sizeof(change));
+    taskENTER_CRITICAL(&s_mux);
+    s_shareResult.done++;
+    s_shareResult.stored = stored;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
 void netTask(void*) {
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
@@ -515,6 +542,7 @@ void netTask(void*) {
             joinSaved(nowMs);
         }
 
+        sharePass();
         scanPass(nowMs);
         lookupPass();
 
@@ -680,4 +708,21 @@ DomeResult domeNetSaveAndJoin(const DomeNetChange& change) {
     }
     PA_LOG_INFO(TAG, "WiFi settings saved");
     return DomeResult::kOk;
+}
+
+bool domeNetShareSave(const DomeNetChange& change) {
+    taskENTER_CRITICAL(&s_mux);
+    const bool taken = !s_sharePending;
+    if (taken) {
+        s_share = change;
+        s_sharePending = true;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    return taken;
+}
+
+void domeNetShareResultRead(DomeNetShareResult* out) {
+    taskENTER_CRITICAL(&s_mux);
+    *out = s_shareResult;
+    taskEXIT_CRITICAL(&s_mux);
 }

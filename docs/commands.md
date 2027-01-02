@@ -85,7 +85,10 @@ Sleep guard:
 
 Recognized line families from dome ingress:
 
-- Heartbeat (`MD_DOME_HB`)
+- The dome's own link lines (`include/dome_link_rx.h`), never counted unknown:
+  - the heartbeat, `#APHB` bare or with its fields (`fw`, `v`, `w`, `ip`)
+  - `#APST`, the dome's Stop: the same stop as `POST /api/seq/stop`
+  - `#APWF,ok` and `#APWF,bad`, the answer to a WiFi share, from the slip ring only
 - Mood aliases: `:SE10`, `:SE11`, `:SE13`, `:SE14`
 - Sequence control lines:
   - `dome=seqon,<seconds>`

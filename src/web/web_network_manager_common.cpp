@@ -11,6 +11,7 @@
 #if PA_CAP_NATIVE_WIFI || PA_CAP_HOSTED_WIFI
 
 #include "../../include/api_status.h"
+#include "../../include/dome_link_lines.h"  // domeLinkIpPack(), the packing networkManagerOwnIpV4() answers in
 #include "../../include/logging.h"
 #include "../../include/web_server.h"
 
@@ -119,19 +120,38 @@ WifiConnectivityStatus wifiNetworkManagerQueryConnectivityCommon() {
     return result;
 }
 
+// The addresses networkManagerOwnIpV4() answers from, set on the events that
+// change them. 0 is none.
+static volatile uint32_t s_staIpV4 = 0;
+static volatile uint32_t s_apIpV4 = 0;
+
+static uint32_t packedIpV4(const IPAddress& ip) {
+    return domeLinkIpPack(ip[0], ip[1], ip[2], ip[3]);
+}
+
+uint32_t networkManagerOwnIpV4() {
+    const uint32_t sta = s_staIpV4;
+    return sta != 0 ? sta : s_apIpV4;
+}
+
 void wifiNetworkManagerHandleEventCommon(WiFiEvent_t event, const char* logTag,
                                            volatile bool* staConnected) {
     switch (event) {
         case ARDUINO_EVENT_WIFI_AP_START:
             PA_LOG_INFO(logTag, "Hotspot started - SSID: %s  IP: %s", WiFi.softAPSSID().c_str(),
                         WiFi.softAPIP().toString().c_str());
+            s_apIpV4 = packedIpV4(WiFi.softAPIP());
             startHttpServerOnce();
+            break;
+        case ARDUINO_EVENT_WIFI_AP_STOP:
+            s_apIpV4 = 0;
             break;
         case ARDUINO_EVENT_WIFI_STA_START:
             PA_LOG_INFO(logTag, "Connecting to WiFi network...");
             break;
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
             PA_LOG_INFO(logTag, "WiFi connected, IP: %s", WiFi.localIP().toString().c_str());
+            s_staIpV4 = packedIpV4(WiFi.localIP());
             *staConnected = true;
             startHttpServerOnce();
             break;
@@ -145,7 +165,11 @@ void wifiNetworkManagerHandleEventCommon(WiFiEvent_t event, const char* logTag,
             // (ESP_HOSTED_EVENT_TRANSPORT_FAILURE), not by this Arduino-level
             // disconnect event.
             PA_LOG_INFO(logTag, "WiFi connection lost");
+            s_staIpV4 = 0;
             *staConnected = false;
+            break;
+        case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+            s_staIpV4 = 0;
             break;
         default:
             break;

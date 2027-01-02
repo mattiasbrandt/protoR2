@@ -9,7 +9,9 @@
 //   - "from the linked body" (domeLineFromBody()): earned only through the slip
 //     ring, never taken from the line;
 //   - the line table (line_table.h) and its #PAHB and #PAID rows;
-//   - POST /api/cmd (cmd_route.h): always status 200, in the shared answer.
+//   - POST /api/cmd (cmd_route.h): always status 200, in the shared answer;
+//   - domeLinkSend()'s lines: one a pass on the shown transport, dropped and
+//     counted while the link is down.
 // =============================================================================
 #include <unity.h>
 
@@ -438,9 +440,10 @@ void test_a_registered_row_takes_its_line_and_an_unregistered_one_answers_unknow
     a = domeLineDispatch(rows, 1, ctx, ":OP01");
     TEST_ASSERT_EQUAL_UINT8((uint8_t)DomeResult::kUnknown, (uint8_t)a.result);
 
-    // The dome's own table: the body's WiFi share has no row until it is built.
-    TEST_ASSERT_EQUAL_UINT8((uint8_t)DomeResult::kUnknown,
-                            (uint8_t)submit(DomeLineSource::kSerial, true, 0, "#PAWF,1,3,s,41", &effects).result);
+    // The dome's own table: the body's WiFi share has its row
+    // (test_dome_wifi_share), and a line no row takes is unknown.
+    TEST_ASSERT_NOT_EQUAL((uint8_t)DomeResult::kUnknown,
+                          (uint8_t)submit(DomeLineSource::kSerial, true, 0, "#PAWF,1,3,s,41", &effects).result);
     TEST_ASSERT_EQUAL_UINT8((uint8_t)DomeResult::kUnknown,
                             (uint8_t)submit(DomeLineSource::kSerial, true, 0, ":OP01", &effects).result);
 }
@@ -680,6 +683,68 @@ void test_api_cmd_takes_the_sender_from_the_request(void) {
     TEST_ASSERT_EQUAL_STRING("not from the body", a.why);
 }
 
+// --- domeLinkSend(): the dome's own lines to the body ----------------------------
+
+void test_a_dome_line_goes_on_serial_when_uart(void) {
+    DomeBodyLinkState s = {};
+    domeBodyLinkStep(s, serialHb(1000));  // answered in its own pass
+    DomeBodyLinkInputs in = quiet(1100);
+    in.queuedLine = true;
+    const DomeBodyLinkActions a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT(DOME_LINK_TRANSPORT_UART, (int)a.shown);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kSerial, (int)a.sendQueued);
+}
+
+void test_a_dome_line_goes_by_udp_when_wifi(void) {
+    DomeBodyLinkState s = {};
+    domeBodyLinkStep(s, udpHb(1000, kSenderIp));
+    DomeBodyLinkInputs in = quiet(1100);
+    in.queuedLine = true;
+    const DomeBodyLinkActions a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT(DOME_LINK_TRANSPORT_WIFI, (int)a.shown);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kUdp, (int)a.sendQueued);
+    TEST_ASSERT_EQUAL_UINT32(kSenderIp, a.udpPeerIp);
+}
+
+void test_a_dome_line_is_dropped_when_disconnected(void) {
+    DomeBodyLinkState s = {};
+    DomeBodyLinkInputs in = quiet(1000);
+    in.queuedLine = true;
+    DomeBodyLinkActions a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT(DOME_LINK_TRANSPORT_DISCONNECTED, (int)a.shown);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kDrop, (int)a.sendQueued);
+
+    // And once the slip ring has gone quiet for 5000 ms.
+    domeBodyLinkStep(s, serialHb(2000));
+    in = quiet(7000);
+    in.queuedLine = true;
+    a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT(DOME_LINK_TRANSPORT_DISCONNECTED, (int)a.shown);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kDrop, (int)a.sendQueued);
+}
+
+void test_a_dome_line_waits_while_the_serial_wire_is_full(void) {
+    // The heartbeat goes first; a line waits for room on the wire, never
+    // pushing the UART's FIFO past two lines.
+    DomeBodyLinkState s = {};
+    DomeBodyLinkInputs in = serialHb(1000);
+    in.queuedLine = true;
+    DomeBodyLinkActions a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_TRUE(a.sendSerialHb);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kSerial, (int)a.sendQueued);
+    in = quiet(1010);
+    in.queuedLine = true;
+    a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kNone, (int)a.sendQueued);
+    in = quiet(1000 + 2 * kDomeSerialLineMs);
+    in.queuedLine = true;
+    a = domeBodyLinkStep(s, in);
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kSerial, (int)a.sendQueued);
+    // Nothing queued, nothing sent.
+    a = domeBodyLinkStep(s, quiet(1000 + 4 * kDomeSerialLineMs));
+    TEST_ASSERT_EQUAL_INT((int)DomeLinkSendRoute::kNone, (int)a.sendQueued);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_serial_pahb_is_answered_at_once_then_once_a_second);
@@ -706,5 +771,9 @@ int main(int, char**) {
     RUN_TEST(test_api_cmd_takes_63_characters_and_the_body_trailing_cr);
     RUN_TEST(test_api_cmd_judges_the_whole_value_never_a_cut_one);
     RUN_TEST(test_api_cmd_takes_the_sender_from_the_request);
+    RUN_TEST(test_a_dome_line_goes_on_serial_when_uart);
+    RUN_TEST(test_a_dome_line_goes_by_udp_when_wifi);
+    RUN_TEST(test_a_dome_line_is_dropped_when_disconnected);
+    RUN_TEST(test_a_dome_line_waits_while_the_serial_wire_is_full);
     return UNITY_END();
 }

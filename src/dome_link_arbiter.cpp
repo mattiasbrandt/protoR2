@@ -1,8 +1,8 @@
 // =============================================================================
 // src/dome_link_arbiter.cpp
 //
-// protoR2link Arbiter  --  transport selection, probe cadence, and sleep-sync
-// decisions as a pure step function over explicit state.
+// protoR2link Arbiter  --  transport selection, probe cadence, sleep-sync and
+// the send order, decided as a pure step function over explicit state.
 //
 // See include/dome_link_arbiter.h and docs/adr/0005-protor2link-arbiter-
 // functional-core.md for design rationale.
@@ -87,6 +87,48 @@ DomeLinkArbiterActions domeLinkArbiterStep(DomeLinkArbiterState&        s,
                                                 : SleepSyncAction::SendWake;
         s.sleepSynced         = true;
         s.lastSyncedSleepMode = in.bodySleeping;
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. #PAID: only to a dome that takes it, only on the slip ring, and only
+    // with an address to give. At once when the dome starts taking it or an
+    // address changes, then once a minute.
+    // -----------------------------------------------------------------------
+
+    if (!in.domeTakesPaId) {
+        s.paidSent = false;
+    } else if (a.txRoute == DOME_LINK_TRANSPORT_UART && in.bodyIp != 0 &&
+               (!s.paidSent || in.bodyIp != s.paidBodyIp || in.domeIp != s.paidDomeIp ||
+                (uint32_t)(in.nowMs - s.lastPaidMs) >= kDomeLinkPaIdIntervalMs)) {
+        a.sendPaId   = true;
+        s.paidSent   = true;
+        s.lastPaidMs = in.nowMs;
+        s.paidBodyIp = in.bodyIp;
+        s.paidDomeIp = in.domeIp;
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. The send order. One command a pass at most, so a line the Arbiter
+    // adds between the command and the heartbeat waits for at most one. A
+    // WiFi share line takes the command's place, on the slip ring only: the
+    // password never crosses the WiFi.
+    // -----------------------------------------------------------------------
+
+    const bool shareHere = in.shareLineDue && a.txRoute == DOME_LINK_TRANSPORT_UART;
+    a.abortShare = in.shareLineDue && !shareHere;
+    if (a.sleepSync != SleepSyncAction::None) {
+        a.sends[a.sendCount++] = DomeLinkSend::kSleepSync;
+    }
+    if (shareHere) {
+        a.sends[a.sendCount++] = DomeLinkSend::kShareLine;
+    } else if (in.commandQueued) {
+        a.sends[a.sendCount++] = DomeLinkSend::kCommand;
+    }
+    if (a.sendHeartbeat) {
+        a.sends[a.sendCount++] = DomeLinkSend::kHeartbeat;
+    }
+    if (a.sendPaId) {
+        a.sends[a.sendCount++] = DomeLinkSend::kPaId;
     }
 
     return a;

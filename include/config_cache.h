@@ -364,6 +364,9 @@ void configCacheReadActiveRcInput(RcInputActiveConfig* out);
 // shell after it decides and enters a boot posture.
 void configCacheSetActiveWifi(const WifiConfig& cfg);
 void configCacheReadActiveWifi(WifiConfig* out);
+// Whether the applied settings are provisioned, without copying them out: a
+// caller that needs only this holds no credential (POST /api/dome/wifi-share).
+bool configCacheReadActiveWifiProvisioned();
 
 // configCacheSetActiveWifiRecovery / configCacheReadActiveWifiRecovery: was
 // Network Recovery Mode (ADR 0015) the posture actually entered at the last

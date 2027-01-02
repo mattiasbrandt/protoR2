@@ -32,7 +32,9 @@ Every line gets one of three answers, and they never share a value:
   Console answers `outcome=queued`.
 - **No, and why.** The body owns the line and would not run it, or the line was
   for the dome and never left. A line the body refuses is never forwarded in
-  its place.
+  its place. A line headed `#PAID`, `#PAWF` or `#PAHB`, or one with a control
+  character inside it, never leaves: only the body's own link task sends
+  those, and the dome takes every slip-ring line as the body's.
 
 ## What the body answers
 
@@ -47,6 +49,8 @@ Every line gets one of three answers, and they never share a value:
 | `:SE30`-`:SE36` | body routines | Runs the body routine of that number, the Factory Sequence `DM:SE30`-`DM:SE36` |
 | `:SE01`-`:SE09`, `:SE15`, `:SE16` | full-droid sequences | Runs the body's half here **and** forwards the line, so the dome fires its panels, logics and holos. See below |
 | `#APSL` `#APWU` | | Puts the droid to sleep, wakes it |
+| `#APST` | | Stops the body's running sequence, as `POST /api/seq/stop` does. The dome sends it when it was stopped from its own page. Nothing moves, and nothing latches |
+| `#APWF,ok` `#APWF,bad` | | The dome's answer to a WiFi share (`POST /api/dome/wifi-share`). Taken only from the dome on the slip ring; from anywhere else, accepted and ignored |
 | `#PAHB` | | The body's own heartbeat, echoed back. Accepted and ignored |
 
 A full-droid sequence's body half is a sound, a body routine, or both:

@@ -550,7 +550,7 @@ void setup() {
     servoCmdQueue = xQueueCreate(8, sizeof(ServoCommand));
     domeRotationCmdQueue = xQueueCreate(8, sizeof(DomeRotationCommand));
     audioCmdQueue = xQueueCreate(8, sizeof(AudioCommand));
-    domeTxQueue = xQueueCreate(16, sizeof(DomeTxCmd));
+    domeTxQueue = xQueueCreate(DOME_TX_QUEUE_DEPTH, sizeof(DomeTxCmd));
     sequenceDispatcherInit();
 
     // The PCA9685, when it is this boot's body servo controller (#444):

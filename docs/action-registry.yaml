@@ -991,6 +991,24 @@ entries:
   # dome the way any dome command does, so it asks no consent the dome speed
   # route does not.
   executor: domeBearingActRequest
+- name: dome.action.share-wifi
+  display_name: Share WiFi With the Dome
+  description: Send the body's WiFi name and password to the Dome Controller over the slip ring, once, so the dome joins the body's network. Refused unless the dome runs protoR2astropixels, the link is on the slip ring and the body has a network.
+  domain: dome
+  type: action
+  marcduino_cmd: null
+  api_path: /api/dome/wifi-share
+  sse_event: null
+  cpp_enum: null
+  cpp_file: src/web/api_dome.cpp
+  sources:
+  - web_api
+  safety_critical: false
+  requires_web_control: false
+  # ADR 0072 point 13: the one way a password leaves the body, on the
+  # builder's press only. DomeLinkTask writes the lines itself, never through
+  # domeTxQueue, whose log lines print what they carry (#639).
+  executor: domeLinkWifiShareRequest
 - name: dome.api.list-sequences
   display_name: List Learned Sequences
   description: 'Your Learned Sequences: name, toggle group, mute time, and whether each one checks out.'

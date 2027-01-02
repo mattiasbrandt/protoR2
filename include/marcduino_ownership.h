@@ -17,7 +17,8 @@
 //                      marcduino_full_droid_body_actions() AND the line goes
 //                      to the dome, the way the RC droid_seq_* tokens already
 //                      send it (src/rc_action_dispatcher.cpp)
-//   #APSL #APWU #PAHB  marcduino_is_body_hash_command()
+//   #APSL #APWU #PAHB #APST #APWF
+//                      marcduino_is_body_hash_command(), by whole head
 //
 // There is no list of forwarded tokens here and there must not be one: each
 // answer is asked of the helper the body handler itself runs, so a number the
@@ -103,6 +104,8 @@ enum class MarcduinoRouteOutcome : uint8_t {
     OutputUndriven,  // the body owns it, and nothing drives the Output it names this boot
     QueueFull,       // the body owns it, and the queue that runs it refused
     NotRun,          // the body owns the line but cannot run it (a malformed panel
-                     // number, a Mood through a path that may not apply one)
+                     // number, a Mood through a path that may not apply one), or
+                     // a line for the dome nobody but the body's link task may
+                     // send (domeLinkQueueRefuses(), include/dome_link_lines.h)
     LineTooLong,     // longer than the dome TX buffer holds: refused before anything ran
 };

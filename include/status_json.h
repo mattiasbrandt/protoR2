@@ -25,6 +25,8 @@
 #include "config.h"
 #include "dome_bearing.h"  // DomeBearingReading - the Dome Bearing's two keys
 #include "dome_link_transport.h"
+#include "dome_peer.h"        // DomePeerView - what dome_link says the dome is
+#include "dome_wifi_share.h"  // DomeWifiShareView - dome_link.wifiShare
 #include "drive_speed_preset.h"
 #include "robot_state.h"  // FailsafeDiagnostics, RcInputMode, DomeUartOwner
 #include "sequence_run_evidence.h"  // SeqRunState - the "seqRun" key
@@ -100,6 +102,10 @@ struct StatusJsonInputs {
     uint32_t domeRxUnknownCount;
     DomeLinkTransport domeActiveTransport;
     DomeUartOwner domeUartOwner;
+    // What the dome says it is and where it can be reached, and the WiFi
+    // share's outcome, from DomeLinkTask's snapshot (include/dome_link.h).
+    DomePeerView domePeer;
+    DomeWifiShareView domeWifiShare;
     int16_t fbBatteryRaw;
     int16_t fbBoardTempRaw;
     int16_t fbSpeedR;
@@ -189,6 +195,12 @@ void captureStatusHeapReadings(StatusJsonInputs* in);
 // which the 4,544 B holds, so the buffer stays. The same native sweep, now
 // carrying the longest link word, measured 4,454 B on 2026-12-06.
 //
+// #639 added what the dome says it is to dome_link, 209 B at their widest
+// (STATUS_JSON_DOME_PEER_MAX below: 210 B, its closing brace moved from the
+// chunk before). 4,533 + 209 = 4,742 B, past 4,544, so the buffer steps to
+// 4,768 B. Added, not measured; the native sweep in
+// test_native/test_status_json now carries the widest dome peer.
+//
 // The hostedLink object (#189, #471) is 620 B at its widest: every count and
 // time at 4294967295, livenessAgeMs at 2147483647, both esp_err_t results at
 // -2147483648, and the longest words ("attempting", "false", "heartbeat",
@@ -202,7 +214,20 @@ constexpr size_t STATUS_JSON_HOSTED_LINK_MAX = 640;
 #else
 constexpr size_t STATUS_JSON_HOSTED_LINK_MAX = 0;
 #endif
-constexpr size_t STATUS_JSON_BUFFER_BYTES = 4544 + STATUS_JSON_HOSTED_LINK_MAX;
+constexpr size_t STATUS_JSON_BUFFER_BYTES = 4768 + STATUS_JSON_HOSTED_LINK_MAX;
+
+// The dome peer's keys at the end of dome_link (#639), written by
+// formatDomePeerStatus() into a chunk of this size. At their widest:
+// `,"firmware":"protor2astropixels","serves_sections":false`, a 20-character
+// version, `,"wifi":"auth"`, a full address and its age, and the share's word
+// and age, then the object's closing brace.
+constexpr size_t STATUS_JSON_DOME_PEER_MAX = 224;
+
+// The dome peer's keys and dome_link's closing brace into out; their length,
+// or 0 when they do not fit. firmware is left out while no heartbeat was seen;
+// version, wifi and address are "" while the dome sent none, and each age is
+// -1 while there is nothing to be old.
+size_t formatDomePeerStatus(char* out, size_t outSize, const DomePeerView& peer, const DomeWifiShareView& share);
 
 // Writes the status document into buffer. False when it did not fit, and then
 // buffer holds {"ok":false,"error":"status payload overflow"} instead - the

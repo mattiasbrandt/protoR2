@@ -4,8 +4,15 @@
 // protoR2link on the device, over the pure rules in link_rules.h: one link
 // task ("DomeLink") reads the slip ring (Serial2), UDP 4901 and USB (UART0),
 // hands every line to the line table (line_table.h), runs the link step and
-// sends the heartbeats. POST /api/cmd hands its lines in from a web server
-// task through domeLinkSubmitFromWeb().
+// sends the heartbeats and the dome's own lines (domeLinkSend()). POST
+// /api/cmd hands its lines in from a web server task through
+// domeLinkSubmitFromWeb().
+//
+// The body's WiFi share (wifi_share.h) is assembled here from the slip ring,
+// handed whole to the network task to store, and answered #APWF,ok or
+// #APWF,bad. Every copy of a #PAWF line this task holds - the reader's line,
+// the UDP packet, the assembly, the save's change - is wiped once it has been
+// used. The UART driver's receive ring is the framework's and is not wiped.
 //
 // The link never blocks: the mDNS lookups that find the body run on the
 // network task (dome_net.h), so nothing delays the answer to the body's #PAHB.
@@ -31,3 +38,12 @@ DomeLineAnswer domeLinkSubmitFromWeb(const char* line, uint32_t senderIp);
 
 // A POST /api/cmd line answered too long or bad value.
 void domeLinkCountBadCmd();
+
+// The one way the dome sends a line of its own to the body: #APWF here, and
+// the stop, panel, sleep, wake and cue lines of later slices, none of which
+// adds a send path of its own. Queued for the link task, which sends one a
+// pass on the shown transport - the slip ring while uart, UDP to the body
+// peer while wifi - and drops it while disconnected. A drop, a full queue or
+// a line longer than a link line is counted in link.txDropped. Any task;
+// never blocks.
+bool domeLinkSend(const char* line);

@@ -2,7 +2,8 @@
 // src/web/api_dome.cpp
 //
 // Dome proxy API endpoints
-//   GET /api/dome/layout  - fetch dome layout JSON from cache (non-blocking relay)
+//   GET /api/dome/layout      - fetch dome layout JSON from cache (non-blocking relay)
+//   POST /api/dome/wifi-share - send the body's WiFi settings to the dome
 //
 // The dome layout is cached by DomeLinkTask on WiFi transport.
 // The web handler streams the cached bytes out through a chunked response
@@ -23,7 +24,10 @@
 #include <stdio.h>
 
 #include "api_json_response.h"
+#include "config_cache.h"
+#include "config_store.h"
 #include "dome_link.h"
+#include "dome_wifi_share.h"
 #include "dome_link_transport.h"
 #include "logging.h"
 #include "robot_state.h"
@@ -96,4 +100,32 @@ void handleDomeLayoutGet(WebRequest& req) {
     }
     PA_LOG_DEBUG(TAG, "GET /api/dome/layout: serving %u bytes (age=%u ms)",
                  (unsigned)status.length, (unsigned)ageMs);
+}
+
+// Reads only flags and the share's state: the credentials are read by
+// DomeLinkTask as it writes each line, so none ever reaches a press.
+DomeWifiShareRefusal domeWifiSharePress() {
+    taskENTER_CRITICAL(&robotStateMux);
+    const DomeLinkTransport transport = robotState.domeActiveTransport;
+    taskEXIT_CRITICAL(&robotStateMux);
+    DomeWifiShare share = {};
+    domeLinkWifiShareRead(&share);
+    const DomeWifiShareRefusal refusal =
+        domeWifiShareRefusal(domeLinkPeerTakesLine(DomePeerLine::kWifiShare), transport,
+                             configCacheReadActiveWifiProvisioned(), configCacheReadActiveWifiRecovery(), share);
+    if (refusal != DomeWifiShareRefusal::kNone) {
+        return refusal;
+    }
+    // A request already waiting is a share being sent.
+    return domeLinkWifiShareRequest() ? DomeWifiShareRefusal::kNone : DomeWifiShareRefusal::kSharing;
+}
+
+void handleDomeWifiSharePost(WebRequest& req) {
+    const DomeWifiShareRefusal refusal = domeWifiSharePress();
+    if (refusal != DomeWifiShareRefusal::kNone) {
+        webSendJsonError(req, 409, domeWifiShareRefusalText(refusal));
+        return;
+    }
+    PA_LOG_INFO(TAG, "[WEB] POST /api/dome/wifi-share: the WiFi settings go to the Dome Controller");
+    req.send(200, "application/json", "{\"ok\":true}");
 }

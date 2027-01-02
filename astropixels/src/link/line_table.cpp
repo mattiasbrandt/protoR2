@@ -46,11 +46,42 @@ DomeLineAnswer bodyAddress(const DomeLineContext& ctx, const char* line) {
     return {DomeResult::kOk, DomeWhy::kNone};
 }
 
+// The body's WiFi settings, a line at a time (wifi_share.h). Only from the
+// slip ring's linked body: the password never crosses the WiFi, and nobody
+// else may set the network the dome joins. Taken before any generic log, so
+// no copy of the line is logged, and every copy of it is to be wiped.
+DomeLineAnswer wifiSharePart(const DomeLineContext& ctx, const char* line) {
+    if (ctx.effects != nullptr) {
+        ctx.effects->wipeLine = true;
+    }
+    if (ctx.source != DomeLineSource::kSerial || !ctx.fromBody || ctx.share == nullptr) {
+        return {DomeResult::kBlocked, DomeWhy::kNeedsSlipRing};
+    }
+    switch (domeWifiShareTake(*ctx.share, line, ctx.nowMs)) {
+        case DomeWifiShareStep::kPart:
+            break;
+        case DomeWifiShareStep::kComplete:
+            if (ctx.effects != nullptr) {
+                ctx.effects->shareComplete = true;
+            }
+            break;
+        case DomeWifiShareStep::kDropped:
+            if (ctx.effects != nullptr) {
+                ctx.effects->shareDropped = true;
+            }
+            return {DomeResult::kBadValue, DomeWhy::kNone};
+        case DomeWifiShareStep::kIgnored:
+            return {DomeResult::kBadValue, DomeWhy::kNone};
+    }
+    return {DomeResult::kOk, DomeWhy::kNone};
+}
+
 }  // namespace
 
 const DomeLineRow kDomeLineRows[] = {
     {kDomeLinkHeadPaHb, bodyHeartbeat},
     {kDomeLinkHeadPaId, bodyAddress},
+    {kDomeLinkHeadPaWf, wifiSharePart},
 };
 const size_t kDomeLineRowCount = sizeof(kDomeLineRows) / sizeof(kDomeLineRows[0]);
 

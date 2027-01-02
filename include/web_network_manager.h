@@ -74,3 +74,11 @@ WifiConnectivityStatus networkManagerQueryConnectivity();
 // thread-safe: yes (volatile bool read)
 bool networkManagerStationConnected();
 
+// The controller's own IPv4 address, packed a << 24 | b << 16 | c << 8 | d:
+// its station's while it has one, else the one it hosts, else 0. Event-cached
+// like networkManagerStationConnected(), so Core 1 may read it: no vendor
+// call, which on an ESP-Hosted board is a call to the radio co-processor.
+// DomeLinkTask sends it to the dome in #PAID.
+// thread-safe: yes (volatile uint32_t reads)
+uint32_t networkManagerOwnIpV4();
+

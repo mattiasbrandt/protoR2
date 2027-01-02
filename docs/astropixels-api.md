@@ -62,6 +62,7 @@ A route that acts answers with one of seven words, with status 200:
 | `backup in progress` | A backup is running. |
 | `wrong firmware` | The file is not firmware for this board. |
 | `no previous version` | There is no earlier firmware to go back to. |
+| `needs the slip ring` | Only the body sends that, over the slip ring. |
 
 The words are spelt with spaces, once, in `include/dome_result.h`; a page turns
 each into a sentence with `astropixels/web/shared/dome_words.js`. A request no
@@ -133,7 +134,9 @@ firmwares.
 | `link.rxOverflow` | Lines dropped whole as longer than 63 characters, on every entrance. |
 | `link.rxUnrecognised` | Lines no command takes, on every entrance. |
 | `link.mdnsLookupFails` | mDNS lookups of the body that found nothing, or could not run. Rising: set the body's address on the WiFi page. |
+| `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, the UDP send failed, the send queue was full, or the line was longer than a link line. Rising: check the link. |
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
+| `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
 
 ## Events
 
@@ -330,7 +333,7 @@ status `200`, in the shared table:
 | `unknown` | No command takes the line. |
 | `too long` | Longer than 63 characters. |
 | `bad value` | Empty, or a line end inside it. One request is one line; a CR or LF at its end is taken off. |
-| `blocked` | The command refused it, and `why` says why: `not from the body` for `#PAID`, which counts only from the slip ring. |
+| `blocked` | The command refused it, and `why` says why: `not from the body` for `#PAID`, which counts only from the slip ring, and `needs the slip ring` for `#PAWF`. |
 | `ok` | Taken. |
 
 ### protoR2link
@@ -389,7 +392,34 @@ while a `#PAHB` came on the slip ring within 5000 ms. Sent by UDP, USB or
 `POST /api/cmd` it answers `blocked`, `not from the body`, and changes nothing.
 That is all the dome checks: it cannot tell a line the body wrote on the slip
 ring from one the body passed on there for someone else. Keeping other
-devices' link lines off the slip ring is the body's part.
+devices' link lines off the slip ring is the body's part: the body refuses to
+queue a line headed `#PAID`, `#PAWF` or `#PAHB`, one with a control
+character inside it, or one whose first byte the dome's reader would drop,
+from anyone but its own link task.
+
+**The dome's own lines** to the body go out one a pass on the transport shown:
+on the slip ring while `uart`, by UDP to `link.bodyIp` while `wifi`. While the
+link is `disconnected` they are dropped and counted in `link.txDropped`.
+
+**The WiFi share.** On the builder's press (`POST /api/dome/wifi-share` on the
+body) the body sends the name and password of the network it is on, over the
+slip ring only, in at most 7 lines of at most 52 characters, the bytes in hex:
+
+- `#PAWF,<i>,<n>,s,<hex>`: part `i` of `n`, the network's name;
+- `#PAWF,<i>,<n>,p,<hex>`: its password, none for an open network;
+- `#PAWF,<n>,<n>,end,<crc>`: last, the CRC-32 of the name then the password.
+
+The dome takes `#PAWF` only as a slip-ring line from the linked body; from UDP,
+USB or `POST /api/cmd` it answers `blocked`, `needs the slip ring`, and keeps
+nothing. A share starts at its first line, and is dropped on a gap of more
+than 5 s, a line out of its place, or a wrong CRC. A whole share is stored as
+the station network, as a save on the WiFi page stores it, and the dome joins
+it; it answers `#APWF,ok` once the settings are stored, and `#APWF,bad` for a share
+it dropped, or could not hand to its network task or store. Every share ends in
+an answer: an end line with no share in progress is answered `#APWF,bad`. The heartbeat's `w` then says how the join went. No log line, status
+key or answer carries the name or the password, and the dome wipes each copy of
+a `#PAWF` line it held once it is used. The serial driver's own receive buffer
+is the framework's, and is not wiped.
 
 ## Over-the-air push
 
