@@ -33,7 +33,6 @@ static_assert(PA_ADMISSION_MAX_SSE_CLIENTS == kDomeEventStreamsMax,
 
 namespace {
 
-
 // Log lines sent per tick at most, so a burst cannot hold the status back.
 constexpr size_t kDomeLogLinesPerTick = 8;
 
