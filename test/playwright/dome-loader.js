@@ -34,6 +34,10 @@
 //      dome for it - and comes back to the situation of that moment at once:
 //      after the link changed while away, with a stream open, and while a
 //      module was loading. Two surfaces with mounts both work.
+//   k  The same dome, still connected at the same address, with a new
+//      version (an update over WiFi): a new identity, the section mounted
+//      again from URLs with the new version; a version briefly absent takes
+//      nothing down.
 //   i2 A section the dome does not serve, or one that loads and never
 //      registers, shows the cannot-set-up line on its own mount only; the
 //      section beside it stays up.
@@ -505,6 +509,35 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
 
       add('j', 'a left surface parks its mount; back, it shows the situation of that moment',
         bad.length === 0, bad.join('; ') || 'link changed away, stream open, module loading, two surfaces');
+    }
+    // k
+    {
+      reset();
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link({ version: 'v1.12.0' }));
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      const asked = dome.requests.filter((u) => u.endsWith('/api/identity')).length;
+      // A frame without the version, then one with it empty: nothing changes.
+      await seedStatus(page, link({ version: undefined }));
+      await seedStatus(page, link({ version: '' }));
+      await sleep(300);
+      const quiet = (await log(page)).filter((e) => e.what === 'unmount').length;
+      dome.identity = { ...IDENTITY, version: 'v1.13.0' };
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      const until = Date.now() + 4000;
+      let mounts = [];
+      while (Date.now() < until) {
+        mounts = (await log(page)).filter((e) => e.what === 'mount');
+        if (mounts.length >= 2) break;
+        await sleep(50);
+      }
+      const reasked = dome.requests.filter((u) => u.endsWith('/api/identity')).length - asked;
+      const newUrls = dome.requests.filter((u) => u.includes('/body/') && u.endsWith('?v=v1.13.0'));
+      add('k', 'same dome, same address, new version: new identity, remounted from the new version\'s URLs',
+        quiet === 0 && reasked === 1 && mounts.length === 2 && newUrls.some((u) => u.includes('/body/probe.js')),
+        `${quiet} unmount(s) on an empty version; ${reasked} identity ask(s) after the new one; ${mounts.length} mount(s); new-version URLs ${newUrls.length}`);
+      await page.close();
     }
   } finally {
     await browser.close();

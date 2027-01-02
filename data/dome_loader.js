@@ -86,7 +86,8 @@
     if (trouble) return { kind: "line", line: trouble };
     const address = typeof dl.address === "string" ? dl.address : "";
     if (address === "") return { kind: "line", line: "starting" };
-    return { kind: "dome", address, transport: dl.transport };
+    const version = typeof dl.version === "string" ? dl.version : "";
+    return { kind: "dome", address, transport: dl.transport, version };
   };
   const keyOf = (s) => `${s.kind}|${s.line || ""}|${s.address || ""}`;
 
@@ -99,8 +100,11 @@
   // Every change of situation starts a new generation; anything still on its
   // way from an older one finds gen moved on and does nothing.
   let gen = 0;
-  // The transport is not in the key: the body moving between the slip ring
-  // and WiFi changes only the words of the off-network line, never a section.
+  // The transport and the version are not in the key. The body moving between
+  // the slip ring and WiFi changes only the words of the off-network line,
+  // never a section. A new version from the same dome is a new generation
+  // (onStatus()), so its sections are the new firmware's; a version briefly
+  // empty or absent is no change.
   // The dome asked in this generation: reach is "asking", "off" (no answer)
   // or "answered", with identity (null when it is not a dome this page sets
   // up), api and words; inFlight while the identity is on its way, and wanted
@@ -462,6 +466,11 @@
       const next = situationOf(status && status.dome_link);
       const key = keyOf(next);
       if (key === currentKey) {
+        if (next.kind === "dome" && next.version && current.version && next.version !== current.version) {
+          enter(next);
+          return;
+        }
+        if (next.kind === "dome" && !next.version) next.version = current.version;
         const transportMoved = next.transport !== current.transport;
         current = next;
         // A mount taken out of the page since the last frame is parked here.
