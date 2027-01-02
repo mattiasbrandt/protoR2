@@ -26,6 +26,9 @@
 //   i  Races: the address changes while the identity is on its way (only the
 //      new address's dome is mounted); the link goes lost while a module
 //      loads (nothing mounts); a mount taken out of the page is dropped.
+//   i2 A section the dome does not serve, or one that loads and never
+//      registers, shows the cannot-set-up line on its own mount only; the
+//      section beside it stays up.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
@@ -261,15 +264,15 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       const shown = await streams(page);
       // One section leaves its subscription: the stream stays for the other;
       // the last one leaves: it closes.
-      await page.evaluate(() => document.getElementById('m1').__unsubscribe());
+      await page.evaluate(() => (document.getElementById('m1').__unsubscribe || (() => {}))());
       const oneLeft = await streams(page);
-      await page.evaluate(() => document.getElementById('m2').__unsubscribe());
+      await page.evaluate(() => (document.getElementById('m2').__unsubscribe || (() => {}))());
       const gone = await streams(page);
       const one = open.length === 1 && open[0].url === `${DOME}/api/events`;
       add('h', 'two sections share one dome stream; it closes when the tab is hidden and when the last leaves',
         one && heard.includes('probe') && heard.includes('panels') && hidden.every((s) => s.closed) &&
-          shown.length === 2 && !shown[1].closed && !oneLeft[1].closed && gone.every((s) => s.closed),
-        `${open.length} open with both mounted, heard by ${heard.join('+')}; hidden: ${hidden.filter((s) => s.closed).length} closed; shown: ${shown.length} opened in all; one left: ${oneLeft[1].closed ? 'closed' : 'open'}; last left: ${gone.filter((s) => !s.closed).length} open`);
+          shown.length === 2 && !shown[1].closed && !!oneLeft[1] && !oneLeft[1].closed && gone.every((s) => s.closed),
+        `${open.length} open with both mounted, heard by ${heard.join('+')}; hidden: ${hidden.filter((s) => s.closed).length} closed; shown: ${shown.length} opened in all; one left: ${oneLeft[1] && !oneLeft[1].closed ? 'open' : 'closed'}; last left: ${gone.filter((s) => !s.closed).length} open`);
       await page.close();
     }
     {
@@ -338,6 +341,27 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       await page.close();
       add('i', 'races: an address change mid-identity, lost mid-load, a mount taken out of the page',
         bad.length === 0, bad.join('; ') || 'all three');
+    }
+    {
+      const bad = [];
+      for (const [name, panels] of [['not served', undefined], ['never registers', '/* registers nothing */']]) {
+        reset();
+        dome.sections = { probe: fixtureSection('probe') };
+        if (panels !== undefined) dome.sections.panels = panels;
+        const page = await openBodyPage(context);
+        await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+        await mount(page, 'm2', { section: 'panels', needs: 'panels' }).catch(() => {});
+        await seedStatus(page, link());
+        const t2 = await waitText(page, 'm2', (t) => t.startsWith('The Dome Controller runs'), 4000);
+        const t1 = await waitText(page, 'm1', (t) => t === 'section probe', 2000);
+        await sleep(300);
+        const unmounts = (await log(page)).filter((e) => e.what === 'unmount').length;
+        if (t2 !== 'The Dome Controller runs firmware that this page cannot set up.' || t1 !== 'section probe' || unmounts)
+          bad.push(`${name}: "${t1}" / "${t2}", ${unmounts} unmount(s)`);
+        await page.close();
+      }
+      add('i2', 'a section not served, or never registered: its own mount says so; the one beside it stays up',
+        bad.length === 0, bad.join('; ') || 'both cases');
     }
   } finally {
     await browser.close();

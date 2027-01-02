@@ -278,10 +278,13 @@
       if (!scripts.has(url)) registry.delete(m.section);
       await loadScript(url);
     } catch (error) {
-      if (g !== gen) return;
+      if (g !== gen || !mounts.includes(m)) return;
+      // The dome has just answered, so a module it does not serve is firmware
+      // this page cannot set up. Only this mount is affected, and a later
+      // mount asks again: a failed load is not remembered.
       report("a dome module did not load", error);
       dome.sharedLoad = null;
-      cannotReach(g);
+      show(m, m.needs ? "cannotSetUp" : null);
       return;
     } finally {
       if (m.loading === g) m.loading = null;
