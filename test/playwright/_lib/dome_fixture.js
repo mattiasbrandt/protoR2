@@ -39,16 +39,18 @@ const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset
 
 // A body surface as the shell would put it on screen: data/<name>.html's body,
 // its own inline scripts dropped (the shell never runs them), and each of its
-// data-scripts but the shell's own, in order. data/page_bootstrap.js's
-// PASurface.poll() is a stand-in that never polls: no body route but the
-// fixture's answers.
+// data-scripts but the shell's own, in order, inside the shell's
+// #shell-content > .surface. Stand-ins for the shell's own: PASurface.poll()
+// (data/page_bootstrap.js), which never polls, and PAUi's act labels
+// (data/shell.js), which data/overlay.js's question uses.
 const surface = (name) => {
   const html = fs.readFileSync(path.join(ROOT, 'data', `${name}.html`), 'utf8');
   const scripts = (html.match(/data-scripts="([^"]*)"/) || [, ''])[1].split(',').filter((src) => src && src !== '/shell.js');
   const body = html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head>
-<body data-page="${name}"><main class="page" data-surface="${name}">${body}</main>
-<script>window.PASurface = { poll: () => ({ start() {}, stop() {}, cancelRetry() {} }) };</script>
+<body data-page="${name}"><div id="shell-content"><main class="page surface" data-surface="${name}">${body}</main></div>
+<script>window.PASurface = { poll: () => ({ start() {}, stop() {}, cancelRetry() {} }) };
+window.PAUi = { setAct: (button, label) => { button.textContent = label; }, actFace: (icon, label) => label };</script>
 ${scripts.map((src) => `<script src="${src}"></script>`).join('')}</body></html>`;
 };
 
@@ -193,6 +195,8 @@ const installDomeFixture = async (context) => {
     status: JSON.parse(JSON.stringify(DOME_STATUS)),
     uploadAnswer: { status: 200, body: { ok: true, result: 'ok' } },
     uploads: [],
+    // A promise the dome's upload answer waits on, when set.
+    uploadGate: null,
   };
   context.on('request', (request) => {
     const url = new URL(request.url());
@@ -209,6 +213,10 @@ const installDomeFixture = async (context) => {
     }
     if (url.pathname === '/dome-fixture.html') {
       return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
+    }
+    if (url.pathname.startsWith('/upload/')) {
+      dome.bodyRequests.push(`${route.request().method()} ${url.pathname}`);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
     }
     if (url.pathname.startsWith('/api/')) {
       dome.bodyRequests.push(`${route.request().method()} ${url.pathname}`);
@@ -236,6 +244,7 @@ const installDomeFixture = async (context) => {
     if (url.pathname === '/api/status') return json(200, dome.status);
     if (url.pathname === '/upload/firmware' && route.request().method() === 'POST') {
       dome.uploads.push({ origin: route.request().headers().origin || '', bytes: (route.request().postDataBuffer() || Buffer.alloc(0)).length });
+      if (dome.uploadGate) await dome.uploadGate;
       return json(dome.uploadAnswer.status, dome.uploadAnswer.body);
     }
     if (url.pathname === '/api/identity') {
@@ -287,12 +296,24 @@ const openSurface = async (context, name) => {
 };
 
 // The body's status, handed to the page as the shell's one read would be.
-const seedStatus = (page, domeLink) =>
-  page.evaluate((dl) => {
-    const status = { firmwareVersion: 'v1.12.0', estop: false };
+// fields, when given, join it (the body's own firmwareVersion, say).
+const seedStatus = (page, domeLink, fields = {}) =>
+  page.evaluate(([dl, extra]) => {
+    const status = { firmwareVersion: 'v1.12.0', estop: false, ...extra };
     if (dl !== null) status.dome_link = dl;
     window.PAStatusStream.seed(status);
-  }, domeLink === undefined ? null : domeLink);
+  }, [domeLink === undefined ? null : domeLink, fields]);
+
+// A firmware image's first bytes, as data/update_flow.js readIdentity() reads
+// them (include/image_identity.h): the image magic, the app description's
+// magic, and "PA-FW:" <name> NUL <version> NUL.
+const firmwareImage = (name, version) => {
+  const bytes = Buffer.alloc(4096, 0);
+  bytes[0] = 0xe9;
+  bytes.writeUInt32LE(0xabcd5432, 32);
+  Buffer.from(`PA-FW:${name}\0${version}\0`, 'latin1').copy(bytes, 32 + 256);
+  return { name: 'firmware.bin', mimeType: 'application/octet-stream', buffer: bytes };
+};
 
 const mountText = (page, id) => page.evaluate((el) => {
   const node = document.getElementById(el);
@@ -301,5 +322,5 @@ const mountText = (page, id) => page.evaluate((el) => {
 
 module.exports = {
   BODY, DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage,
-  openSurface, seedStatus, mountText,
+  openSurface, seedStatus, mountText, firmwareImage,
 };

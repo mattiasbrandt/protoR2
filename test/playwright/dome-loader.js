@@ -59,13 +59,23 @@
 //      apPasswordIsDefault, and goes when it turns false.
 //   c3 The reachable card offers the WiFi share only while the dome's
 //      wifi.ssid differs from the body's network, and never over WiFi.
+//   f1 The Firmware surface mounts the Dome Controller section: its version,
+//      and an upload of a protoR2astropixels image to the dome's address that
+//      goes on while the link drops and the section is taken down, refuses the
+//      body's own upload meanwhile, and reaches the builder from the new
+//      firmware's section after the restart.
+//   f2 The version notice shows when the dome's and the body's release parts
+//      differ, either way round, and not when they match or a side is a local
+//      build.
+//   f3 The body's own firmware upload still works beside the section.
+//   f4 No script on any of these pages posts to /api/cmd, on either host.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
 //     node test/playwright/dome-loader.js
 const { chromium } = require('playwright');
 const {
-  DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, openSurface, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
+  DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, openSurface, firmwareImage, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
 } = require('./_lib/dome_fixture');
 
 const HEADLESS = process.env.HEADLESS === 'true';
@@ -109,7 +119,13 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       dome.status = JSON.parse(JSON.stringify(DOME_STATUS));
       dome.uploadAnswer = { status: 200, body: { ok: true, result: 'ok' } };
       dome.uploads.length = 0;
+      dome.uploadGate = null;
     };
+    // Every request to /api/cmd, on either host, in the whole run (f4).
+    const cmdPosts = [];
+    context.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/cmd') cmdPosts.push(`${request.method()} ${request.url()}`);
+    });
 
     // z
     {
@@ -883,6 +899,114 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       add('c3', 'the reachable card offers the share only when the dome\'s wifi.ssid differs, never over WiFi',
         bad.length === 0, bad.join('; ') || 'same, other, other over WiFi');
     }
+    // f1 - f4: the Dome Controller section on Firmware.
+    const SECTION = 'dome-firmware-card';
+    const sectionText = (page) => page.evaluate((id) => {
+      const card = document.getElementById(id);
+      if (!card) return null;
+      return card.hidden ? '' : card.innerText.replace(/\s+/g, ' ').trim().toLowerCase();
+    }, SECTION);
+    const waitSection = async (page, want, timeoutMs = 4000) => {
+      const until = Date.now() + timeoutMs;
+      let text = await sectionText(page);
+      while (!want(text || '') && Date.now() < until) {
+        await sleep(50);
+        text = await sectionText(page);
+      }
+      return text || '';
+    };
+    const confirm = (page) => page.getByRole('button', { name: 'Upload it' }).click({ timeout: 2000 });
+    // f1
+    {
+      const bad = [];
+      reset();
+      let release;
+      dome.uploadGate = new Promise((resolve) => { release = resolve; });
+      const page = await openSurface(context, 'firmware');
+      await seedStatus(page, link());
+      const first = await waitSection(page, (t) => t.includes('v1.12.0+feat'));
+      if (!first.includes('dome controller firmware') || !first.includes('v1.12.0+feat')) bad.push(`section "${first}"`);
+      await page.setInputFiles(`#${SECTION} input[type=file]`, firmwareImage('protor2astropixels', 'v1.13.0'), { timeout: 2000 })
+        .catch(() => bad.push('no file input'));
+      await page.click(`#${SECTION} button`, { timeout: 2000 }).catch(() => bad.push('no upload button'));
+      await confirm(page).catch(() => bad.push('no confirm'));
+      const uploading = await waitSection(page, (t) => t.includes('uploading'));
+      if (!uploading.includes('uploading firmware.bin')) bad.push(`uploading: "${uploading}"`);
+      // The body's own upload is refused while the dome's runs.
+      await page.setInputFiles('#fw-file', firmwareImage('protor2', 'v1.13.0'));
+      await page.click('#upload-fw-button');
+      await confirm(page).catch(() => {});
+      await sleep(300);
+      const bodyRefusal = await page.evaluate(() => document.getElementById('fw-feedback').textContent.trim());
+      if (bodyRefusal !== 'Another upload is already in progress.') bad.push(`the body's upload meanwhile: "${bodyRefusal}"`);
+      if (dome.bodyRequests.includes('POST /upload/firmware')) bad.push('the body took an upload meanwhile');
+      // The heartbeat stops while the flash is written: the section goes.
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      const down = await waitSection(page, (t) => t.includes('not heard'));
+      if (!down.includes('not heard')) bad.push(`link lost mid-upload: "${down}"`);
+      // The upload goes on; the dome answers and restarts into the new firmware.
+      dome.identity = { ...IDENTITY, version: 'v1.13.0' };
+      dome.status.firmwareVersion = 'v1.13.0';
+      release();
+      await sleep(500);
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      const back = await waitSection(page, (t) => t.includes('is back'), 12000);
+      if (!back.includes('the dome controller is back, running v1.13.0.')) bad.push(`after the restart: "${back}"`);
+      const upload = dome.uploads[0];
+      if (dome.uploads.length !== 1 || upload.origin !== 'http://body.fixture') bad.push(`${dome.uploads.length} upload(s) to the dome, origin ${upload && upload.origin}`);
+      const newModule = dome.requests.some((u) => u.includes('/body/firmware.js?v=v1.13.0'));
+      if (!newModule) bad.push('the section did not come back from the new firmware\'s URL');
+      if (page.__errors.length) bad.push(page.__errors[0]);
+      add('f1', 'the section uploads to the dome\'s address; the upload outlives the section; the outcome comes back after the restart',
+        bad.length === 0, bad.join('; ') || `"${back}"`);
+      await page.close();
+    }
+    // f2
+    {
+      const bad = [];
+      const notice = async (domeVersion, bodyVersion) => {
+        reset();
+        dome.identity = { ...IDENTITY, version: domeVersion };
+        dome.status.firmwareVersion = domeVersion;
+        const page = await openSurface(context, 'firmware');
+        await seedStatus(page, link({ version: domeVersion }), { firmwareVersion: bodyVersion });
+        const text = await waitSection(page, (t) => t.includes(domeVersion.toLowerCase()));
+        await page.close();
+        const at = text.indexOf('dome controller runs ');
+        return at < 0 ? '' : text.slice(at, text.indexOf(': update the ', at) + ': update the dome'.length);
+      };
+      const cases = [
+        ['v1.11.0', 'v1.12.0', 'dome controller runs 1.11.0; the body runs 1.12.0: update the dome'],
+        ['v1.13.0+feat-x', 'v1.12.0', 'dome controller runs 1.13.0; the body runs 1.12.0: update the body'],
+        ['v1.12.0+feat', 'v1.12.0', ''],
+        ['v1.11.1-15-g3a5af25e', 'v1.12.0', ''],
+        ['v1.11.0', 'v0.0.0-dev', ''],
+      ];
+      for (const [d, b, want] of cases) {
+        const got = await notice(d, b);
+        if (got !== want) bad.push(`${d} / ${b}: "${got}"`);
+      }
+      add('f2', 'the version notice: release parts differ either way; none when they match or a side is a local build',
+        bad.length === 0, bad.join('; ') || `${cases.length} cases`);
+    }
+    // f3
+    {
+      reset();
+      const page = await openSurface(context, 'firmware');
+      await seedStatus(page, link());
+      await waitSection(page, (t) => t.includes('v1.12.0+feat'));
+      await page.setInputFiles('#fw-file', firmwareImage('protor2', 'v1.13.0'));
+      await page.click('#upload-fw-button');
+      await confirm(page).catch(() => {});
+      await sleep(500);
+      const posted = dome.bodyRequests.filter((r) => r === 'POST /upload/firmware').length;
+      add('f3', 'the body\'s own firmware upload still works beside the section',
+        posted === 1 && dome.uploads.length === 0 && page.__errors.length === 0,
+        `${posted} body upload(s), ${dome.uploads.length} to the dome${page.__errors.length ? `; ${page.__errors[0]}` : ''}`);
+      await page.close();
+    }
+    // f4
+    add('f4', 'no script posts to /api/cmd, on either host', cmdPosts.length === 0, cmdPosts.join(', ') || 'none in the whole run');
   } finally {
     await browser.close();
   }
