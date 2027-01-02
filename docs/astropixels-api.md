@@ -102,6 +102,11 @@ What it decides:
   `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin`, on every
   route, `/api/events` and `/body/` included, so the body's pages can read it.
   Never `*`. A `GET` from any other origin is answered without them.
+- The answers the web server gives before a route runs carry no headers, and
+  a page on the body reads each as a network failure: a refusal for too little
+  memory (a closed connection, or the Busy Recovery Page for a navigation), a
+  body that arrived shorter than it said (`400`), an unsupported method
+  (`405`) and a body over the server's limit (`400`).
 - Every call the body's pages make is a simple request (a `GET`, or a `POST`
   with form fields or a multipart upload and no custom header), so the dome
   answers no `OPTIONS`.
