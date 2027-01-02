@@ -12,6 +12,13 @@
 // controller takes it: the dome takes only protoR2astropixels, the body
 // refuses only protoR2astropixels (uploadFirmwareAllowed(), include/api_upload.h).
 //
+// One upload at a time on a page: the body's Firmware page carries the
+// body's firmware, its web UI files and the Dome Controller's firmware (a
+// section the dome serves), and an upload pressed while another runs is
+// refused. claim(who) takes the page's one upload and says whether it was
+// free; release() gives it back; holder() names who holds it, "" for nobody.
+// It is this page view's: a page that reloads holds none.
+//
 // Writes:
 //   POST <base><path>   the image, as one multipart field
 // Reads:
@@ -161,5 +168,16 @@
     return (answer && answer.error) || "Upload failed.";
   };
 
-  window.PAUpdateFlow = { upload, waitForRestart, describe, readIdentity, checkFirmware };
+  let holding = "";
+  const claim = (who) => {
+    if (holding) return false;
+    holding = String(who || "upload");
+    return true;
+  };
+  const release = () => {
+    holding = "";
+  };
+  const holder = () => holding;
+
+  window.PAUpdateFlow = { upload, waitForRestart, describe, readIdentity, checkFirmware, claim, release, holder };
 })();
