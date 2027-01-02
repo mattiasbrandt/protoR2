@@ -103,7 +103,8 @@
   // and WiFi changes only the words of the off-network line, never a section.
   // The dome asked in this generation: reach is "asking", "off" (no answer)
   // or "answered", with identity (null when it is not a dome this page sets
-  // up), api and words.
+  // up), api and words; inFlight while the identity is on its way, and wanted
+  // when it is to be asked once a mount is on screen again.
   let dome = null;
   let retryTimer = null;
 
@@ -218,6 +219,10 @@
       });
     }
     m.lostFns = [];
+    // Whatever the section left subscribed ends with it, so a section that
+    // forgets cannot keep the dome stream open.
+    m.subs.forEach((unsubscribe) => unsubscribe());
+    m.subs.clear();
     try {
       if (typeof impl.unmount === "function") impl.unmount(m.el);
     } catch (error) {
@@ -271,7 +276,17 @@
     identity: dome.identity,
     api: dome.api,
     words: window.PADomeWords,
-    events: { subscribe },
+    events: {
+      subscribe: (type, fn) => {
+        const unsubscribe = subscribe(type, fn);
+        const once = () => {
+          if (!m.subs.delete(once)) return;
+          unsubscribe();
+        };
+        m.subs.add(once);
+        return once;
+      },
+    },
     onDomeLost: (fn) => {
       if (typeof fn === "function") m.lostFns.push(fn);
     },
@@ -285,7 +300,7 @@
       if (!scripts.has(url)) registry.delete(m.section);
       await loadScript(url);
     } catch (error) {
-      if (g !== gen || !mounts.includes(m)) return;
+      if (g !== gen || !mounts.includes(m) || !m.el.isConnected) return;
       // The dome has just answered, so a module it does not serve is firmware
       // this page cannot set up. Only this mount is affected, and a later
       // mount asks again: a failed load is not remembered.
@@ -296,7 +311,8 @@
     } finally {
       if (m.loading === g) m.loading = null;
     }
-    if (g !== gen || !mounts.includes(m)) return;
+    // Left while it loaded: it is parked, and settles again on its return.
+    if (g !== gen || !mounts.includes(m) || !m.el.isConnected) return;
     if (!dome.api && window.PADomeApi) dome.api = window.PADomeApi.bind(dome.base);
     const impl = registry.get(m.section);
     if (!impl) {
@@ -316,13 +332,30 @@
     }
   };
 
-  // One mount brought to the situation. Called on every change of situation
-  // and for a mount made after one.
+  // A mount whose element is out of the document is parked, not dropped: the
+  // Operator Shell takes a surface it leaves out of the document and keeps it
+  // (data/shell.js detach()), and that surface's scripts never mount again
+  // when it comes back. Parked, its section is down and its subscriptions
+  // ended, and nothing is asked of the dome for it.
+  const park = (m) => {
+    if (m.parked) return;
+    m.parked = true;
+    unmountSection(m, false);
+    m.shown = undefined;
+  };
+
+  const onScreen = () => mounts.some((m) => m.el.isConnected);
+
+  // One mount brought to the situation. Called on every change of situation,
+  // for a mount made after one, and when a surface is left or shown again.
   const settle = (m) => {
     if (!m.el.isConnected) {
-      unmountSection(m, false);
-      mounts.splice(mounts.indexOf(m), 1);
+      park(m);
       return;
+    }
+    if (m.parked) {
+      m.parked = false;
+      m.shown = undefined;
     }
     if (current.kind === "none") {
       show(m, null);
@@ -351,6 +384,17 @@
 
   const settleAll = () => mounts.slice().forEach(settle);
 
+  // The situation's identity, asked only while a mount is on screen.
+  const askWhenWanted = () => {
+    if (!dome || dome.inFlight || dome.reach === "answered") return;
+    if (!onScreen()) {
+      dome.wanted = true;
+      return;
+    }
+    dome.wanted = false;
+    ask(gen);
+  };
+
   // --- Finding the dome --------------------------------------------------------
 
   // The identity as this page can use it, or null.
@@ -367,7 +411,7 @@
     if (retryTimer !== null) return;
     retryTimer = window.setTimeout(() => {
       retryTimer = null;
-      if (g === gen) ask(g);
+      if (g === gen) askWhenWanted();
     }, RETRY_MS);
   };
 
@@ -375,6 +419,8 @@
     const abort = new AbortController();
     const timer = window.setTimeout(() => abort.abort(), IDENTITY_TIMEOUT_MS);
     let json;
+    const asking = dome;
+    asking.inFlight = true;
     try {
       const response = await fetch(`${dome.base}/api/identity`, { signal: abort.signal });
       json = await response.json();
@@ -385,6 +431,7 @@
       return;
     } finally {
       window.clearTimeout(timer);
+      asking.inFlight = false;
     }
     if (g !== gen) return;
     dome.reach = "answered";
@@ -401,9 +448,12 @@
     }
     leaveDome();
     current = next;
-    dome = next.kind === "dome" ? { base: `http://${next.address}`, reach: "asking", identity: null, api: null, sharedLoad: null } : null;
+    dome = next.kind === "dome"
+      ? { base: `http://${next.address}`, reach: "asking", identity: null, api: null, sharedLoad: null,
+        inFlight: false, wanted: false }
+      : null;
     settleAll();
-    if (dome) ask(gen);
+    askWhenWanted();
   };
 
   const onStatus = (type, status) => {
@@ -412,10 +462,11 @@
       const next = situationOf(status && status.dome_link);
       const key = keyOf(next);
       if (key === currentKey) {
-        if (next.transport !== current.transport) {
-          current = next;
-          settleAll();
-        }
+        const transportMoved = next.transport !== current.transport;
+        current = next;
+        // A mount taken out of the page since the last frame is parked here.
+        if (transportMoved) settleAll();
+        else mounts.forEach((m) => { if (!m.el.isConnected) park(m); });
         return;
       }
       currentKey = key;
@@ -423,6 +474,14 @@
     } catch (error) {
       report("the body's status could not be read", error);
     }
+  };
+
+  // The shell names the surface it puts on screen on <body data-page>, after
+  // the last one's node left the document and before this one's goes back in;
+  // the observer runs once both have happened.
+  const onSurfaceChange = () => {
+    settleAll();
+    if (dome && dome.wanted) askWhenWanted();
   };
 
   const onVisibility = () => {
@@ -445,8 +504,10 @@
           needs: typeof options.needs === "string" ? options.needs : "",
           impl: null,
           lostFns: [],
+          subs: new Set(),
           shown: undefined,
           loading: null,
+          parked: false,
         };
         mounts.push(m);
         show(m, null);
@@ -457,6 +518,10 @@
           }
           watching = true;
           document.addEventListener("visibilitychange", onVisibility);
+          new MutationObserver(onSurfaceChange).observe(document.body, {
+            attributes: true,
+            attributeFilter: ["data-page"],
+          });
           // Hands over the last status at once when the page holds one.
           window.PAStatusStream.subscribe(onStatus);
         }

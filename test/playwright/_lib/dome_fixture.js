@@ -17,7 +17,9 @@
 //
 // In the page: window.__fx.started counts the timers and listeners the page's
 // scripts started, window.__fx.streams lists every EventSource the page opened
-// ({ url, closed }), and window.__fx.setHidden(bool) hides or shows the tab.
+// ({ url, closed }), window.__fx.setHidden(bool) hides or shows the tab, and
+// window.__fx.addSurface()/showSurface() leave and return to a surface the way
+// the Operator Shell does.
 // A fixture section records its mounts and unmounts in window.__fx.log.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +31,7 @@ const DOME = `http://${DOME_IP}`;
 
 const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/style.css"></head>
-<body><main class="page"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
+<body data-page="a"><main class="page" data-surface="a"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
 <script src="/status_stream.js"></script>${withLoader ? '<script src="/dome_loader.js"></script>' : ''}</body></html>`;
 
 // What the page needs before any script: a visibility it can be told, and a
@@ -67,6 +69,33 @@ const INIT = () => {
     setHidden(value) {
       hidden = value;
       document.dispatchEvent(new Event('visibilitychange'));
+    },
+    // The Operator Shell's surface change (data/shell.js mount()): the surface
+    // on screen is taken out of the document and kept, then the next one's
+    // name goes on <body data-page> and its kept node goes back in. null is a
+    // surface with no mount at all.
+    surfaces: new Map(),
+    addSurface(name, ids) {
+      const main = document.createElement('main');
+      main.className = 'page';
+      main.dataset.surface = name;
+      ids.forEach((id) => {
+        const section = document.createElement('section');
+        section.id = id;
+        section.className = 'card';
+        main.append(section);
+      });
+      window.__fx.surfaces.set(name, main);
+    },
+    showSurface(name) {
+      const shown = document.querySelector('main[data-surface]');
+      if (shown) {
+        window.__fx.surfaces.set(shown.dataset.surface, shown);
+        shown.remove();
+      }
+      document.body.dataset.page = name || 'elsewhere';
+      const next = name ? window.__fx.surfaces.get(name) : null;
+      if (next) document.body.prepend(next);
     },
   };
 };

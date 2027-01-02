@@ -29,6 +29,11 @@
 //   i  Races: the address changes while the identity is on its way (only the
 //      new address's dome is mounted); the link goes lost while a module
 //      loads (nothing mounts); a mount taken out of the page is dropped.
+//   j  The Operator Shell's surface change: a mount whose surface was left is
+//      parked - its section unmounted, its stream gone, nothing asked of the
+//      dome for it - and comes back to the situation of that moment at once:
+//      after the link changed while away, with a stream open, and while a
+//      module was loading. Two surfaces with mounts both work.
 //   i2 A section the dome does not serve, or one that loads and never
 //      registers, shows the cannot-set-up line on its own mount only; the
 //      section beside it stays up.
@@ -398,6 +403,108 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       }
       add('i2', 'a section not served, or never registered: its own mount says so; the one beside it stays up',
         bad.length === 0, bad.join('; ') || 'both cases');
+    }
+    // j
+    {
+      const bad = [];
+      const identities = () => dome.requests.filter((u) => u.endsWith('/api/identity')).length;
+      const modules = () => dome.requests.filter((u) => u.includes('/body/')).length;
+      const leave = (page) => page.evaluate(() => window.__fx.showSurface(null));
+      const back = (page, name = 'a') => page.evaluate((n) => window.__fx.showSurface(n), name);
+
+      // Leave, change the link, return.
+      reset();
+      let page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await leave(page);
+      await sleep(100);
+      const unmountedOnLeave = (await log(page)).some((e) => e.what === 'unmount');
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      await sleep(100);
+      await back(page);
+      const onReturn = await waitText(page, 'm1', (t) => t === 'Not heard', 500);
+      if (!unmountedOnLeave) bad.push('leaving left the section mounted');
+      if (onReturn !== 'Not heard') bad.push(`lost while away, back: "${onReturn}"`);
+      // Away again; the dome comes back at a new address: nothing is asked until the return.
+      await leave(page);
+      const asked = identities();
+      await seedStatus(page, link({ address: '10.0.0.50', address_age_ms: 5 }));
+      await sleep(300);
+      const askedAway = identities() - asked;
+      await back(page);
+      const remounted = await waitText(page, 'm1', (t) => t === 'section probe', 4000);
+      if (askedAway !== 0) bad.push(`asked the dome ${askedAway} time(s) while away`);
+      if (remounted !== 'section probe') bad.push(`heard again while away, back: "${remounted}"`);
+      // Back with no change of the link at all: the section comes back by itself.
+      await leave(page);
+      await sleep(100);
+      await back(page);
+      const unchanged = await waitText(page, 'm1', (t) => t === 'section probe', 1000);
+      if (unchanged !== 'section probe') bad.push(`no change while away, back: "${unchanged}"`);
+      await page.close();
+
+      // Leave with a stream open.
+      reset();
+      dome.sections = { probe: fixtureSection('probe', { subscribe: true }) };
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await sleep(300);
+      const before = await streams(page);
+      await leave(page);
+      await sleep(200);
+      const away = await streams(page);
+      await back(page);
+      await waitText(page, 'm1', (t) => t === 'section probe', 2000);
+      await sleep(300);
+      const returned = await streams(page);
+      if (before.length !== 1 || !away.every((x) => x.closed)) bad.push(`stream while away: ${away.filter((x) => !x.closed).length} open`);
+      if (returned.filter((x) => !x.closed).length !== 1) bad.push(`stream after return: ${returned.filter((x) => !x.closed).length} open`);
+      await page.close();
+
+      // Leave while a module loads.
+      reset();
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await context.route(`${DOME}/body/probe.js*`, async (route) => { await held; return route.fallback(); });
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await sleep(400);
+      await leave(page);
+      release();
+      await sleep(400);
+      const mountedAway = (await log(page)).filter((e) => e.what === 'mount').length;
+      await context.unroute(`${DOME}/body/probe.js*`);
+      await back(page);
+      const loadedBack = await waitText(page, 'm1', (t) => t === 'section probe', 3000);
+      if (mountedAway !== 0) bad.push(`mounted ${mountedAway} time(s) while away`);
+      if (loadedBack !== 'section probe') bad.push(`left mid-load, back: "${loadedBack}"`);
+      await page.close();
+
+      // Two surfaces with mounts in one session.
+      reset();
+      page = await openBodyPage(context);
+      await page.evaluate(() => window.__fx.addSurface('b', ['m3']));
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await back(page, 'b');
+      await mount(page, 'm3', { section: 'probe' }).catch(() => {});
+      const onB = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      await back(page, 'a');
+      const onA = await waitText(page, 'm1', (t) => t === 'section probe', 3000);
+      await back(page, 'b');
+      const onBAgain = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      if ([onB, onA, onBAgain].some((t) => t !== 'section probe')) bad.push(`two surfaces: "${onB}", "${onA}", "${onBAgain}"`);
+      if (modules() === 0) bad.push('no module asked');
+      await page.close();
+
+      add('j', 'a left surface parks its mount; back, it shows the situation of that moment',
+        bad.length === 0, bad.join('; ') || 'link changed away, stream open, module loading, two surfaces');
     }
   } finally {
     await browser.close();
