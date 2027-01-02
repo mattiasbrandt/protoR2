@@ -19,9 +19,8 @@
 #include "../../../astropixels/src/web/dome_status.h"
 #include "../../../astropixels/src/web/events.h"
 #include "web_request.h"
+#include "web_event_stream_test_hooks.h"
 #include "web_request_test_backend.h"
-
-extern size_t g_test_event_stream_clients;
 
 namespace {
 
