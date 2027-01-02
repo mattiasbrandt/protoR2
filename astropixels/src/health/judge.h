@@ -72,6 +72,20 @@ struct DomeHealthSummary {
 
 DomeHealthSummary domeHealthSummarize(const DomeHealthSignal* signals, size_t count);
 
+// The same, built up from several lists, one source at a time: the summary
+// of everything added equals domeHealthSummarize() of the lists joined.
+struct DomeHealthTally {
+    DomeHealthState worst;
+    uint8_t failCount;
+    uint8_t warnCount;
+    DomeHealthCode fail[kDomeHealthCodesMax];
+    DomeHealthCode warn[kDomeHealthCodesMax];
+};
+
+DomeHealthTally domeHealthTallyStart();
+void domeHealthTallyAdd(DomeHealthTally& tally, const DomeHealthSignal* signals, size_t count);
+DomeHealthSummary domeHealthTallySummary(const DomeHealthTally& tally);
+
 // The web server's refusals, as the body names them (include/web_admission.h,
 // include/web_response_deadline.h): requests and connections turned away, and
 // answers cut off. The counters carry no time, so the refresh compares each

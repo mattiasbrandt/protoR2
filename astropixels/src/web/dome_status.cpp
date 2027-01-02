@@ -7,6 +7,7 @@
 
 #include "dome_status.h"
 
+#include <stdint.h>
 #include <stdio.h>
 
 #include "dome_json.h"
@@ -28,6 +29,46 @@ const char* domeUploadOutcomeWord(DomeUploadOutcome outcome) {
             return "none";
     }
 }
+
+namespace {
+
+// The keys #640 adds, last and together, then the closing brace:
+// acceptMinLargestBlockSeen in the body's signed form, and the summary once it
+// has been judged.
+bool appendHealthKeys(char* out, size_t outSize, const DomeStatusInputs& in) {
+    const long minSeen =
+        in.acceptMinLargestBlockSeen == UINT32_MAX ? -1L : (long)(int32_t)in.acceptMinLargestBlockSeen;
+    int n = snprintf(out, outSize, ",\"acceptMinLargestBlockSeen\":%ld", minSeen);
+    size_t used = n > 0 ? (size_t)n : 0;
+    if (n <= 0 || used >= outSize) {
+        return false;
+    }
+    if (in.health.judged) {
+        n = snprintf(out + used, outSize - used, ",\"healthWorst\":\"%s\",\"healthCodes\":[",
+                     domeHealthStateWord(in.health.worst));
+        if (n <= 0 || used + (size_t)n >= outSize) {
+            return false;
+        }
+        used += (size_t)n;
+        for (uint8_t i = 0; i < in.health.codeCount && i < kDomeHealthCodesMax; i++) {
+            n = snprintf(out + used, outSize - used, "%s\"%s\"", i == 0 ? "" : ",",
+                         domeHealthCodeName(in.health.codes[i]));
+            if (n <= 0 || used + (size_t)n >= outSize) {
+                return false;
+            }
+            used += (size_t)n;
+        }
+        n = snprintf(out + used, outSize - used, "]");
+        if (n <= 0 || used + (size_t)n >= outSize) {
+            return false;
+        }
+        used += (size_t)n;
+    }
+    n = snprintf(out + used, outSize - used, "}");
+    return n > 0 && used + (size_t)n < outSize;
+}
+
+}  // namespace
 
 bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
     if (out == nullptr || outSize == 0) {
@@ -60,7 +101,7 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         // domeLinkReadPaId()), so it needs no escaping.
         "\"bodyHost\":\"%.*s\",\"peerSource\":\"%s\",\"hbRxSerial\":%lu,\"hbRxUdp\":%lu,\"rxOverflow\":%lu,"
         "\"rxUnrecognised\":%lu,\"mdnsLookupFails\":%lu,\"txDropped\":%lu},\"cmd\":{\"badLine\":%lu},"
-        "\"wifiShare\":{\"received\":%lu,\"dropped\":%lu},\"web\":{\"originRefused\":%lu}}",
+        "\"wifiShare\":{\"received\":%lu,\"dropped\":%lu},\"web\":{\"originRefused\":%lu}",
         (int)(STATUS_VERSION_STAMP_MAX - 1), in.firmwareVersion != nullptr ? in.firmwareVersion : "",
         (unsigned long)in.uptimeMs, in.resetReason != nullptr ? in.resetReason : "",
         (unsigned long)in.heapFree, (unsigned long)in.heapMin, (unsigned long)in.heapLargestBlock,
@@ -85,6 +126,10 @@ bool domeStatusFormat(char* out, size_t outSize, const DomeStatusInputs& in) {
         (unsigned long)in.link.shareReceived, (unsigned long)in.link.shareDropped,
         (unsigned long)in.originRefused);
     if (written <= 0 || (size_t)written >= outSize) {
+        out[0] = '\0';
+        return false;
+    }
+    if (!appendHealthKeys(out + written, outSize - (size_t)written, in)) {
         out[0] = '\0';
         return false;
     }

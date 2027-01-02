@@ -3,8 +3,9 @@
 //
 // The dome's GET /api/status (astropixels/src/web/dome_status.h): every key at
 // its longest, plus the room kept for the keys later changes add, fits the one
-// buffer, and the document reads back with the body's memory and WiFi names
-// and the protoR2link readings.
+// buffer, and the document reads back with the body's memory and WiFi names,
+// the protoR2link readings and the health summary, whose keys at their widest
+// stay inside the room kept for them.
 // =============================================================================
 #include <unity.h>
 
@@ -28,6 +29,29 @@ const char* longestResetReason() {
         }
     }
     return longest;
+}
+
+// The four longest codes there are, under a four-letter worst: the widest
+// healthWorst and healthCodes, whatever codes a later source appends.
+DomeHealthSummary widestHealth() {
+    DomeHealthSummary h = {};
+    h.judged = true;
+    h.worst = DomeHealthState::kFail;
+    bool taken[(size_t)DomeHealthCode::kCount] = {};
+    for (size_t slot = 0; slot < kDomeHealthCodesMax; slot++) {
+        size_t longest = 0;
+        bool found = false;
+        for (size_t c = 0; c < (size_t)DomeHealthCode::kCount; c++) {
+            if (!taken[c] && (!found || strlen(domeHealthCodeName((DomeHealthCode)c)) >
+                                            strlen(domeHealthCodeName((DomeHealthCode)longest)))) {
+                longest = c;
+                found = true;
+            }
+        }
+        taken[longest] = true;
+        h.codes[h.codeCount++] = (DomeHealthCode)longest;
+    }
+    return h;
 }
 
 DomeStatusInputs widestInputs() {
@@ -57,6 +81,8 @@ DomeStatusInputs widestInputs() {
     in.busyRecoveryPagesServed = UINT32_MAX;
     in.responseDeadlineClosures = UINT32_MAX;
     in.originRefused = UINT32_MAX;
+    in.acceptMinLargestBlockSeen = 0x80000000u;  // the widest of the body's signed form
+    in.health = widestHealth();
     in.loopMaxMs = UINT32_MAX;
     in.loopOverruns = UINT32_MAX;
     // The longest of pending, proven and unknown, and false over true.
@@ -155,6 +181,64 @@ void test_every_key_at_its_longest_fits_with_the_room_kept(void) {
     TEST_ASSERT_TRUE(domeStatusFormat(unbounded, sizeof(unbounded), widest));
     TEST_ASSERT_TRUE(domeStatusFormat(bounded, sizeof(bounded), widest));
     TEST_ASSERT_EQUAL_STRING(unbounded, bounded);
+}
+
+void test_the_health_keys_at_their_widest_fit_the_room_kept_for_them(void) {
+    static char out[kDomeStatusJsonBytes];
+    const DomeStatusInputs in = widestInputs();
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    const char* start = strstr(out, ",\"acceptMinLargestBlockSeen\"");
+    TEST_ASSERT_NOT_NULL(start);
+    // From the first of the three keys to the document's closing brace.
+    const size_t used = strlen(start) - 1;
+    char message[96];
+    snprintf(message, sizeof(message), "the health keys take %u B at their widest", (unsigned)used);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(415, (uint32_t)used, message);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE((uint32_t)kDomeStatusHealthKeysBytes, (uint32_t)used, message);
+    TEST_ASSERT_EQUAL_UINT32(415, (uint32_t)(kDomeStatusHealthKeysBytes + kDomeStatusReservedHealthBytes));
+}
+
+void test_the_health_keys_read_back(void) {
+    static char out[kDomeStatusJsonBytes];
+    DomeStatusInputs in = widestInputs();
+    in.acceptMinLargestBlockSeen = 9716;
+    in.health = {};
+    in.health.judged = true;
+    in.health.worst = DomeHealthState::kWarn;
+    in.health.codes[in.health.codeCount++] = DomeHealthCode::heap_low;
+    in.health.codes[in.health.codeCount++] = DomeHealthCode::web_refused;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_INT32(9716, doc["acceptMinLargestBlockSeen"].as<int32_t>());
+    TEST_ASSERT_EQUAL_STRING("warn", doc["healthWorst"].as<const char*>());
+    TEST_ASSERT_EQUAL_UINT32(2, doc["healthCodes"].size());
+    TEST_ASSERT_EQUAL_STRING("heap_low", doc["healthCodes"][0].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("web_refused", doc["healthCodes"][1].as<const char*>());
+
+    // A healthy dome: ok and no codes.
+    in.health = {};
+    in.health.judged = true;
+    in.health.worst = DomeHealthState::kOk;
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument ok;
+    TEST_ASSERT_TRUE(deserializeJson(ok, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("ok", ok["healthWorst"].as<const char*>());
+    TEST_ASSERT_EQUAL_UINT32(0, ok["healthCodes"].size());
+    TEST_ASSERT_TRUE(ok["healthCodes"].is<JsonArray>());
+}
+
+void test_before_the_first_judging_there_is_no_health_key_not_an_ok(void) {
+    static char out[kDomeStatusJsonBytes];
+    DomeStatusInputs in = widestInputs();
+    in.acceptMinLargestBlockSeen = UINT32_MAX;
+    in.health = {};
+    TEST_ASSERT_TRUE(domeStatusFormat(out, sizeof(out), in));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, out) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_INT32(-1, doc["acceptMinLargestBlockSeen"].as<int32_t>());
+    TEST_ASSERT_TRUE(doc["healthWorst"].isNull());
+    TEST_ASSERT_TRUE(doc["healthCodes"].isNull());
 }
 
 void test_a_document_that_would_not_fit_is_refused_not_cut(void) {
@@ -284,6 +368,9 @@ void test_the_link_keys_read_back(void) {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_key_at_its_longest_fits_with_the_room_kept);
+    RUN_TEST(test_the_health_keys_at_their_widest_fit_the_room_kept_for_them);
+    RUN_TEST(test_the_health_keys_read_back);
+    RUN_TEST(test_before_the_first_judging_there_is_no_health_key_not_an_ok);
     RUN_TEST(test_a_document_that_would_not_fit_is_refused_not_cut);
     RUN_TEST(test_the_keys_read_back_with_the_body_memory_names);
     RUN_TEST(test_the_wifi_keys_read_back_with_the_body_flat_names);

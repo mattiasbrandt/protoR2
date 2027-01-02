@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../health/judge.h"
 #include "../link/link_rules.h"
 #include "../net/wifi_rules.h"
 #include "version_stamp.h"
@@ -67,6 +68,9 @@ struct DomeStatusInputs {
     uint32_t refusedInflightCap;
     uint32_t busyRecoveryPagesServed;
     uint32_t responseDeadlineClosures;
+    // The smallest Buffer Reading a connection was accepted at;
+    // UINT32_MAX before the first, written as -1 as on the body.
+    uint32_t acceptMinLargestBlockSeen;
 
     // POSTs the Origin rule refused (astropixels/src/web/dome_origin.h):
     // web.originRefused.
@@ -88,14 +92,27 @@ struct DomeStatusInputs {
 
     // protoR2link (astropixels/src/link/dome_link.h).
     DomeLinkStatus link;
+
+    // The judged health summary (astropixels/src/health/health.h):
+    // healthWorst and healthCodes, left out until the first judging rather
+    // than written as ok.
+    DomeHealthSummary health;
 };
 
 // Room kept in the buffer for keys later changes add, so none of them has to
 // resize it: the health counters, and the estop and asleep keys. Proposal
 // figures from the dome's plan; the health share is a cap. web.originRefused
 // is the first health counter, so its widest, 35 B, came out of the 450 B
-// kept for them.
-constexpr size_t kDomeStatusReservedHealthBytes = 415;
+// kept for them. acceptMinLargestBlockSeen, healthWorst and healthCodes
+// (#640) take at most kDomeStatusHealthKeysBytes of the 415 B left, and the
+// rest stays kept.
+constexpr size_t kDomeStatusHealthRoomBytes = 415;
+constexpr size_t kDomeStatusHealthKeysBytes =
+    sizeof(",\"acceptMinLargestBlockSeen\":-2147483648") - 1 + sizeof(",\"healthWorst\":\"fail\"") - 1 +
+    sizeof(",\"healthCodes\":[]") - 1 + kDomeHealthCodesMax * (kDomeHealthCodeNameMax + 2) +
+    (kDomeHealthCodesMax - 1);
+static_assert(kDomeStatusHealthKeysBytes <= kDomeStatusHealthRoomBytes, "the health keys fit the room kept");
+constexpr size_t kDomeStatusReservedHealthBytes = kDomeStatusHealthRoomBytes - kDomeStatusHealthKeysBytes;
 constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\"asleep\":false") - 1;
 
 // The widest document with the link keys is 1,701 B; with the room kept it

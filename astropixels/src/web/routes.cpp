@@ -31,6 +31,7 @@
 #include <esp_system.h>
 #include <stdio.h>
 
+#include "../health/health.h"
 #include "../link/cmd_route.h"
 #include "../link/dome_link.h"
 #include "../net/dome_net.h"
@@ -192,6 +193,7 @@ void domeStatusInputsRead(DomeStatusInputs* out) {
     in.refusedInflightCap = g_webRefusedInflightCap;
     in.busyRecoveryPagesServed = g_webBusyRecoveryPagesServed;
     in.responseDeadlineClosures = g_webResponseDeadlineClosures;
+    in.acceptMinLargestBlockSeen = g_webAcceptMinLargestBlockSeen;
     in.originRefused = domeOriginRefusedCount();
     in.uploadOutcome = domeUploadOutcome(uploadLastFirmwareOutcome());
     DomeUpdateStatus update = {};
@@ -203,6 +205,7 @@ void domeStatusInputsRead(DomeStatusInputs* out) {
     in.loopOverruns = loop.loopOverruns;
     domeNetStatusRead(&in.wifi);
     domeLinkStatusRead(&in.link);
+    domeHealthSummaryRead(&in.health);
 }
 
 void domeHandleStatusGet(WebRequest& req) {
