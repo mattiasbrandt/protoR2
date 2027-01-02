@@ -165,10 +165,7 @@ __attribute__((noinline)) void handShareOver() {
 // answered yet, oldest first.
 //
 // Each answer reads the one `stored` the network task publishes, its last
-// share's. Two shares finish in one pass of this task only if the network task
-// saves twice in 10 ms, and it takes at most one share a 50 ms pass
-// (dome_net.cpp kDomeNetTickMs), the slot holding one; a share is also 7
-// lines of at least 10 ms each. Were it to happen, both answers would carry
+// share's. When two shares finish in one pass of this task, both answers carry
 // the later share's outcome; the body, which waits only for the share it sent
 // last, takes the first of them as that share's and ignores the second
 // (include/dome_wifi_share.h domeWifiShareAnswer()), so it still sees the
