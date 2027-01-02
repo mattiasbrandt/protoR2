@@ -3,7 +3,8 @@
 //
 // The Origin rule for the dome's POSTs (astropixels/src/web/dome_origin.h): a
 // foreign Origin answers 403 and does not act, even when Host names the dome;
-// the dome's own origins, or no Origin at all, act.
+// the dome's own origins, or no Origin at all, act. The linked body's origins
+// are test_dome_cors's.
 // =============================================================================
 #include <unity.h>
 
@@ -15,7 +16,8 @@
 
 namespace {
 
-constexpr const char* kCurrentIp = "192.168.50.23";
+// The dome at 192.168.50.23, with no body heard yet.
+constexpr DomeOrigins kOrigins = {192u << 24 | 168u << 16 | 50u << 8 | 23u, 0, {}, 0};
 unsigned g_acted = 0;
 
 void act(WebRequest& req) {
@@ -33,7 +35,7 @@ WebRequestTestBackend post(const WebRequestTestParam* headers, size_t count) {
 void assertActs(WebRequestTestBackend& backend) {
     WebRequest req(&backend);
     g_acted = 0;
-    domePostGuarded(req, kCurrentIp, act);
+    domePostGuarded(req, kOrigins, act);
     TEST_ASSERT_EQUAL_UINT(1, g_acted);
     TEST_ASSERT_EQUAL_INT(200, backend.sentCode);
 }
@@ -41,7 +43,7 @@ void assertActs(WebRequestTestBackend& backend) {
 void assertRefused(WebRequestTestBackend& backend) {
     WebRequest req(&backend);
     g_acted = 0;
-    domePostGuarded(req, kCurrentIp, act);
+    domePostGuarded(req, kOrigins, act);
     TEST_ASSERT_EQUAL_UINT(0, g_acted);
     TEST_ASSERT_EQUAL_INT(403, backend.sentCode);
     TEST_ASSERT_EQUAL_UINT(1, backend.sendCalls);
@@ -67,7 +69,7 @@ void test_a_rebinding_page_is_refused(void) {
     // A DNS-rebinding page's origin is its own name, whatever address it now
     // resolves to, and its Host header names the dome.
     const WebRequestTestParam headers[] = {{"Origin", "http://rebind.example:80"},
-                                           {"Host", kCurrentIp}};
+                                           {"Host", "192.168.50.23"}};
     WebRequestTestBackend backend = post(headers, 2);
     assertRefused(backend);
 }

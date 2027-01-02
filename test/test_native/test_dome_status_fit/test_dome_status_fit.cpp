@@ -56,6 +56,7 @@ DomeStatusInputs widestInputs() {
     in.refusedInflightCap = UINT32_MAX;
     in.busyRecoveryPagesServed = UINT32_MAX;
     in.responseDeadlineClosures = UINT32_MAX;
+    in.originRefused = UINT32_MAX;
     in.loopMaxMs = UINT32_MAX;
     in.loopOverruns = UINT32_MAX;
     // The longest of pending, proven and unknown, and false over true.

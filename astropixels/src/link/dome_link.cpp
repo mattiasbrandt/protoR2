@@ -555,6 +555,13 @@ void domeLinkStatusRead(DomeLinkStatus* out) {
     *out = st;
 }
 
+void domeLinkPaidAddressRead(uint32_t* ip, char (&host)[kDomeLinkHostMax + 1]) {
+    taskENTER_CRITICAL(&s_mux);
+    *ip = s_shared.paidIp;
+    memcpy(host, s_shared.paidHost, sizeof(host));
+    taskEXIT_CRITICAL(&s_mux);
+}
+
 DomeLineAnswer domeLinkSubmitFromWeb(const char* line, uint32_t senderIp) {
     DomeNetView net;
     domeNetViewRead(&net);

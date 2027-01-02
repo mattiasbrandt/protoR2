@@ -68,6 +68,10 @@ struct DomeStatusInputs {
     uint32_t busyRecoveryPagesServed;
     uint32_t responseDeadlineClosures;
 
+    // POSTs the Origin rule refused (astropixels/src/web/dome_origin.h):
+    // web.originRefused.
+    uint32_t originRefused;
+
     DomeUploadOutcome uploadOutcome;
 
     // The self-proving update (astropixels/src/update/dome_update.h).
@@ -88,15 +92,18 @@ struct DomeStatusInputs {
 
 // Room kept in the buffer for keys later changes add, so none of them has to
 // resize it: the health counters, and the estop and asleep keys. Proposal
-// figures from the dome's plan; the health share is a cap.
-constexpr size_t kDomeStatusReservedHealthBytes = 450;
+// figures from the dome's plan; the health share is a cap. web.originRefused
+// is the first health counter, so its widest, 35 B, came out of the 450 B
+// kept for them.
+constexpr size_t kDomeStatusReservedHealthBytes = 415;
 constexpr size_t kDomeStatusReservedSleepEstopBytes = sizeof(",\"estop\":false,\"asleep\":false") - 1;
 
 // The widest document with the link keys is 1,701 B; with the room kept it
 // needs 2,180 B, over the 2,048 B this was before them. The 256 B added cost
 // 512 B of static RAM: the event stream task's document and the web request
 // scratch are each this size. link.txDropped and wifiShare (#639) add 80 B at
-// their widest: 2,260 B with the room kept, inside the 2,304 B.
+// their widest: 2,260 B with the room kept, inside the 2,304 B, and still so
+// with web.originRefused (#658), taken from the health room.
 constexpr size_t kDomeStatusJsonBytes = 2304;
 
 // Writes the document into out. False, with out holding an empty string, when

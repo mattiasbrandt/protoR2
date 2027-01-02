@@ -78,16 +78,33 @@ and `too long` when its document did not fit the buffer.
 
 ## The Origin rule
 
-Every POST checks its `Origin` header before it acts:
+Every request's `Origin` header is judged against the allowed origins:
 
-- A POST whose `Origin` is present and is not one of the dome's own origins
-  answers `403` with `blocked` / `not from the body`, and does nothing.
-- The dome's own origins are `http://<its current IP>`,
-  `http://astropixelsplus.local` and `http://192.168.4.1`. The current IP is
-  the address the dome has now, and follows it when the network gives it a
-  new one.
-- The `Host` header is never compared.
-- A POST with no `Origin` acts: tools such as curl send none.
+- The dome's own: `http://<its current IP>`, `http://astropixelsplus.local`
+  and `http://192.168.4.1`. The current IP is the address the dome has now,
+  and follows it when the network gives it a new one.
+- The linked body's: `http://<body IP>` and `http://<body host>.local` from
+  the `#PAID` heard on the slip ring, and `http://<body IP>` set on the WiFi
+  page. A new `#PAID` replaces the last one's. Nothing else: not a UDP
+  heartbeat's sender, not an mDNS answer.
+- An origin is compared whole, as a browser writes it: `http://`, then the
+  address or the name, with no port and no path. A name is compared without
+  regard to case. The `Host` header is never compared.
+
+What it decides:
+
+- A POST whose `Origin` is present and not allowed answers `403` with
+  `blocked` / `not from the body`, does nothing, and counts one in
+  `web.originRefused`.
+- A POST with no `Origin` acts: tools such as curl, and the body itself, send
+  none.
+- Every answer to an allowed origin, refusals and errors included, carries
+  `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin`, on every
+  route, `/api/events` and `/body/` included, so the body's pages can read it.
+  Never `*`. A `GET` from any other origin is answered without them.
+- Every call the body's pages make is a simple request (a `GET`, or a `POST`
+  with form fields or a multipart upload and no custom header), so the dome
+  answers no `OPTIONS`.
 
 ## Status
 
@@ -137,6 +154,7 @@ firmwares.
 | `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, the UDP send failed, the send queue was full, or the line was longer than a link line. Rising: check the link. |
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
 | `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
+| `web.originRefused` | POSTs the [Origin rule](#the-origin-rule) refused. Above 0: another website tried to change the dome; nothing was changed. Close tabs you do not know. |
 
 ## Events
 

@@ -31,10 +31,6 @@
 // the recovery gesture, starts the network task and the posture.
 void domeNetworkBegin();
 
-// The dome's current address as dotted text, for the Origin rule; "" while it
-// has none. Any task.
-void domeNetworkCurrentIp(char* out, size_t outSize);
-
 // The last snapshot, with no password in it. Any task.
 void domeNetViewRead(DomeNetView* out);
 // The status's wifi block: the snapshot and the signal now. Any task.

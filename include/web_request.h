@@ -89,14 +89,17 @@ class WebRequest {
 
     // Stage one response header for the send that follows, and only that send:
     // the staging clears as the response goes out, so a header can never leak
-    // onto the next request. Call before send() or sendChunked().
+    // onto the next request. Call before send(), sendChunked() or
+    // beginEventStream(), whose stream head carries them too.
     //
     // Status line, Content-Type and framing headers stay the backend's to set;
-    // this is for the handler's own metadata, of which the group ported so far
-    // has exactly one -- the dome layout's cache age. Silently more than
+    // this is for the handler's own metadata: the dome layout's cache age on
+    // the body, and on the dome a page's encoding and cache rule plus the two
+    // headers that let the body's pages read an answer
+    // (astropixels/src/web/dome_origin.h), four at most. Silently more than
     // kMaxStagedHeaders staged headers would be a header lost at runtime, so
     // the overflow is logged and dropped rather than swallowed.
-    static constexpr size_t kMaxStagedHeaders = 2;
+    static constexpr size_t kMaxStagedHeaders = 4;
     void addHeader(const char* name, const char* value);
 
     // Send a complete response. A handler sends exactly once; the backend

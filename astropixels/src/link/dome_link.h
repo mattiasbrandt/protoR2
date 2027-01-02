@@ -31,6 +31,12 @@ void domeLinkBegin();
 // GET /api/status's link and cmd keys. Any task.
 void domeLinkStatusRead(DomeLinkStatus* out);
 
+// The body's address and name from the last #PAID heard on the slip ring,
+// read together; 0 and "" before one. The Origin rule's source for the linked
+// body (astropixels/src/web/dome_origin.h): never the UDP peer, which a
+// heartbeat's sender can set. Any task.
+void domeLinkPaidAddressRead(uint32_t* ip, char (&host)[kDomeLinkHostMax + 1]);
+
 // A POST /api/cmd line, from a web server task: decides "from the linked
 // body" from senderIp (0 when it is not known), hands it to the table and
 // counts it. Never blocks.
