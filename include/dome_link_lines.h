@@ -515,31 +515,48 @@ inline bool domeLinkShareNumber(const char* field, size_t len, uint8_t* out) {
 }
 
 // True for a #PAWF line this firmware can use. A field after the last one it
-// knows is a later firmware's, and is left.
+// knows is a later firmware's, and is left. *out is zeroed when it is not.
+// Clears a #PAWF part that may hold a password's bytes, in a way the
+// compiler keeps; false, for the reader's refusals.
+inline bool domeLinkPaWfWipe(DomeLinkPaWf* out) {
+    volatile uint8_t* p = reinterpret_cast<volatile uint8_t*>(out);
+    for (size_t i = 0; i < sizeof(*out); i++) {
+        p[i] = 0;
+    }
+    return false;
+}
+
 inline bool domeLinkReadPaWf(const char* line, DomeLinkPaWf* out) {
-    if (out == nullptr || !domeLinkHeadIs(line, kDomeLinkHeadPaWf)) {
+    if (out == nullptr) {
         return false;
     }
-    DomeLinkPaWf part = {};
+    // Decoded straight into *out, so no second copy of a password's bytes
+    // is left in this frame; *out is zeroed first, and zeroed again on any
+    // refusal, so a caller never holds half a part.
+    domeLinkPaWfWipe(out);
+    if (!domeLinkHeadIs(line, kDomeLinkHeadPaWf)) {
+        return false;
+    }
+    DomeLinkPaWf& part = *out;
     const char* p = line + strlen(kDomeLinkHeadPaWf);
     const char* field = nullptr;
     size_t len = 0;
     if (!domeLinkNextField(&p, &field, &len) || !domeLinkShareNumber(field, len, &part.index) ||
         !domeLinkNextField(&p, &field, &len) || !domeLinkShareNumber(field, len, &part.count) ||
         part.index > part.count || !domeLinkNextField(&p, &field, &len)) {
-        return false;
+        return domeLinkPaWfWipe(out);
     }
     if (len == 1 && (field[0] == 's' || field[0] == 'p')) {
         part.part = field[0] == 's' ? DomeLinkSharePart::kSsid : DomeLinkSharePart::kPassword;
         if (part.index == part.count || !domeLinkNextField(&p, &field, &len) || len == 0 || len % 2 != 0 ||
             len / 2 > kDomeLinkSharePartBytes) {
-            return false;
+            return domeLinkPaWfWipe(out);
         }
         for (size_t i = 0; i < len / 2; i++) {
             const int hi = domeLinkHexDigit(field[2 * i]);
             const int lo = domeLinkHexDigit(field[2 * i + 1]);
             if (hi < 0 || lo < 0) {
-                return false;
+                return domeLinkPaWfWipe(out);
             }
             part.bytes[i] = (uint8_t)(hi << 4 | lo);
         }
@@ -547,19 +564,18 @@ inline bool domeLinkReadPaWf(const char* line, DomeLinkPaWf* out) {
     } else if (len == 3 && strncmp(field, "end", 3) == 0) {
         part.part = DomeLinkSharePart::kEnd;
         if (part.index != part.count || !domeLinkNextField(&p, &field, &len) || len != 8) {
-            return false;
+            return domeLinkPaWfWipe(out);
         }
         for (size_t i = 0; i < len; i++) {
             const int digit = domeLinkHexDigit(field[i]);
             if (digit < 0) {
-                return false;
+                return domeLinkPaWfWipe(out);
             }
             part.crc = part.crc << 4 | (uint32_t)digit;
         }
     } else {
-        return false;
+        return domeLinkPaWfWipe(out);
     }
-    *out = part;
     return true;
 }
 
