@@ -17,6 +17,9 @@ a droid, or offline against the fixture server.
   `bench`, `dome` (artoo with Dome Rotation on) and `flipsky` (artoo with the
   Flipsky Mini V6 MK5 as its Foot Drive); its header says what each
   models and from which source.
+- `_lib/dome_fixture.js` - a body page and a Dome Controller on two origins in
+  one browser, for the dome sections the body's pages load from the dome
+  (`dome-loader.js` and the section scripts that follow it).
 - `fixture-look.js` - a fixture droid in a browser window for a live look, not
   a check ("Run offline", "Look at a fixture droid").
 - A few older multi-rule scripts (`shell/stop-every-surface.js`,
