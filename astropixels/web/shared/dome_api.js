@@ -1,10 +1,11 @@
 // =============================================================================
 // dome_api.js
 //
-// The one client for the dome's routes (docs/astropixels-api.md), shared by
-// the body web's dome sections, bound there to the dome's address, and by the
-// dome's own pages, bound to their own origin. A later change adds its calls
-// here, never a second API module.
+// The one client for the dome's routes (docs/astropixels-api.md), for the
+// body web's dome sections, bound there to the dome's address, and later for
+// the dome's own pages, bound to their own origin; today those still make
+// their own requests. A later change adds its calls here, never a second API
+// module.
 //
 // Every call is a simple request - a GET, or a POST with form fields, and no
 // custom header - so a browser on the body's origin sends it without asking
