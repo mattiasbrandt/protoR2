@@ -134,7 +134,7 @@ firmwares.
 | `link.rxOverflow` | Lines dropped whole as longer than 63 characters, on every entrance. |
 | `link.rxUnrecognised` | Lines no command takes, on every entrance. |
 | `link.mdnsLookupFails` | mDNS lookups of the body that found nothing, or could not run. Rising: set the body's address on the WiFi page. |
-| `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, or the UDP send failed. Rising: check the link. |
+| `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, the UDP send failed, the send queue was full, or the line was longer than a link line. Rising: check the link. |
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
 | `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
 
@@ -414,8 +414,9 @@ USB or `POST /api/cmd` it answers `blocked`, `needs the slip ring`, and keeps
 nothing. A share starts at its first line, and is dropped on a gap of more
 than 5 s, a line out of its place, or a wrong CRC. A whole share is stored as
 the station network, as a save on the WiFi page stores it, and the dome joins
-it; it answers `#APWF,ok` once the settings are stored, `#APWF,bad` for a share
-it dropped. The heartbeat's `w` then says how the join went. No log line, status
+it; it answers `#APWF,ok` once the settings are stored, and `#APWF,bad` for a share
+it dropped, or could not hand to its network task or store. Every share ends in
+an answer: an end line with no share in progress is answered `#APWF,bad`. The heartbeat's `w` then says how the join went. No log line, status
 key or answer carries the name or the password, and the dome wipes each copy of
 a `#PAWF` line it held once it is used. The serial driver's own receive buffer
 is the framework's, and is not wiped.

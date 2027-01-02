@@ -208,10 +208,10 @@ static bool domeUartWrite(const char* line) {
     return true;
 }
 
-// An address as include/dome_link_lines.h packs it, a << 24 | b << 16 |
-// c << 8 | d; IPAddress's own uint32_t is in network byte order.
+// An address as include/dome_link_lines.h packs it; IPAddress's own uint32_t
+// is in network byte order.
 static uint32_t packedIpOf(const IPAddress& ip) {
-    return (uint32_t)ip[0] << 24 | (uint32_t)ip[1] << 16 | (uint32_t)ip[2] << 8 | (uint32_t)ip[3];
+    return domeLinkIpPack(ip[0], ip[1], ip[2], ip[3]);
 }
 
 static bool readConfiguredPeerIp(IPAddress* out) {

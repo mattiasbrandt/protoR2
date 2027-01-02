@@ -11,6 +11,7 @@
 #if PA_CAP_NATIVE_WIFI || PA_CAP_HOSTED_WIFI
 
 #include "../../include/api_status.h"
+#include "../../include/dome_link_lines.h"  // domeLinkIpPack(), the packing networkManagerOwnIpV4() answers in
 #include "../../include/logging.h"
 #include "../../include/web_server.h"
 
@@ -125,7 +126,7 @@ static volatile uint32_t s_staIpV4 = 0;
 static volatile uint32_t s_apIpV4 = 0;
 
 static uint32_t packedIpV4(const IPAddress& ip) {
-    return (uint32_t)ip[0] << 24 | (uint32_t)ip[1] << 16 | (uint32_t)ip[2] << 8 | (uint32_t)ip[3];
+    return domeLinkIpPack(ip[0], ip[1], ip[2], ip[3]);
 }
 
 uint32_t networkManagerOwnIpV4() {

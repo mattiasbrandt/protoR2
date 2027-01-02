@@ -141,6 +141,12 @@ inline bool domeLinkQueueRefuses(const char* line) {
 
 // --- Pieces the readers and writers share --------------------------------------
 
+// An address in this file's packing, from its four numbers: what an
+// IPAddress's ip[0]..ip[3] give, on either firmware.
+inline uint32_t domeLinkIpPack(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
+    return (uint32_t)a << 24 | (uint32_t)b << 16 | (uint32_t)c << 8 | (uint32_t)d;
+}
+
 inline size_t domeLinkIpFormat(uint32_t ip, char* out, size_t outSize) {
     const int written = snprintf(out, outSize, "%u.%u.%u.%u", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xFF),
                                  (unsigned)((ip >> 8) & 0xFF), (unsigned)(ip & 0xFF));
