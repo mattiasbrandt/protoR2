@@ -127,6 +127,13 @@ const IDENTITY = {
   shared: ['dome_words.js', 'dome_api.js'],
 };
 
+// The body's GET /api/wifi (formatWifiJson(), src/web/api_status_serializers.cpp).
+const BODY_WIFI = {
+  apSsid: 'protoR2', apIp: '192.168.4.1', staEnabled: true, staConnected: true, staIp: '10.0.0.22',
+  staSsid: 'HomeNetwork', wifiRssi: -60, networkRecovery: false,
+};
+const BODY_SECRET = 'not-for-the-page';
+
 // A dome_link block of the body's /api/status.
 const link = (fields = {}) => ({
   state: 'connected', transport: 'uart', firmware: 'protor2astropixels', serves_sections: true,
@@ -138,8 +145,9 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/ja
 
 // Installs both origins on context. Returns the dome's controls: what it
 // answers (dome.identity, dome.identityHang, dome.eventsStatus, dome.sections,
-// dome.extraShared) and what it was asked (dome.requests, every request's URL
-// on any host but the body's).
+// dome.extraShared; the body's dome.bodyWifi and dome.shareAnswer) and what it
+// was asked (dome.requests, every request's URL on any host but the body's;
+// dome.bodyRequests, the body API requests).
 const installDomeFixture = async (context) => {
   const dome = {
     identity: { ...IDENTITY },
@@ -149,6 +157,11 @@ const installDomeFixture = async (context) => {
     extraShared: {},
     requests: [],
     hosts: new Set(),
+    // The body's own answers: GET /api/wifi, POST /api/dome/wifi-share, and
+    // every body API request the page made ("GET /api/wifi").
+    bodyWifi: { ...BODY_WIFI },
+    shareAnswer: { status: 200, body: { ok: true } },
+    bodyRequests: [],
   };
   context.on('request', (request) => {
     const url = new URL(request.url());
@@ -164,6 +177,19 @@ const installDomeFixture = async (context) => {
       return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
     }
     if (url.pathname.startsWith('/api/')) {
+      dome.bodyRequests.push(`${route.request().method()} ${url.pathname}`);
+      if (url.pathname === '/api/wifi') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dome.bodyWifi) });
+      }
+      if (url.pathname === '/api/dome/wifi-share' && route.request().method() === 'POST') {
+        const { status, body } = dome.shareAnswer;
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      }
+      // A route that would hold a credential, were one ever read: nothing the
+      // page does may ask it.
+      if (url.pathname === '/api/config') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ wifi: { staPassword: BODY_SECRET } }) });
+      }
       return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
     }
     const file = path.join(ROOT, 'data', url.pathname.slice(1));
@@ -224,4 +250,4 @@ const mountText = (page, id) => page.evaluate((el) => {
   return node.hidden ? '' : node.textContent.trim();
 }, id);
 
-module.exports = { BODY, DOME, DOME_IP, IDENTITY, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText };
+module.exports = { BODY, DOME, DOME_IP, IDENTITY, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText };

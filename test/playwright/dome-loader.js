@@ -41,13 +41,24 @@
 //   i2 A section the dome does not serve, or one that loads and never
 //      registers, shows the cannot-set-up line on its own mount only; the
 //      section beside it stays up.
+//   s1 The WiFi share button is on the line in the three not-on-this-network
+//      states on the slip ring, only on a mount made with offerWifiShare; never
+//      while the link is on WiFi, and it goes when the link moves there.
+//   s2 It names the body's network from the body's GET /api/wifi (its station
+//      name, or its own access point's), and the page asks no route that holds
+//      a password and holds none.
+//   s3 A press posts POST /api/dome/wifi-share to the body, and nothing to the
+//      dome; the button is the same node, still focused, across status frames.
+//   s4 sent, ok and bad show their lines for a press made on this page, an old
+//      outcome never does, a refusal shows the body's own reason with the
+//      button back, and a share with no answer for 30 s says so.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
 //     node test/playwright/dome-loader.js
 const { chromium } = require('playwright');
 const {
-  DOME, IDENTITY, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
+  DOME, IDENTITY, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText,
 } = require('./_lib/dome_fixture');
 
 const HEADLESS = process.env.HEADLESS === 'true';
@@ -85,6 +96,9 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       dome.extraShared = {};
       dome.requests.length = 0;
       dome.hosts.clear();
+      dome.bodyWifi = { ...BODY_WIFI };
+      dome.shareAnswer = { status: 200, body: { ok: true } };
+      dome.bodyRequests.length = 0;
     };
 
     // z
@@ -585,6 +599,175 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
         quiet === 0 && reasked === 1 && mounts.length === 2 && newUrls.some((u) => u.includes('/body/probe.js')),
         `${quiet} unmount(s) on an empty version; ${reasked} identity ask(s) after the new one; ${mounts.length} mount(s); new-version URLs ${newUrls.length}`);
       await page.close();
+    }
+    // s1 - s4: the WiFi share button.
+    const shareButton = (page, id) => page.evaluate((el) => {
+      const button = document.getElementById(el).querySelector('button');
+      return button ? { text: button.textContent.trim(), disabled: button.disabled } : null;
+    }, id);
+    const waitButton = async (page, id, want, timeoutMs = 2000) => {
+      const until = Date.now() + timeoutMs;
+      let button = await shareButton(page, id);
+      while (!want(button) && Date.now() < until) {
+        await sleep(50);
+        button = await shareButton(page, id);
+      }
+      return button;
+    };
+    const offering = async (dl) => {
+      const page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe', offerWifiShare: true }).catch(() => {});
+      await mount(page, 'm2', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, dl);
+      return page;
+    };
+    const press = (page) => page.click('#m1 button', { timeout: 1000 }).catch(() => {});
+    const SHARE_NOTE = 'The body sends its WiFi name and password to the Dome Controller over the slip ring.';
+    // s1
+    {
+      const bad = [];
+      const states = [
+        ['hosting', link({ wifi: 'ap', address: '192.168.4.1' }), 'Hosting its own network'],
+        ['wrong password', link({ wifi: 'auth', address: '' }), 'Cannot join WiFi: wrong password'],
+        ['cannot join', link({ wifi: 'err', address: '' }), 'Cannot join WiFi'],
+        ['off network', link(), 'On the slip ring, not on this network'],
+      ];
+      for (const [name, dl, want] of states) {
+        for (const transport of ['uart', 'wifi']) {
+          reset();
+          dome.identityHang = true;
+          const page = await offering({ ...dl, transport });
+          const wantLine = transport === 'wifi' && name === 'off network' ? 'Not on this network' : want;
+          const text = await waitText(page, 'm1', (t) => t.startsWith(wantLine), 3500);
+          const button = await waitButton(page, 'm1', (b) => (transport === 'uart' ? b !== null : false), transport === 'uart' ? 2000 : 500);
+          const other = await shareButton(page, 'm2');
+          if (!text.startsWith(wantLine)) bad.push(`${name}/${transport}: "${text}"`);
+          if (transport === 'uart' && (!button || !text.includes(SHARE_NOTE))) bad.push(`${name}/uart: no button or no note`);
+          if (transport === 'wifi' && button) bad.push(`${name}/wifi: a button`);
+          if (other) bad.push(`${name}/${transport}: a button on the mount without offerWifiShare`);
+          if (transport === 'uart') {
+            // The link moves to WiFi: the button goes.
+            await seedStatus(page, { ...dl, transport: 'wifi' });
+            const gone = await waitButton(page, 'm1', (b) => b === null, 1000);
+            if (gone) bad.push(`${name}: the button stayed once the link was on WiFi`);
+          }
+          await page.close();
+        }
+      }
+      add('s1', 'the share button: the three off-network states on the slip ring, offerWifiShare mount only, never on WiFi',
+        bad.length === 0, bad.join('; ') || `${states.length} states, both transports`);
+    }
+    // s2
+    {
+      const bad = [];
+      for (const [name, wifi, want] of [
+        ['station', { ...BODY_WIFI }, 'Put the Dome Controller on HomeNetwork'],
+        ['own access point', { ...BODY_WIFI, staEnabled: false, staConnected: false, staSsid: '', apSsid: 'R2body' }, 'Put the Dome Controller on R2body'],
+      ]) {
+        reset();
+        dome.bodyWifi = wifi;
+        const page = await offering(link({ wifi: 'ap', address: '192.168.4.1' }));
+        const button = await waitButton(page, 'm1', (b) => b && b.text === want);
+        const html = await page.evaluate(() => document.documentElement.outerHTML);
+        if (!button || button.text !== want) bad.push(`${name}: "${button && button.text}"`);
+        if (dome.bodyRequests.some((r) => r !== 'GET /api/wifi')) bad.push(`${name}: asked ${dome.bodyRequests.join(', ')}`);
+        if (html.includes(BODY_SECRET) || /password"?\s*[:=]/i.test(html)) bad.push(`${name}: a password on the page`);
+        await page.close();
+      }
+      add('s2', 'the button names the body\'s network from GET /api/wifi; no password is asked or held',
+        bad.length === 0, bad.join('; ') || 'station and access point');
+    }
+    // s3
+    {
+      reset();
+      const page = await offering(link({ wifi: 'auth', address: '' }));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await page.evaluate(() => {
+        const button = document.getElementById('m1').querySelector('button');
+        window.__fx.shareButton = button;
+        if (button) button.focus();
+      });
+      const domeBefore = dome.requests.length;
+      // Status frames while the builder's hand is on the button change nothing under it.
+      await seedStatus(page, link({ wifi: 'auth', address: '', address_age_ms: 900 }));
+      await seedStatus(page, link({ wifi: 'auth', address: '', address_age_ms: 1900 }));
+      const kept = await page.evaluate(() => !!window.__fx.shareButton && document.activeElement === window.__fx.shareButton && window.__fx.shareButton.isConnected);
+      await press(page);
+      await sleep(300);
+      const posts = dome.bodyRequests.filter((r) => r.startsWith('POST'));
+      add('s3', 'a press posts POST /api/dome/wifi-share to the body only; the button keeps its node and focus across frames',
+        kept && posts.length === 1 && posts[0] === 'POST /api/dome/wifi-share' && dome.requests.length === domeBefore,
+        `focus kept ${kept}; body posts ${posts.join(', ') || 'none'}; ${dome.requests.length - domeBefore} request(s) to the dome`);
+      await page.close();
+    }
+    // s4
+    {
+      const bad = [];
+      const feedbackText = (page) => page.evaluate(() => {
+        const line = document.querySelector('#m1 .feedback');
+        return line ? line.textContent.trim() : '';
+      });
+      const waitFeedback = async (page, want, timeoutMs = 2000) => {
+        const until = Date.now() + timeoutMs;
+        let text = await feedbackText(page);
+        while (!want(text) && Date.now() < until) {
+          await sleep(50);
+          text = await feedbackText(page);
+        }
+        return text;
+      };
+      const auth = (fields) => link({ wifi: 'auth', address: '', ...fields });
+
+      // A day-old ok before any press on this page: no outcome shown.
+      reset();
+      let page = await offering(auth({ wifiShare: 'ok', wifi_share_age_ms: 86400000 }));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await sleep(200);
+      const before = await feedbackText(page);
+      if (before !== '') bad.push(`an old ok before a press: "${before}"`);
+      // Pressed: an old ok still is not this press's; then sent, ok, and bad.
+      await press(page);
+      await seedStatus(page, auth({ wifiShare: 'ok', wifi_share_age_ms: 86400000 }));
+      const pending = await waitFeedback(page, (t) => t === 'Sending...');
+      const pendingButton = await shareButton(page, 'm1');
+      if (pending !== 'Sending...' || !(pendingButton || {}).disabled) bad.push(`after the press, an old ok: "${pending}", disabled ${(pendingButton || {}).disabled}`);
+      await seedStatus(page, auth({ wifiShare: 'sent', wifi_share_age_ms: 0 }));
+      const sent = await waitFeedback(page, (t) => t === 'Sending...');
+      await seedStatus(page, auth({ wifiShare: 'ok', wifi_share_age_ms: 0 }));
+      const ok = await waitFeedback(page, (t) => t.startsWith('The Dome Controller is joining'));
+      if (sent !== 'Sending...') bad.push(`sent: "${sent}"`);
+      if (ok !== 'The Dome Controller is joining HomeNetwork.') bad.push(`ok: "${ok}"`);
+      await press(page);
+      await seedStatus(page, auth({ wifiShare: 'sent', wifi_share_age_ms: 0 }));
+      await seedStatus(page, auth({ wifiShare: 'bad', wifi_share_age_ms: 0 }));
+      const badLine = await waitFeedback(page, (t) => t.startsWith('The settings'));
+      const badButton = await shareButton(page, 'm1');
+      if (badLine !== 'The settings did not arrive whole. Press again.' || (badButton || {}).disabled) bad.push(`bad: "${badLine}", disabled ${(badButton || {}).disabled}`);
+      await page.close();
+
+      // A refusal: the body's own reason, and the button back.
+      reset();
+      dome.shareAnswer = { status: 409, body: { ok: false, error: 'the body is on no WiFi network of its own' } };
+      page = await offering(auth({}));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await press(page);
+      const refused = await waitFeedback(page, (t) => t !== '' && t !== 'Sending...');
+      const refusedButton = await shareButton(page, 'm1');
+      if (refused !== 'The body is on no WiFi network of its own.' || (refusedButton || {}).disabled) bad.push(`refused: "${refused}", disabled ${(refusedButton || {}).disabled}`);
+      await page.close();
+
+      // Sent, and no answer for 30 s.
+      reset();
+      page = await offering(auth({}));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await press(page);
+      await seedStatus(page, auth({ wifiShare: 'sent', wifi_share_age_ms: 0 }));
+      const silent = await waitFeedback(page, (t) => t.startsWith('No answer'), 32000);
+      const silentButton = await shareButton(page, 'm1');
+      if (silent !== 'No answer from the Dome Controller. Press again.' || (silentButton || {}).disabled) bad.push(`no answer: "${silent}", disabled ${(silentButton || {}).disabled}`);
+      await page.close();
+      add('s4', 'sent, ok and bad for this page\'s press; an old outcome never; a refusal in the body\'s words; 30 s with no answer',
+        bad.length === 0, bad.join('; ') || 'old ok, sent, ok, bad, refusal, no answer');
     }
   } finally {
     await browser.close();
