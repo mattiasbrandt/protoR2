@@ -84,6 +84,16 @@ constexpr size_t DOME_TX_LINE_MAX = sizeof(DomeTxCmd::buf) - 1;
 // Queue handle  --  defined in main.cpp alongside other queues.
 extern QueueHandle_t domeTxQueue;
 
+// domeTxQueue's depth. DomeLinkTask sends one command a pass (the Arbiter's
+// send order), so a dense sequence step - 13 panel lines - can still be
+// queued when a Stop, a preempt or a dome reconnect adds the run's finish:
+// the logic, holo and visual resets, four lines sent best effort that are
+// lost to a full queue (drainBestEffort(), src/tasks/sequence_dispatcher.cpp).
+// 13 + 4 leaves room beside them; 24 is the next step up from the 16 this
+// queue held while the task drained it whole every pass. Each place is a
+// DomeTxCmd on the heap.
+constexpr UBaseType_t DOME_TX_QUEUE_DEPTH = 24;
+
 // -----------------------------------------------------------------------------
 // domeLinkTask()  --  FreeRTOS task entry point.
 // Pinned to Core 1, priority 3 (below ServoTask/DomeRotationTask; above SafetyMonitor).
