@@ -137,6 +137,25 @@ size_t shareLines(const char* ssid, const char* password, char lines[][kDomeLink
     return count;
 }
 
+// Nothing of a share's values is left in the assembly: its name, its
+// password and their lengths. (What it keeps after a drop is that it
+// dropped one, so the rest of that share is not answered again.)
+bool holdsNoValue(const DomeWifiShareAssembly& a) {
+    const uint8_t* ssid = reinterpret_cast<const uint8_t*>(a.ssid);
+    const uint8_t* password = reinterpret_cast<const uint8_t*>(a.password);
+    for (size_t i = 0; i < sizeof(a.ssid); i++) {
+        if (ssid[i] != 0) {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < sizeof(a.password); i++) {
+        if (password[i] != 0) {
+            return false;
+        }
+    }
+    return a.ssidLen == 0 && a.passwordLen == 0 && !a.active;
+}
+
 bool allZero(const void* buffer, size_t size) {
     const uint8_t* p = static_cast<const uint8_t*>(buffer);
     for (size_t i = 0; i < size; i++) {
@@ -350,26 +369,26 @@ void test_a_wrong_crc_a_gap_or_a_missing_part_is_dropped_and_stores_nothing(void
     TEST_ASSERT_EQUAL_INT((int)DomeResult::kBadValue, (int)domeTakes("#PAWF,3,3,end,00000000", &fx).result);
     TEST_ASSERT_TRUE(fx.shareDropped);
     TEST_ASSERT_FALSE(fx.shareComplete);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 
     // A missing part: the password line never came.
     domeTakes(lines[0], &fx);
     domeTakes(lines[2], &fx);
     TEST_ASSERT_TRUE(fx.shareDropped);
     TEST_ASSERT_FALSE(fx.shareComplete);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 
     // A gap of more than 5 s between two lines.
     domeTakes(lines[0], &fx, kNow);
     domeTakes(lines[1], &fx, kNow + kDomeWifiShareGapMs + 1);
     TEST_ASSERT_TRUE(fx.shareDropped);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 
     // And a share that stops: the link pass drops it once 5 s passed.
     domeTakes(lines[0], &fx, kNow);
     TEST_ASSERT_FALSE(domeWifiShareExpire(s_assembly, kNow + kDomeWifiShareGapMs));
     TEST_ASSERT_TRUE(domeWifiShareExpire(s_assembly, kNow + kDomeWifiShareGapMs + 1));
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
     TEST_ASSERT_FALSE(domeWifiShareExpire(s_assembly, kNow + 2 * kDomeWifiShareGapMs));
 
     char answer[kDomeLinkLineMax + 1];
@@ -400,13 +419,13 @@ void test_pawf_from_udp_usb_or_api_cmd_is_blocked_needing_the_slip_ring(void) {
         TEST_ASSERT_EQUAL_INT((int)DomeResult::kBlocked, (int)answer.result);
         TEST_ASSERT_EQUAL_STRING("needs the slip ring", domeWhyWord(answer.why));
         TEST_ASSERT_FALSE(s_assembly.active);
-        TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+        TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
     }
     // And from the slip ring while the body's heartbeat is not fresh there.
     DomeLineEffects fx = {};
     const DomeLineAnswer stale = domeTakes(lines[0], &fx, kNow, DomeLineSource::kSerial, /*fromBody=*/false);
     TEST_ASSERT_EQUAL_INT((int)DomeResult::kBlocked, (int)stale.result);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 }
 
 void test_the_buffer_is_wiped_after_either_outcome_and_no_log_line_holds_the_values(void) {
@@ -420,7 +439,7 @@ void test_the_buffer_is_wiped_after_either_outcome_and_no_log_line_holds_the_val
     DomeNetChange change = {};
     domeWifiShareChangeOf(s_assembly, &change);
     domeWifiShareAssemblyWipe(s_assembly);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
     domeWipe(&change, sizeof(change));
     TEST_ASSERT_TRUE(allZero(&change, sizeof(change)));
 
@@ -497,7 +516,7 @@ void test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_ba
     }
     TEST_ASSERT_EQUAL_UINT(1, drops);
     TEST_ASSERT_FALSE(complete);
-    TEST_ASSERT_TRUE(allZero(&s_assembly, sizeof(s_assembly)));
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 
     // The body hears that one #APWF,bad while it is still sending, and stops.
     DomeWifiShare share = {};
@@ -524,6 +543,38 @@ void test_a_stray_share_line_with_no_share_started_is_not_answered(void) {
     TEST_ASSERT_TRUE(fx.wipeLine);
 }
 
+void test_a_share_whose_first_line_was_lost_is_answered_bad_once(void) {
+    char lines[kDomeLinkShareLinesMax][kDomeLinkLineMax + 1];
+    const size_t count = shareLines(kStaSsid, kStaPassword, lines);
+    TEST_ASSERT_EQUAL_size_t(3, count);
+    unsigned drops = 0;
+    bool complete = false;
+    // Line 1 never arrived: the rest come, and the end line answers bad.
+    for (size_t i = 1; i < count; i++) {
+        DomeLineEffects fx = {};
+        domeTakes(lines[i], &fx, kNow + (uint32_t)i * 10);
+        drops += fx.shareDropped ? 1u : 0u;
+        complete = complete || fx.shareComplete;
+    }
+    TEST_ASSERT_EQUAL_UINT(1, drops);
+    TEST_ASSERT_FALSE(complete);
+    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
+
+    // A share dropped mid-way is not answered a second time at its end line.
+    DomeLineEffects fx = {};
+    domeTakes(lines[0], &fx);
+    domeTakes("#PAWF,2,3,p,zz", &fx);
+    TEST_ASSERT_TRUE(fx.shareDropped);
+    domeTakes(lines[2], &fx);
+    TEST_ASSERT_FALSE(fx.shareDropped);
+
+    // And a whole share after either still goes through.
+    for (size_t i = 0; i < count; i++) {
+        domeTakes(lines[i], &fx);
+    }
+    TEST_ASSERT_TRUE(fx.shareComplete);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_route_starts_a_share_for_a_protor2astropixels_dome_on_the_slip_ring);
@@ -542,5 +593,6 @@ int main(int, char**) {
     RUN_TEST(test_no_reader_keeps_the_text_of_a_pawf_line);
     RUN_TEST(test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_bad);
     RUN_TEST(test_a_stray_share_line_with_no_share_started_is_not_answered);
+    RUN_TEST(test_a_share_whose_first_line_was_lost_is_answered_bad_once);
     return UNITY_END();
 }

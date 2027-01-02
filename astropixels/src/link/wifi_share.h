@@ -13,7 +13,8 @@
 // dropped on a gap of more than kDomeWifiShareGapMs, a line out of its place
 // or with another count, a part too long, a byte a name cannot hold, or a
 // wrong CRC; a dropped share is wiped at once, and answered once: the lines of
-// it still to come are ignored. Nothing here logs: the link
+// it still to come are ignored. A share whose first line never came is
+// answered at its end line. Nothing here logs: the link
 // task logs only "WiFi settings received from the body" or "... dropped".
 // =============================================================================
 #pragma once
@@ -30,6 +31,9 @@ static_assert(kDomeLinkShareSsidMax == kDomeSsidMax && kDomeLinkSharePasswordMax
 
 struct DomeWifiShareAssembly {
     bool active;
+    // A share was dropped and its end line has not come yet: it is answered
+    // once, at the drop. No value of the share is kept with it.
+    bool dropped;
     uint8_t count;  // the share's lines, the end line included
     uint8_t next;   // the line expected next, 1-based
     uint8_t ssidLen;
