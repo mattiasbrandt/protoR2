@@ -91,6 +91,12 @@
   // way the body sends it.
   const SHARE_LINES = new Set(["hosting", "auth", "nf", "noip", "err", "offNetwork"]);
   const SHARE_NO_ANSWER_MS = 30000;
+  // How long "is joining" may stand on one line, and how long the body has to
+  // take the press.
+  const SHARE_JOINING_MS = 60000;
+  const SHARE_POST_MS = 5000;
+  // A failed read of the body's network is asked again no sooner than this.
+  const SHARE_NETWORK_RETRY_MS = 10000;
   const SHARE_WORDS = {
     note: "The body sends its WiFi name and password to the Dome Controller over the slip ring.",
     sending: "Sending...",
@@ -200,11 +206,13 @@
   const share = (() => {
     const blocks = new Set();  // every share block on the page: button, note, outcome
     let network = null;        // the promise of the body's network name
+    let networkFailedAt = -Infinity;
     let networkName = "";
     let posting = false;
     let pressedAt = 0;         // Date.now() of this page view's press; 0 for none, or refused
     let refusal = "";
     let noAnswerTimer = null;
+    let joiningTimer = null;   // ends "is joining" SHARE_JOINING_MS after it came
     let transport = "";
     let word = "idle";         // dome_link.wifiShare of the last frame
     let changedAt = 0;         // when the body says it last changed, on this clock
@@ -216,6 +224,7 @@
     // In client mode the share sends the saved station name, so a body not
     // joined (staSsid empty) is named only as the body's network.
     const readNetwork = () => {
+      if (!network && Date.now() - networkFailedAt < SHARE_NETWORK_RETRY_MS) return Promise.resolve("");
       if (!network) {
         network = fetch("/api/wifi")
           .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
@@ -228,10 +237,28 @@
           .catch((error) => {
             report("the body's WiFi could not be read", error);
             network = null;
+            networkFailedAt = Date.now();
             return "";
           });
       }
       return network;
+    };
+
+    const joining = () => pressedAt !== 0 && !posting && !refusal && changedAt >= pressedAt && word === "ok";
+
+    // Its clock starts when it is first shown: an ok frame can come while the
+    // press is still being posted.
+    const watchJoining = () => {
+      if (joining() && joiningTimer === null) joiningTimer = window.setTimeout(end, SHARE_JOINING_MS);
+    };
+
+    // The press is over: the line stands alone with its button again.
+    const end = () => {
+      pressedAt = 0;
+      window.clearTimeout(noAnswerTimer);
+      window.clearTimeout(joiningTimer);
+      joiningTimer = null;
+      update();
     };
 
     // What this page view's press has come to: [line, button enabled].
@@ -273,11 +300,15 @@
       refusal = "";
       pressedAt = Date.now();
       window.clearTimeout(noAnswerTimer);
+      window.clearTimeout(joiningTimer);
+      joiningTimer = null;
       update();
       let answer = null;
       let ok = false;
+      const abort = new AbortController();
+      const giveUp = window.setTimeout(() => abort.abort(), SHARE_POST_MS);
       try {
-        const response = await fetch("/api/dome/wifi-share", { method: "POST" });
+        const response = await fetch("/api/dome/wifi-share", { method: "POST", signal: abort.signal });
         ok = response.ok;
         answer = await response.json().catch(() => null);
         // The body's own plain reason, as it gave it.
@@ -288,10 +319,13 @@
       } catch (error) {
         report("the WiFi share was not asked", error);
         refusal = SHARE_WORDS.bodySilent;
+      } finally {
+        window.clearTimeout(giveUp);
       }
       posting = false;
       if (ok) noAnswerTimer = window.setTimeout(update, SHARE_NO_ANSWER_MS);
       else pressedAt = 0;
+      watchJoining();
       update();
     };
 
@@ -331,10 +365,17 @@
         word = nextWord;
         changedAt = age === null ? 0 : receivedAt - age;
       }
+      watchJoining();
       if (blocks.size) update();
     };
 
-    return { block, onLink, network: readNetwork };
+    // "is joining" belongs to the line it came under: the heartbeat moving the
+    // line on (to Starting, back to Cannot join WiFi or Hosting) ends it.
+    const onLineChange = () => {
+      if (joining()) end();
+    };
+
+    return { block, onLink, onLineChange, network: readNetwork };
   })();
 
   // --- The one dome stream -----------------------------------------------------
@@ -655,6 +696,7 @@
 
   const enter = (next) => {
     gen++;
+    share.onLineChange();
     if (retryTimer !== null) {
       window.clearTimeout(retryTimer);
       retryTimer = null;

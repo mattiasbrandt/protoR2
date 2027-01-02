@@ -52,6 +52,10 @@
 //   s4 sent, ok and bad show their lines for a press made on this page, an old
 //      outcome never does, a refusal shows the body's own reason with the
 //      button back, and a share with no answer for 30 s says so.
+//   s5 "is joining" ends when the line it stands under changes - ok, then
+//      Cannot join WiFi; ok, then Starting and back to Hosting - and 60 s after
+//      it came at the latest: the fresh line stands alone with its button.
+//   s6 A press the body never answers gives up after 5 s with the button back.
 //   c1 The Maintenance surface mounts the Dome Controller card: its heading,
 //      Answering, the dome's address, version, heapFree and heapLargestBlock
 //      with the body's names; with no dome serving sections, no card at all.
@@ -115,6 +119,7 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       dome.hosts.clear();
       dome.bodyWifi = { ...BODY_WIFI };
       dome.shareAnswer = { status: 200, body: { ok: true } };
+      dome.shareHang = false;
       dome.bodyRequests.length = 0;
       dome.status = JSON.parse(JSON.stringify(DOME_STATUS));
       dome.uploadAnswer = { status: 200, body: { ok: true, result: 'ok' } };
@@ -795,6 +800,92 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       add('s4', 'sent, ok and bad for this page\'s press; an old outcome never; a refusal in the body\'s words; 30 s with no answer',
         bad.length === 0, bad.join('; ') || 'old ok, sent, ok, bad, refusal, no answer');
     }
+    // s5
+    {
+      const bad = [];
+      const feedbackOf = (page) => page.evaluate(() => {
+        const line = document.querySelector('#m1 .feedback');
+        return line ? line.textContent.trim() : '';
+      });
+      const hosting = (fields) => link({ wifi: 'ap', address: '192.168.4.1', ...fields });
+      // The body's age of its ok, counted from the frame that brought it.
+      let okAt = 0;
+      const okAge = () => ({ wifiShare: 'ok', wifi_share_age_ms: Date.now() - okAt });
+      const joined = async (page, start) => {
+        await waitButton(page, 'm1', (b) => b !== null);
+        await press(page);
+        await seedStatus(page, start({ wifiShare: 'sent', wifi_share_age_ms: 0 }));
+        await seedStatus(page, start({ wifiShare: 'ok', wifi_share_age_ms: 0 }));
+        okAt = Date.now();
+        const until = Date.now() + 2000;
+        let text = await feedbackOf(page);
+        while (!text.startsWith('The Dome Controller is joining') && Date.now() < until) {
+          await sleep(50);
+          text = await feedbackOf(page);
+        }
+        return text;
+      };
+      // ok, then Cannot join WiFi.
+      reset();
+      let page = await offering(hosting({}));
+      let before = await joined(page, hosting);
+      await seedStatus(page, link({ wifi: 'auth', address: '', ...okAge() }));
+      await waitText(page, 'm1', (t) => t.startsWith('Cannot join WiFi: wrong password'), 1000);
+      await sleep(200);
+      let after = await feedbackOf(page);
+      let button = await shareButton(page, 'm1');
+      if (!before.startsWith('The Dome Controller is joining')) bad.push(`ok: "${before}"`);
+      if (after !== '' || !button || button.disabled) bad.push(`then auth: "${after}", disabled ${button && button.disabled}`);
+      await page.close();
+      // ok, then Starting, then back to Hosting.
+      reset();
+      page = await offering(hosting({}));
+      before = await joined(page, hosting);
+      await seedStatus(page, link({ wifi: 'ok', address: '', ...okAge() }));
+      await seedStatus(page, hosting(okAge()));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await sleep(200);
+      after = await feedbackOf(page);
+      if (after !== '') bad.push(`then back to hosting: "${after}"`);
+      await page.close();
+      // ok, and the line stays: gone 60 s after it came.
+      reset();
+      page = await offering(hosting({}));
+      before = await joined(page, hosting);
+      const started = Date.now();
+      let late = await feedbackOf(page);
+      while (late !== '' && Date.now() - started < 63000) {
+        await sleep(250);
+        late = await feedbackOf(page);
+      }
+      const took = Date.now() - started;
+      if (late !== '' || took < 58000) bad.push(`ok on one line: "${late}" after ${took} ms`);
+      await page.close();
+      add('s5', '"is joining" ends when its line changes (to auth; via Starting back to hosting), and after 60 s',
+        bad.length === 0, bad.join('; ') || 'auth, back to hosting, 60 s');
+    }
+    // s6
+    {
+      reset();
+      dome.shareHang = true;
+      const page = await offering(link({ wifi: 'auth', address: '' }));
+      await waitButton(page, 'm1', (b) => b !== null);
+      await press(page);
+      const started = Date.now();
+      let text = '';
+      while (Date.now() - started < 8000) {
+        text = await page.evaluate(() => (document.querySelector('#m1 .feedback') || {}).textContent || '');
+        if (text.startsWith('The body did not answer')) break;
+        await sleep(100);
+      }
+      const took = Date.now() - started;
+      const button = await shareButton(page, 'm1');
+      add('s6', 'a press the body never answers gives up after 5 s, with the button back',
+        text === 'The body did not answer. Press again.' && button && !button.disabled && took < 7000,
+        `"${text}" after ${took} ms, disabled ${button && button.disabled}`);
+      await page.close();
+    }
+
     // c1 - c3: the Dome Controller card on Maintenance.
     const CARD = 'dome-controller-card';
     const cardText = (page) => page.evaluate((id) => {

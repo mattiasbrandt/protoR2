@@ -173,7 +173,8 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/ja
 
 // Installs both origins on context. Returns the dome's controls: what it
 // answers (dome.identity, dome.identityHang, dome.eventsStatus, dome.sections,
-// dome.extraShared; the body's dome.bodyWifi and dome.shareAnswer) and what it
+// dome.extraShared; the body's dome.bodyWifi, dome.shareAnswer and
+// dome.shareHang) and what it
 // was asked (dome.requests, every request's URL on any host but the body's;
 // dome.bodyRequests, the body API requests).
 const installDomeFixture = async (context) => {
@@ -189,6 +190,7 @@ const installDomeFixture = async (context) => {
     // every body API request the page made ("GET /api/wifi").
     bodyWifi: { ...BODY_WIFI },
     shareAnswer: { status: 200, body: { ok: true } },
+    shareHang: false,
     bodyRequests: [],
     // The dome's GET /api/status and its event stream's status event; the
     // answer to POST /upload/firmware, and the uploads it took.
@@ -224,6 +226,7 @@ const installDomeFixture = async (context) => {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dome.bodyWifi) });
       }
       if (url.pathname === '/api/dome/wifi-share' && route.request().method() === 'POST') {
+        if (dome.shareHang) return undefined;  // never answered: the page's own clock decides
         const { status, body } = dome.shareAnswer;
         return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
       }
