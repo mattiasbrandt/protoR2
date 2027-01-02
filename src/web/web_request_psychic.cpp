@@ -94,17 +94,22 @@ void (*s_vendorCloseFn)(httpd_handle_t, int) = nullptr;
 constexpr uint32_t kStreamRetryDelayMs = 5;
 
 // The stream response head, byte for byte what PsychicEventSourceResponse
-// assembles, as compile-time constants so the upgrade allocates nothing. The
+// assembles, as a compile-time constant so the upgrade allocates nothing. The
 // headers a handler staged go between its lines and the blank line that ends
-// it; with none staged, as on every body stream, the head is exactly these.
+// it. With none staged, as on every body stream, the whole head goes out as
+// one segment: a second write of the blank line alone could wait on the
+// client's ACK, since esp_http_server leaves Nagle on.
 const char kEventStreamHead[] =
     "HTTP/1.1 200 OK\r\n"
     "Content-Type: text/event-stream\r\n"
     "Cache-Control: no-cache\r\n"
-    "Connection: keep-alive\r\n";
+    "Connection: keep-alive\r\n"
+    "\r\n";
 constexpr size_t kEventStreamHeadLength = sizeof(kEventStreamHead) - 1;
 const char kHeaderSeparator[] = ": ";
 const char kLineEnd[] = "\r\n";
+// The head's lines without the blank line that ends it.
+constexpr size_t kEventStreamHeadLinesLength = kEventStreamHeadLength - (sizeof(kLineEnd) - 1);
 // The head's lines, four segments per staged header, and the blank line.
 constexpr size_t kEventStreamHeadSegmentsMax = 1 + 4 * WebRequest::kMaxStagedHeaders + 1;
 
@@ -536,7 +541,7 @@ bool WebRequest::beginEventStream() {
     // upload's chunk phase has no response object, and no stream begins there.
     EventSegment head[kEventStreamHeadSegmentsMax];
     size_t segments = 0;
-    head[segments++] = {kEventStreamHead, kEventStreamHeadLength};
+    head[segments++] = {kEventStreamHead, kEventStreamHeadLinesLength};
     size_t staged = 0;
     for (const HTTPHeader& header : ctx->resp->headers()) {
         if (staged == WebRequest::kMaxStagedHeaders) {
@@ -550,7 +555,11 @@ bool WebRequest::beginEventStream() {
         head[segments++] = {header.value.c_str(), header.value.size()};
         head[segments++] = {kLineEnd, sizeof(kLineEnd) - 1};
     }
-    head[segments++] = {kLineEnd, sizeof(kLineEnd) - 1};
+    if (staged == 0) {
+        head[0] = {kEventStreamHead, kEventStreamHeadLength};
+    } else {
+        head[segments++] = {kLineEnd, sizeof(kLineEnd) - 1};
+    }
     if (sendEventBounded(socket, head, segments) != StreamSendOutcome::kSent) {
         // Unwind rather than hand a half-written stream to the broadcaster.
         // The registry entry goes, but the close does not come from here: this
