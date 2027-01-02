@@ -12,6 +12,14 @@
 // =============================================================================
 
 (() => {
+  // The Dome Controller's card, drawn by the dome itself and loaded from it
+  // (data/dome_loader.js); it shows nothing until a dome that serves sections
+  // is heard. Its WiFi share lives here and nowhere else.
+  const domeCard = document.getElementById("dome-controller-card");
+  if (domeCard && window.PADome) {
+    window.PADome.mountSection(domeCard, { section: "maintenance", heading: "Dome Controller", offerWifiShare: true });
+  }
+
   const rebootButton = document.getElementById("reboot-button");
   const rebootFeedback = document.getElementById("reboot-feedback");
 

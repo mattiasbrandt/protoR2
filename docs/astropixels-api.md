@@ -496,6 +496,35 @@ section needs comes from the dome:
   than once every 5 s. A section never opens a stream of its own.
 - A section never finds the dome itself and never reads `dome_link`. When the
   dome goes, the loader calls `unmount()` and shows its own line instead.
+- A page mounts a section under a heading, which the loader's lines share, so
+  a line always has a subject; `ctx.heading` gives the section the same words.
+  With no dome that serves sections, the mount stays hidden and the page looks
+  as it did.
+- `ctx.bodyVersion` is the body's own firmware version, for a notice that the
+  two firmwares differ.
+- Only a mount the page makes with `offerWifiShare` carries the WiFi share
+  (ADR 0072 point 13). While the dome is off the body's network and the link
+  is on the slip ring, the loader's line adds a button that has the body send
+  its own WiFi name and password to the dome over the slip ring: a POST to the
+  body's `POST /api/dome/wifi-share`, same origin, with no fields. Nothing goes
+  to the dome from the browser, and the page never holds the password. The
+  outcome comes from the body's `dome_link.wifiShare`, shown only for a press
+  made on that page. A loaded section offers the same button through
+  `ctx.wifiShare`: `network()` resolves to the body's network name, and
+  `offer(el)` puts the button into `el`; the loader hides it whenever the link
+  is not on the slip ring.
+- A section is drawn with the body's styles, and may use the body's own
+  modules where the page loads them, such as `PAUpdateFlow`
+  (`data/update_flow.js`) and `PAOverlay`. These come from the other
+  controller's firmware and may be of another version than the section, so a
+  section uses only what it checks is there, and leaves out what it cannot
+  find.
+- The page's one upload is `PAUpdateFlow.claim()`: the Firmware section's
+  upload to the dome and the body's own uploads refuse each other while one
+  runs. An upload to the dome makes it restart, so the link goes quiet and the
+  loader takes the section down mid-way; the upload runs apart from the
+  section and keeps its state in the page's `sessionStorage`, and the section
+  the new firmware serves shows the outcome.
 
 ## Web server protections
 

@@ -34,14 +34,25 @@
   const fsFeedback = document.getElementById("fs-feedback");
   const rebootFeedback = document.getElementById("fw-reboot-feedback");
 
+  // The Dome Controller's firmware, a section the dome draws and serves
+  // (data/dome_loader.js); nothing shows until a dome that serves sections is
+  // heard.
+  const domeCard = document.getElementById("dome-firmware-card");
+  if (domeCard && window.PADome) {
+    window.PADome.mountSection(domeCard, { section: "firmware", heading: "Dome Controller firmware" });
+  }
+
   if (!fileInput || !uploadButton || !rebootButton || !progressWrap || !progressBar || !progressStatus || !feedback) {
     return;
   }
 
-  let uploadInProgress = false;
+  // The page's one upload is the update flow's (data/update_flow.js): the
+  // dome's section takes it too, so neither starts while the other runs.
+  const uploadInProgress = () => window.PAUpdateFlow.holder() !== "";
 
+  // Called with true only once the upload is claimed.
   const setUploadBusy = (busy) => {
-    uploadInProgress = busy;
+    if (!busy) window.PAUpdateFlow.release();
     uploadButton.disabled = busy;
     rebootButton.disabled = busy;
     if (uploadFsButton) uploadFsButton.disabled = busy;
@@ -96,7 +107,7 @@
       target.textContent = "API helper unavailable";
       return;
     }
-    if (uploadInProgress) {
+    if (uploadInProgress()) {
       target.textContent = "Upload in progress — reboot is temporarily blocked.";
       return;
     }
@@ -141,7 +152,7 @@
       feedback.textContent = "Select a .bin file first.";
       return;
     }
-    if (uploadInProgress) {
+    if (uploadInProgress()) {
       feedback.textContent = "Another upload is already in progress.";
       return;
     }
@@ -163,6 +174,10 @@
     });
     if (!upload) {
       feedback.textContent = "Firmware upload canceled.";
+      return;
+    }
+    if (!window.PAUpdateFlow.claim("body firmware")) {
+      feedback.textContent = "Another upload is already in progress.";
       return;
     }
 
@@ -194,7 +209,7 @@
       target.textContent = "Select a filesystem .bin file first.";
       return;
     }
-    if (uploadInProgress) {
+    if (uploadInProgress()) {
       target.textContent = "Another upload is already in progress.";
       return;
     }
@@ -210,6 +225,10 @@
     });
     if (!upload) {
       target.textContent = "Filesystem upload canceled.";
+      return;
+    }
+    if (!window.PAUpdateFlow.claim("body filesystem")) {
+      target.textContent = "Another upload is already in progress.";
       return;
     }
 

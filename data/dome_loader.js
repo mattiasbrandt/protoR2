@@ -27,9 +27,21 @@
 // ctx gives it base (the dome's address), identity, api (dome_api.js bound to
 // base), words (dome_words.js), events (the page's one dome stream:
 // subscribe(type, fn) calls fn(type, payload) and returns an unsubscribe; a
-// refused stream calls every subscriber with "busy") and onDomeLost(fn). A
-// section never finds the dome itself, never reads dome_link, and never opens
-// an EventSource of its own: the dome allows two streams in all.
+// refused stream calls every subscriber with "busy"), onDomeLost(fn), heading
+// (the mount's heading, "" for none), bodyVersion (the body's firmwareVersion)
+// and, on a mount made with offerWifiShare, wifiShare: network() resolves to
+// the body's network name ("" when unknown), offer(el) puts the WiFi share
+// into el. A section never finds the dome itself, never reads dome_link, and
+// never opens an EventSource of its own: the dome allows two streams in all.
+//
+// A mount made with heading: "Dome Controller" stands under that heading in
+// every line, so a line has a subject; the section draws the same heading.
+// A mount made with offerWifiShare carries the WiFi share: while the dome is
+// off this network and the link is on the slip ring, the line adds a button
+// that has the body send its own WiFi name and password to the dome over the
+// slip ring (POST /api/dome/wifi-share, same origin, no fields; ADR 0072
+// point 13). Nothing of it goes to the dome from the browser, and the page
+// never holds the password.
 //
 // While it cannot show a section, a mount shows one line, the wording below,
 // and nothing is sent to the dome (the identity, the way back, aside). The
@@ -74,20 +86,41 @@
   };
   const WIFI_TROUBLE = { auth: "auth", nf: "nf", noip: "noip", err: "err", ap: "hosting", rec: "hosting" };
 
+  // The lines where the dome is off this network and no dome section can load,
+  // so the share lives here; only while the link is on the slip ring, the one
+  // way the body sends it.
+  const SHARE_LINES = new Set(["hosting", "auth", "nf", "noip", "err", "offNetwork"]);
+  const SHARE_NO_ANSWER_MS = 30000;
+  // How long "is joining" may stand on one line, and how long the body has to
+  // take the press.
+  const SHARE_JOINING_MS = 60000;
+  const SHARE_POST_MS = 5000;
+  // A failed read of the body's network is asked again no sooner than this.
+  const SHARE_NETWORK_RETRY_MS = 10000;
+  const SHARE_WORDS = {
+    note: "The body sends its WiFi name and password to the Dome Controller over the slip ring.",
+    sending: "Sending...",
+    ok: (network) => `The Dome Controller is joining ${network}.`,
+    bad: "The settings did not arrive whole. Press again.",
+    noAnswer: "No answer from the Dome Controller. Press again.",
+    bodySilent: "The body did not answer. Press again.",
+  };
+
   // What dome_link means for every mount: nothing (the page as before), a
   // line, or a dome to ask at an address.
   const situationOf = (dl) => {
     if (!dl || typeof dl !== "object") return { kind: "none" };
+    const { transport } = dl;
     if (dl.state === "lost") {
-      return dl.firmware === FIRMWARE_SERVING_SECTIONS ? { kind: "line", line: "notHeard" } : { kind: "none" };
+      return dl.firmware === FIRMWARE_SERVING_SECTIONS ? { kind: "line", line: "notHeard", transport } : { kind: "none" };
     }
     if (dl.state !== "connected" || dl.serves_sections !== true) return { kind: "none" };
     const trouble = WIFI_TROUBLE[dl.wifi];
-    if (trouble) return { kind: "line", line: trouble };
+    if (trouble) return { kind: "line", line: trouble, transport };
     const address = typeof dl.address === "string" ? dl.address : "";
-    if (address === "") return { kind: "line", line: "starting" };
+    if (address === "") return { kind: "line", line: "starting", transport };
     const version = typeof dl.version === "string" ? dl.version : "";
-    return { kind: "dome", address, transport: dl.transport, version };
+    return { kind: "dome", address, transport, version };
   };
   const keyOf = (s) => `${s.kind}|${s.line || ""}|${s.address || ""}`;
 
@@ -111,33 +144,239 @@
   // when it is to be asked once a mount is on screen again.
   let dome = null;
   let retryTimer = null;
+  let bodyVersion = "";
 
   const report = (what, error) => console.error(`[dome_loader] ${what}:`, error);
 
   // --- The lines ---------------------------------------------------------------
 
-  // Written only when it changes, so a status tick never rebuilds a mount.
+  const headingOf = (text, sub) => {
+    const sect = document.createElement("div");
+    sect.className = "sect";
+    const h2 = document.createElement("h2");
+    h2.textContent = text;
+    const span = document.createElement("span");
+    span.className = "sub";
+    span.textContent = sub;
+    sect.append(h2, span);
+    return sect;
+  };
+
+  // Written only when it changes, so a status tick never rebuilds a mount and
+  // a builder's press or keyboard focus is never lost under the hand.
   const show = (m, line) => {
-    if (m.shown === line) return;
-    m.shown = line;
+    const offer = line !== null && m.offerShare && SHARE_LINES.has(line) && current.transport === "uart";
+    const key = line === null ? null : `${line}${offer ? "+share" : ""}`;
+    if (m.shown === key) return;
+    m.shown = key;
     if (line === null) {
       m.el.replaceChildren();
       m.el.hidden = true;
       return;
     }
     const words = LINES[line];
-    const p = document.createElement("p");
-    p.className = `note ${words.act ? "note-act" : "note-info"}`;
-    p.setAttribute("role", "status");
-    const title = document.createElement("b");
-    title.textContent = words.title;
-    p.append(title);
-    if (words.detail) p.append(`. ${words.detail}`);
-    // The WiFi share's button (slice 658b) joins this line on a mount made
-    // with offerWifiShare, for the lines where the dome is off this network.
-    m.el.replaceChildren(p);
+    const parts = [];
+    // Under a heading the line is the heading's state, and its detail the note.
+    if (m.heading) parts.push(headingOf(m.heading, words.title));
+    if (!m.heading || words.detail) {
+      const p = document.createElement("p");
+      p.className = `note ${words.act ? "note-act" : "note-info"}`;
+      p.setAttribute("role", "status");
+      if (!m.heading) {
+        const title = document.createElement("b");
+        title.textContent = words.title;
+        p.append(title);
+        if (words.detail) p.append(`. ${words.detail}`);
+      } else {
+        p.textContent = words.detail;
+      }
+      parts.push(p);
+    }
+    if (offer) parts.push(share.block());
+    m.el.replaceChildren(...parts);
     m.el.hidden = false;
   };
+
+  // --- The WiFi share -----------------------------------------------------------
+
+  // One press at a time for the page view, kept here and not in a mount, so it
+  // outlives a mount parked or taken down, and an outcome is shown only for a
+  // press made in this page view: dome_link.wifiShare keeps its last word, so
+  // a day-old ok must never read "is joining".
+  const share = (() => {
+    const blocks = new Set();  // every share block on the page: button, note, outcome
+    let network = null;        // the promise of the body's network name
+    let networkFailedAt = -Infinity;
+    let networkName = "";
+    let posting = false;
+    let pressedAt = 0;         // Date.now() of this page view's press; 0 for none, or refused
+    let refusal = "";
+    let noAnswerTimer = null;
+    let joiningTimer = null;   // ends "is joining" SHARE_JOINING_MS after it came
+    let transport = "";
+    let word = "idle";         // dome_link.wifiShare of the last frame
+    let changedAt = 0;         // when the body says it last changed, on this clock
+
+    const label = () => `Put the Dome Controller on ${networkName || "the body's network"}`;
+
+    // The body's own network, from its GET /api/wifi, which holds no password:
+    // its station name in client mode, its own access point's name otherwise.
+    // In client mode the share sends the saved station name, so a body not
+    // joined (staSsid empty) is named only as the body's network.
+    const readNetwork = () => {
+      if (!network && Date.now() - networkFailedAt < SHARE_NETWORK_RETRY_MS) return Promise.resolve("");
+      if (!network) {
+        network = fetch("/api/wifi")
+          .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+          .then((wifi) => {
+            const name = wifi && (wifi.staEnabled ? wifi.staSsid : wifi.apSsid);
+            networkName = typeof name === "string" ? name : "";
+            update();
+            return networkName;
+          })
+          .catch((error) => {
+            report("the body's WiFi could not be read", error);
+            network = null;
+            networkFailedAt = Date.now();
+            return "";
+          });
+      }
+      return network;
+    };
+
+    const joining = () => pressedAt !== 0 && !posting && !refusal && changedAt >= pressedAt && word === "ok";
+
+    // Its clock starts when it is first shown: an ok frame can come while the
+    // press is still being posted.
+    const watchJoining = () => {
+      if (joining() && joiningTimer === null) joiningTimer = window.setTimeout(end, SHARE_JOINING_MS);
+    };
+
+    // The press is over: the line stands alone with its button again.
+    const end = () => {
+      pressedAt = 0;
+      window.clearTimeout(noAnswerTimer);
+      window.clearTimeout(joiningTimer);
+      joiningTimer = null;
+      update();
+    };
+
+    // What this page view's press has come to: [line, button enabled].
+    const outcome = () => {
+      if (posting) return [SHARE_WORDS.sending, false];
+      if (refusal) return [refusal, true];
+      if (!pressedAt) return ["", true];
+      const ours = changedAt >= pressedAt;
+      if (ours && word === "ok") return [SHARE_WORDS.ok(networkName || "the body's network"), true];
+      if (ours && word === "bad") return [SHARE_WORDS.bad, true];
+      // sent, or not begun yet: until the answer, or until it is overdue.
+      if (Date.now() - pressedAt >= SHARE_NO_ANSWER_MS) return [SHARE_WORDS.noAnswer, true];
+      return [SHARE_WORDS.sending, false];
+    };
+
+    // In place: the button node, and the focus on it, stay.
+    const paint = (b, [line, enabled]) => {
+      // On the card too: never while the link is on WiFi.
+      b.root.hidden = transport !== "uart";
+      if (b.button.textContent !== label()) b.button.textContent = label();
+      b.button.disabled = !enabled;
+      if (b.line.textContent !== line) b.line.textContent = line;
+    };
+
+    // A block that was on the page and has left it is let go: its line or
+    // its section is gone, and the next one builds its own.
+    const update = () => {
+      const now = outcome();
+      blocks.forEach((b) => {
+        if (b.root.isConnected) b.seen = true;
+        else if (b.seen) blocks.delete(b);
+        paint(b, now);
+      });
+    };
+
+    const press = async () => {
+      if (posting || !outcome()[1]) return;
+      posting = true;
+      refusal = "";
+      pressedAt = Date.now();
+      window.clearTimeout(noAnswerTimer);
+      window.clearTimeout(joiningTimer);
+      joiningTimer = null;
+      update();
+      let answer = null;
+      let ok = false;
+      const abort = new AbortController();
+      const giveUp = window.setTimeout(() => abort.abort(), SHARE_POST_MS);
+      try {
+        const response = await fetch("/api/dome/wifi-share", { method: "POST", signal: abort.signal });
+        ok = response.ok;
+        answer = await response.json().catch(() => null);
+        // The body's own plain reason, as it gave it.
+        if (!ok) {
+          const why = answer && typeof answer.error === "string" && answer.error ? answer.error : `HTTP ${response.status}`;
+          refusal = `${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? "" : "."}`;
+        }
+      } catch (error) {
+        report("the WiFi share was not asked", error);
+        refusal = SHARE_WORDS.bodySilent;
+      } finally {
+        window.clearTimeout(giveUp);
+      }
+      posting = false;
+      if (ok) noAnswerTimer = window.setTimeout(update, SHARE_NO_ANSWER_MS);
+      else pressedAt = 0;
+      watchJoining();
+      update();
+    };
+
+    const block = () => {
+      const root = document.createElement("div");
+      root.className = "dome-share";
+      const row = document.createElement("div");
+      row.className = "button-row button-row-compact";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-sm accent";
+      button.addEventListener("click", press);
+      row.append(button);
+      const note = document.createElement("p");
+      note.className = "hint";
+      note.textContent = SHARE_WORDS.note;
+      const line = document.createElement("div");
+      line.className = "feedback";
+      line.setAttribute("role", "status");
+      line.setAttribute("aria-live", "polite");
+      root.append(row, note, line);
+      const b = { root, button, line, seen: false };
+      blocks.add(b);
+      paint(b, outcome());
+      readNetwork();
+      return root;
+    };
+
+    // Every body status frame: the link's transport and the share's word. The
+    // age is counted from when the frame arrived, so a frame handed out again
+    // later (a reconnect's replay) keeps its own time.
+    const onLink = (dl, receivedAt) => {
+      transport = dl && typeof dl.transport === "string" ? dl.transport : "";
+      const nextWord = dl && typeof dl.wifiShare === "string" ? dl.wifiShare : "idle";
+      const age = dl && Number.isFinite(dl.wifi_share_age_ms) ? dl.wifi_share_age_ms : null;
+      if (nextWord !== word || age !== null) {
+        word = nextWord;
+        changedAt = age === null ? 0 : receivedAt - age;
+      }
+      watchJoining();
+      if (blocks.size) update();
+    };
+
+    // "is joining" belongs to the line it came under: the heartbeat moving the
+    // line on (to Starting, back to Cannot join WiFi or Hosting) ends it.
+    const onLineChange = () => {
+      if (joining()) end();
+    };
+
+    return { block, onLink, onLineChange, network: readNetwork };
+  })();
 
   // --- The one dome stream -----------------------------------------------------
 
@@ -295,6 +534,11 @@
     onDomeLost: (fn) => {
       if (typeof fn === "function") m.lostFns.push(fn);
     },
+    heading: m.heading,
+    bodyVersion,
+    wifiShare: m.offerShare
+      ? { network: share.network, offer: (el) => { if (el && typeof el.append === "function") el.append(share.block()); } }
+      : undefined,
   });
 
   const loadSection = async (m, g) => {
@@ -452,6 +696,7 @@
 
   const enter = (next) => {
     gen++;
+    share.onLineChange();
     if (retryTimer !== null) {
       window.clearTimeout(retryTimer);
       retryTimer = null;
@@ -466,9 +711,11 @@
     askWhenWanted();
   };
 
-  const onStatus = (type, status) => {
+  const onStatus = (type, status, meta) => {
     if (type !== "status") return;
     try {
+      if (status && typeof status.firmwareVersion === "string") bodyVersion = status.firmwareVersion;
+      share.onLink(status && status.dome_link, meta && Number.isFinite(meta.receivedAt) ? meta.receivedAt : Date.now());
       const next = situationOf(status && status.dome_link);
       const key = keyOf(next);
       if (key === currentKey) {
@@ -515,6 +762,8 @@
           el,
           section,
           needs: typeof options.needs === "string" ? options.needs : "",
+          heading: typeof options.heading === "string" ? options.heading : "",
+          offerShare: options.offerWifiShare === true,
           impl: null,
           lostFns: [],
           subs: new Set(),

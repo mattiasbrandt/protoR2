@@ -15,6 +15,9 @@
 //                               a fixture section when one is given, else
 //                               astropixels/web/body/<name>.js.
 //
+// /surface-fixture.html?page=<name> is the body surface data/<name>.html: its
+// markup, its data-scripts in order, without the Operator Shell itself.
+//
 // In the page: window.__fx.started counts the timers and listeners the page's
 // scripts started, window.__fx.streams lists every EventSource the page opened
 // ({ url, closed }), window.__fx.setHidden(bool) hides or shows the tab, and
@@ -33,6 +36,23 @@ const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset
 <link rel="stylesheet" href="/style.css"></head>
 <body data-page="a"><main class="page" data-surface="a"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
 <script src="/status_stream.js"></script>${withLoader ? '<script src="/dome_loader.js"></script>' : ''}</body></html>`;
+
+// A body surface as the shell would put it on screen: data/<name>.html's body,
+// its own inline scripts dropped (the shell never runs them), and each of its
+// data-scripts but the shell's own, in order, inside the shell's
+// #shell-content > .surface. Stand-ins for the shell's own: PASurface.poll()
+// (data/page_bootstrap.js), which never polls, and PAUi's act labels
+// (data/shell.js), which data/overlay.js's question uses.
+const surface = (name) => {
+  const html = fs.readFileSync(path.join(ROOT, 'data', `${name}.html`), 'utf8');
+  const scripts = (html.match(/data-scripts="([^"]*)"/) || [, ''])[1].split(',').filter((src) => src && src !== '/shell.js');
+  const body = html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head>
+<body data-page="${name}"><div id="shell-content"><main class="page surface" data-surface="${name}">${body}</main></div>
+<script>window.PASurface = { poll: () => ({ start() {}, stop() {}, cancelRetry() {} }) };
+window.PAUi = { setAct: (button, label) => { button.textContent = label; }, actFace: (icon, label) => label };</script>
+${scripts.map((src) => `<script src="${src}"></script>`).join('')}</body></html>`;
+};
 
 // What the page needs before any script: a visibility it can be told, and a
 // record of every EventSource opened and closed.
@@ -122,10 +142,25 @@ const fixtureSection = (name, { subscribe = false } = {}) => `(() => {
   });
 })();`;
 
+// The dome's GET /api/status, in part (docs/astropixels-api.md "Status").
+const DOME_STATUS = {
+  firmware: 'protor2astropixels', firmwareVersion: 'v1.12.0+feat', heapFree: 81920, heapMin: 70000,
+  heapLargestBlock: 40960, update: { state: 'proven', previousVersion: '', canGoBack: false },
+  wifi: { mode: 'station', ssid: 'HomeNetwork', ip: DOME_IP, apPasswordIsDefault: false },
+  link: { transport: 'uart' },
+};
+
 const IDENTITY = {
   board: 'astropixels', firmware: 'protor2astropixels', version: 'v1.12.0+feat', provides: ['panels', 'holos', 'lights'],
   shared: ['dome_words.js', 'dome_api.js'],
 };
+
+// The body's GET /api/wifi (formatWifiJson(), src/web/api_status_serializers.cpp).
+const BODY_WIFI = {
+  apSsid: 'protoR2', apIp: '192.168.4.1', staEnabled: true, staConnected: true, staIp: '10.0.0.22',
+  staSsid: 'HomeNetwork', wifiRssi: -60, networkRecovery: false,
+};
+const BODY_SECRET = 'not-for-the-page';
 
 // A dome_link block of the body's /api/status.
 const link = (fields = {}) => ({
@@ -138,8 +173,10 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/ja
 
 // Installs both origins on context. Returns the dome's controls: what it
 // answers (dome.identity, dome.identityHang, dome.eventsStatus, dome.sections,
-// dome.extraShared) and what it was asked (dome.requests, every request's URL
-// on any host but the body's).
+// dome.extraShared; the body's dome.bodyWifi, dome.shareAnswer and
+// dome.shareHang) and what it
+// was asked (dome.requests, every request's URL on any host but the body's;
+// dome.bodyRequests, the body API requests).
 const installDomeFixture = async (context) => {
   const dome = {
     identity: { ...IDENTITY },
@@ -149,6 +186,19 @@ const installDomeFixture = async (context) => {
     extraShared: {},
     requests: [],
     hosts: new Set(),
+    // The body's own answers: GET /api/wifi, POST /api/dome/wifi-share, and
+    // every body API request the page made ("GET /api/wifi").
+    bodyWifi: { ...BODY_WIFI },
+    shareAnswer: { status: 200, body: { ok: true } },
+    shareHang: false,
+    bodyRequests: [],
+    // The dome's GET /api/status and its event stream's status event; the
+    // answer to POST /upload/firmware, and the uploads it took.
+    status: JSON.parse(JSON.stringify(DOME_STATUS)),
+    uploadAnswer: { status: 200, body: { ok: true, result: 'ok' } },
+    uploads: [],
+    // A promise the dome's upload answer waits on, when set.
+    uploadGate: null,
   };
   context.on('request', (request) => {
     const url = new URL(request.url());
@@ -160,10 +210,31 @@ const installDomeFixture = async (context) => {
   const cors = { 'Access-Control-Allow-Origin': BODY, Vary: 'Origin' };
   await context.route(`${BODY}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/surface-fixture.html') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: surface(url.searchParams.get('page')) });
+    }
     if (url.pathname === '/dome-fixture.html') {
       return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
     }
+    if (url.pathname.startsWith('/upload/')) {
+      dome.bodyRequests.push(`${route.request().method()} ${url.pathname}`);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    }
     if (url.pathname.startsWith('/api/')) {
+      dome.bodyRequests.push(`${route.request().method()} ${url.pathname}`);
+      if (url.pathname === '/api/wifi') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dome.bodyWifi) });
+      }
+      if (url.pathname === '/api/dome/wifi-share' && route.request().method() === 'POST') {
+        if (dome.shareHang) return undefined;  // never answered: the page's own clock decides
+        const { status, body } = dome.shareAnswer;
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      }
+      // A route that would hold a credential, were one ever read: nothing the
+      // page does may ask it.
+      if (url.pathname === '/api/config') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ wifi: { staPassword: BODY_SECRET } }) });
+      }
       return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
     }
     const file = path.join(ROOT, 'data', url.pathname.slice(1));
@@ -173,6 +244,12 @@ const installDomeFixture = async (context) => {
   await context.route(`${DOME}/**`, async (route) => {
     const url = new URL(route.request().url());
     const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/api/status') return json(200, dome.status);
+    if (url.pathname === '/upload/firmware' && route.request().method() === 'POST') {
+      dome.uploads.push({ origin: route.request().headers().origin || '', bytes: (route.request().postDataBuffer() || Buffer.alloc(0)).length });
+      if (dome.uploadGate) await dome.uploadGate;
+      return json(dome.uploadAnswer.status, dome.uploadAnswer.body);
+    }
     if (url.pathname === '/api/identity') {
       if (dome.identityHang) return undefined;  // never answered: the loader's own clock decides
       return json(200, dome.identity);
@@ -180,7 +257,7 @@ const installDomeFixture = async (context) => {
     if (url.pathname === '/api/events') {
       if (dome.eventsStatus !== 200) return json(dome.eventsStatus, { ok: false, recognized: true, result: 'busy' });
       // A long retry, so an ended body is not re-asked during the check.
-      const body = `retry: 600000\n\nevent: status\ndata: {"firmware":"protor2astropixels"}\n\n`;
+      const body = `retry: 600000\n\nevent: status\ndata: ${JSON.stringify(dome.status)}\n\n`;
       return route.fulfill({ status: 200, headers: { ...cors, 'Cache-Control': 'no-cache' }, contentType: 'text/event-stream', body });
     }
     const js = (text) => route.fulfill({ status: 200, headers: cors, contentType: 'application/javascript', body: text });
@@ -211,17 +288,42 @@ const openBodyPage = async (context, { withLoader = true } = {}) => {
   return tab;
 };
 
+// A fresh page on a body surface (surface() above).
+const openSurface = async (context, name) => {
+  const tab = await context.newPage();
+  tab.__errors = [];
+  tab.on('pageerror', (error) => tab.__errors.push(String(error)));
+  await tab.addInitScript(INIT);
+  await tab.goto(`${BODY}/surface-fixture.html?page=${name}`);
+  return tab;
+};
+
 // The body's status, handed to the page as the shell's one read would be.
-const seedStatus = (page, domeLink) =>
-  page.evaluate((dl) => {
-    const status = { firmwareVersion: 'v1.12.0', estop: false };
+// fields, when given, join it (the body's own firmwareVersion, say).
+const seedStatus = (page, domeLink, fields = {}) =>
+  page.evaluate(([dl, extra]) => {
+    const status = { firmwareVersion: 'v1.12.0', estop: false, ...extra };
     if (dl !== null) status.dome_link = dl;
     window.PAStatusStream.seed(status);
-  }, domeLink === undefined ? null : domeLink);
+  }, [domeLink === undefined ? null : domeLink, fields]);
+
+// A firmware image's first bytes, as data/update_flow.js readIdentity() reads
+// them (include/image_identity.h): the image magic, the app description's
+// magic, and "PA-FW:" <name> NUL <version> NUL.
+const firmwareImage = (name, version) => {
+  const bytes = Buffer.alloc(4096, 0);
+  bytes[0] = 0xe9;
+  bytes.writeUInt32LE(0xabcd5432, 32);
+  Buffer.from(`PA-FW:${name}\0${version}\0`, 'latin1').copy(bytes, 32 + 256);
+  return { name: 'firmware.bin', mimeType: 'application/octet-stream', buffer: bytes };
+};
 
 const mountText = (page, id) => page.evaluate((el) => {
   const node = document.getElementById(el);
   return node.hidden ? '' : node.textContent.trim();
 }, id);
 
-module.exports = { BODY, DOME, DOME_IP, IDENTITY, link, fixtureSection, installDomeFixture, openBodyPage, seedStatus, mountText };
+module.exports = {
+  BODY, DOME, DOME_IP, IDENTITY, DOME_STATUS, BODY_WIFI, BODY_SECRET, link, fixtureSection, installDomeFixture, openBodyPage,
+  openSurface, seedStatus, mountText, firmwareImage,
+};
