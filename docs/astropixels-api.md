@@ -393,8 +393,9 @@ while a `#PAHB` came on the slip ring within 5000 ms. Sent by UDP, USB or
 That is all the dome checks: it cannot tell a line the body wrote on the slip
 ring from one the body passed on there for someone else. Keeping other
 devices' link lines off the slip ring is the body's part: the body refuses to
-queue a line headed `#PAID`, `#PAWF` or `#PAHB`, or one with a control
-character inside it, from anyone but its own link task.
+queue a line headed `#PAID`, `#PAWF` or `#PAHB`, one with a control
+character inside it, or one whose first byte the dome's reader would drop,
+from anyone but its own link task.
 
 **The dome's own lines** to the body go out one a pass on the transport shown:
 on the slip ring while `uart`, by UDP to `link.bodyIp` while `wifi`. While the

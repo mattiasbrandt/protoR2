@@ -362,6 +362,17 @@ void test_the_queue_refuses_a_line_with_a_control_character_inside(void) {
     TEST_ASSERT_FALSE(domeLinkQueueRefuses("$ some sound"));
 }
 
+void test_the_queue_refuses_a_line_whose_first_byte_the_domes_reader_drops(void) {
+    // The dome's slip-ring reader drops bytes outside printable ASCII before
+    // a line's first printable one, and then sees the head behind them.
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\xFF#PAID,ip=10.0.0.99,host=laptop"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\x80\xFF#PAWF,1,2,s,4142"));
+    TEST_ASSERT_TRUE(domeLinkQueueRefuses("\xC3\xA9:OP01"));
+    // UTF-8 later in a logic text still goes out.
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses("@1M caf\xC3\xA9 ok"));
+    TEST_ASSERT_FALSE(domeLinkQueueRefuses(" #PAID"));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_dome_heartbeat_is_written_in_its_field_order);
@@ -382,5 +393,6 @@ int main(int, char**) {
     RUN_TEST(test_the_share_answer_is_written_and_read_back);
     RUN_TEST(test_the_queue_refuses_the_bodys_own_link_lines_by_whole_head);
     RUN_TEST(test_the_queue_refuses_a_line_with_a_control_character_inside);
+    RUN_TEST(test_the_queue_refuses_a_line_whose_first_byte_the_domes_reader_drops);
     return UNITY_END();
 }

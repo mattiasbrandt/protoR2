@@ -110,11 +110,19 @@ inline bool domeLinkHeadIs(const char* line, const char* head) {
 }
 
 // Whether domeQueueTx() refuses line: a line whose whole head is one of the
-// body's own link lines, or one with a control character inside it, so no
-// second line hides behind the first. Only the body's link task writes its own
-// link lines, past that queue.
+// body's own link lines, one with a control character inside it, so no
+// second line hides behind the first, or one whose first byte is outside
+// printable ASCII. The dome's slip-ring reader drops such bytes before a
+// line's first printable one (astropixels/src/link/line_reader.h), so
+// "\xFF#PAID,..." reaches its line table as #PAID: the two rules describe one
+// wire. Only the first byte: UTF-8 later in a logic text still goes out. Only
+// the body's link task writes its own link lines, past that queue.
 inline bool domeLinkQueueRefuses(const char* line) {
     if (line == nullptr) {
+        return true;
+    }
+    const unsigned char first = (unsigned char)line[0];
+    if (first != '\0' && (first < 0x20 || first > 0x7E)) {
         return true;
     }
     for (const char* head : kDomeLinkBodyLineHeads) {

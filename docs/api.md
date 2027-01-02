@@ -596,8 +596,10 @@ The command is routed based on its prefix:
 - `400` `{"ok":false,"error":"cmd too long (max 127)"}`
 - `400` `{"ok":false,"error":"cmd too long (max 63)"}` -- a raw line for the dome
 - `400` `{"ok":false,"error":"cmd is a protoR2link line or holds a control character"}` --
-  a line headed `#PAID`, `#PAWF` or `#PAHB`, which only the body's own link task sends, or a
-  line with a CR, LF or other control character inside it. Nothing is sent. The same lines are
+  a line headed `#PAID`, `#PAWF` or `#PAHB`, which only the body's own link task sends, a
+  line with a CR, LF or other control character inside it, or a line whose first byte is not
+  printable ASCII (the dome drops such bytes before a line starts, and would see the head
+  behind them). Nothing is sent. The same lines are
   refused everywhere else a line reaches the dome queue: the Console and
   `POST /api/manual-command` refuse it as an unsupported command, and a sequence step or RC
   action carrying one sends nothing

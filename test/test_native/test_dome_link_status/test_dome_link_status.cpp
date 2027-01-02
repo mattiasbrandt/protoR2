@@ -266,7 +266,7 @@ void test_nobody_else_can_queue_the_bodys_link_lines(void) {
 
 void test_post_api_dome_cmd_answers_a_link_line_400_and_sends_nothing(void) {
     const char* const refused[] = {"#PAID,ip=10.0.0.99,host=laptop", "#PAWF,1,2,s,4142", "#PAHB",
-                                   ":OP01\r#PAID,ip=10.0.0.99"};
+                                   ":OP01\r#PAID,ip=10.0.0.99", "\xFF#PAID,ip=10.0.0.99,host=laptop"};
     for (const char* line : refused) {
         const WebRequestTestParam params[] = {{"cmd", line}};
         WebRequestTestBackend backend;
