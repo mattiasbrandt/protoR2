@@ -138,7 +138,10 @@
 
   window.PADome.registerSection("firmware", {
     mount(el, ctx) {
+      // The body's modules, from the body's own firmware: an upload only where
+      // they offer what it needs.
       const flow = window.PAUpdateFlow;
+      const canUpload = Boolean(flow && typeof flow.claim === "function" && window.PAOverlay);
       const version = ctx.identity.version;
 
       const sect = node("div", "sect");
@@ -169,6 +172,10 @@
       feedback.setAttribute("aria-atomic", "true");
       parts.push(feedback);
 
+      if (!canUpload) {
+        el.replaceChildren(...parts.slice(0, notice ? 2 : 1));
+        return;
+      }
       el.replaceChildren(...parts);
 
       const say = (text, kind = "") => {
