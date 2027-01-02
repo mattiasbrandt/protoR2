@@ -370,6 +370,11 @@
       show(m, current.line);
       return;
     }
+    // A mount on screen that finds the dome still to be asked asks it now,
+    // however it got here: a surface shown again, or one the shell attached
+    // before its scripts ran and that mounts late. askWhenWanted() sends one
+    // request for every mount that meets it.
+    if (dome && dome.wanted) askWhenWanted();
     if (!dome || dome.reach === "asking") {
       show(m, "starting");
       return;
@@ -489,10 +494,7 @@
   // The shell names the surface it puts on screen on <body data-page>, after
   // the last one's node left the document and before this one's goes back in;
   // the observer runs once both have happened.
-  const onSurfaceChange = () => {
-    settleAll();
-    if (dome && dome.wanted) askWhenWanted();
-  };
+  const onSurfaceChange = () => settleAll();
 
   const onVisibility = () => {
     if (document.visibilityState === "hidden") closeStream();

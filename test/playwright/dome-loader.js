@@ -507,8 +507,55 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       if (modules() === 0) bad.push('no module asked');
       await page.close();
 
+      // A new situation while no mount was on screen, then a first visit to a
+      // surface that mounts late, as the shell attaches a surface before its
+      // scripts have run: the mount asks the dome at once.
+      reset();
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t === 'section probe');
+      await leave(page);
+      await seedStatus(page, link({ state: 'lost', serves_sections: false }));
+      await seedStatus(page, link());
+      await sleep(200);
+      let asksBefore = identities();
+      await page.evaluate(() => { window.__fx.addSurface('b', ['m3', 'm4']); window.__fx.showSurface('b'); });
+      await sleep(100);
+      // Two mounts at once: one identity request between them.
+      await page.evaluate(() => {
+        window.PADome.mountSection(document.getElementById('m3'), { section: 'probe' });
+        window.PADome.mountSection(document.getElementById('m4'), { section: 'probe' });
+      });
+      const lateMount = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      const lateSecond = await waitText(page, 'm4', (t) => t === 'section probe', 1000);
+      if (lateMount !== 'section probe' || lateSecond !== 'section probe' || identities() - asksBefore !== 1) {
+        bad.push(`first visit after a change away: "${lateMount}" / "${lateSecond}", ${identities() - asksBefore} identity ask(s)`);
+      }
+      await page.close();
+
+      // The same with a retry that came due while nothing was on screen.
+      reset();
+      dome.identityHang = true;
+      page = await openBodyPage(context);
+      await mount(page, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(page, link());
+      await waitText(page, 'm1', (t) => t.startsWith('On the slip ring'), 3500);
+      await leave(page);
+      dome.identityHang = false;
+      await sleep(10500);
+      asksBefore = identities();
+      await page.evaluate(() => { window.__fx.addSurface('b', ['m3']); window.__fx.showSurface('b'); });
+      await sleep(100);
+      await mount(page, 'm3', { section: 'probe' }).catch(() => {});
+      const afterRetry = await waitText(page, 'm3', (t) => t === 'section probe', 3000);
+      if (afterRetry !== 'section probe' || identities() - asksBefore !== 1) {
+        bad.push(`first visit after a retry came due away: "${afterRetry}", ${identities() - asksBefore} identity ask(s)`);
+      }
+      await page.close();
+
       add('j', 'a left surface parks its mount; back, it shows the situation of that moment',
-        bad.length === 0, bad.join('; ') || 'link changed away, stream open, module loading, two surfaces');
+        bad.length === 0, bad.join('; ') || 'link changed away, stream open, module loading, two surfaces, late first mounts');
     }
     // k
     {
