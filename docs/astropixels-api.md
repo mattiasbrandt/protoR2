@@ -466,6 +466,32 @@ answers 404 with `unknown`:
 Each is sent gzip-encoded (`Content-Encoding: gzip`), in chunks of at most
 2,048 B, with `Cache-Control: no-cache`.
 
+### How the body's pages load a section
+
+The body keeps one loader, `data/dome_loader.js`; everything else a dome
+section needs comes from the dome:
+
+- The loader finds the dome from the body's `dome_link` (`serves_sections`
+  with an `address`) and asks `GET /api/identity`, which must answer
+  `board: "astropixels"` within 2000 ms.
+- It then loads, as plain scripts and once per page view, each module the
+  identity names in `shared`, in that order, from `/body/shared/`, and then
+  `/body/<section>.js` for each section the page mounts. Every URL carries
+  `?v=<identity version>`, so a section is always the running firmware's.
+  A module added to `shared/load_order.txt` loads with no change to the body.
+- A section registers itself with
+  `PADome.registerSection(name, { mount(el, ctx), unmount(el) })`. `ctx`
+  carries `base` (the dome's address), `identity`, `api`
+  (`shared/dome_api.js` bound to `base`), `words` (`shared/dome_words.js`),
+  `events` and `onDomeLost(fn)`.
+- `ctx.events.subscribe(type, fn)` is the page's one stream from
+  `GET /api/events`, shared by every section; it calls `fn(type, payload)`
+  and returns an unsubscribe. A stream the dome refuses reaches every
+  subscriber as `busy`, and a section then reads `GET /api/status` no more
+  than once every 5 s. A section never opens a stream of its own.
+- A section never finds the dome itself and never reads `dome_link`. When the
+  dome goes, the loader calls `unmount()` and shows its own line instead.
+
 ## Web server protections
 
 The dome runs the body's web server and all its protections, from the same
