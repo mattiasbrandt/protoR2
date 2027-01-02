@@ -143,8 +143,10 @@
 
   const stream = { source: null, listeners: new Set(), bound: new Set() };
 
+  // Over a copy: a listener that subscribes again from inside its own call is
+  // not handed the same event again.
   const dispatch = (type, payload) => {
-    stream.listeners.forEach((entry) => {
+    [...stream.listeners].forEach((entry) => {
       if (type !== "busy" && entry.type !== type) return;
       try {
         entry.fn(type, payload);
@@ -248,7 +250,6 @@
     const loading = new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = url;
-      script.async = false;
       script.onload = () => resolve();
       script.onerror = () => reject(new Error(`${url} did not load`));
       document.head.append(script);
