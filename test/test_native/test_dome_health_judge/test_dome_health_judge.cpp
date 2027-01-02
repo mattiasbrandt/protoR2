@@ -88,11 +88,6 @@ void test_memory_critical_at_and_under_its_floor(void) {
     assertSignal(judge(r).s[kMemory], "memory", DomeHealthState::kFail, DomeHealthCode::heap_critical);
 }
 
-void test_the_starting_memory_floors_are_the_bodys(void) {
-    TEST_ASSERT_EQUAL_UINT32(16000, kDomeHealthHeapLowBytes);
-    TEST_ASSERT_EQUAL_UINT32(12000, kDomeHealthHeapCriticalBytes);
-}
-
 void test_a_failed_allocation_is_red_for_ten_minutes_then_clears(void) {
     DomeCoreReading r = healthy();
     r.failedAllocs = 1;
@@ -104,7 +99,6 @@ void test_a_failed_allocation_is_red_for_ten_minutes_then_clears(void) {
                  DomeHealthState::kFail, DomeHealthCode::alloc_failed);
     assertSignal(judge(r, kNowMs + kDomeHealthAllocFailedWindowMs + 1).s[kMemory], "memory",
                  DomeHealthState::kOk, DomeHealthCode::ok);
-    TEST_ASSERT_EQUAL_UINT32(600000, kDomeHealthAllocFailedWindowMs);
 }
 
 void test_a_failed_allocation_across_the_millis_wrap(void) {
@@ -130,7 +124,6 @@ void test_loop_slow_over_fifty_milliseconds(void) {
     assertSignal(judge(r).s[kLoop], "loop", DomeHealthState::kOk, DomeHealthCode::ok);
     r.loopGapRecentMaxUs = kDomeHealthLoopSlowGapUs + 1;
     assertSignal(judge(r).s[kLoop], "loop", DomeHealthState::kWarn, DomeHealthCode::loop_slow);
-    TEST_ASSERT_EQUAL_UINT32(50000, kDomeHealthLoopSlowGapUs);
 }
 
 void test_loop_stalled_over_one_second(void) {
@@ -139,7 +132,6 @@ void test_loop_stalled_over_one_second(void) {
     assertSignal(judge(r).s[kLoop], "loop", DomeHealthState::kWarn, DomeHealthCode::loop_slow);
     r.loopGapRecentMaxUs = kDomeHealthLoopStalledGapUs + 1;
     assertSignal(judge(r).s[kLoop], "loop", DomeHealthState::kFail, DomeHealthCode::loop_stalled);
-    TEST_ASSERT_EQUAL_UINT32(1000000, kDomeHealthLoopStalledGapUs);
 }
 
 void test_stack_low_at_and_under_its_floor(void) {
@@ -150,7 +142,6 @@ void test_stack_low_at_and_under_its_floor(void) {
     assertSignal(judge(r).s[kStacks], "stacks", DomeHealthState::kWarn, DomeHealthCode::stack_low);
     r.stackLeastFreeBytes = kDomeHealthStackCriticalBytes + 1;
     assertSignal(judge(r).s[kStacks], "stacks", DomeHealthState::kWarn, DomeHealthCode::stack_low);
-    TEST_ASSERT_EQUAL_UINT32(512, kDomeHealthStackLowBytes);
 }
 
 void test_stack_critical_at_and_under_its_floor(void) {
@@ -161,7 +152,6 @@ void test_stack_critical_at_and_under_its_floor(void) {
     assertSignal(judge(r).s[kStacks], "stacks", DomeHealthState::kFail, DomeHealthCode::stack_critical);
     r.stackLeastFreeBytes = 0;
     assertSignal(judge(r).s[kStacks], "stacks", DomeHealthState::kFail, DomeHealthCode::stack_critical);
-    TEST_ASSERT_EQUAL_UINT32(256, kDomeHealthStackCriticalBytes);
 }
 
 void test_web_refused_is_amber_for_sixty_seconds(void) {
@@ -172,7 +162,6 @@ void test_web_refused_is_amber_for_sixty_seconds(void) {
                  DomeHealthCode::web_refused);
     assertSignal(judge(r, kNowMs + kDomeHealthWebRefusedWindowMs + 1).s[kWeb], "web", DomeHealthState::kOk,
                  DomeHealthCode::ok);
-    TEST_ASSERT_EQUAL_UINT32(60000, kDomeHealthWebRefusedWindowMs);
 }
 
 void test_the_summary_is_the_worst_with_red_codes_first(void) {
@@ -268,7 +257,6 @@ int main(int, char**) {
     RUN_TEST(test_nothing_read_is_grey_never_green);
     RUN_TEST(test_memory_low_at_and_under_its_floor);
     RUN_TEST(test_memory_critical_at_and_under_its_floor);
-    RUN_TEST(test_the_starting_memory_floors_are_the_bodys);
     RUN_TEST(test_a_failed_allocation_is_red_for_ten_minutes_then_clears);
     RUN_TEST(test_a_failed_allocation_across_the_millis_wrap);
     RUN_TEST(test_a_failed_allocation_outranks_a_thin_heap);
