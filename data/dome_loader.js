@@ -59,6 +59,11 @@
       detail: "Its setup needs the dome and this computer on the same network.",
       act: true,
     },
+    offNetworkWifi: {
+      title: "Not on this network",
+      detail: "Its setup needs the dome and this computer on the same network.",
+      act: true,
+    },
     auth: { title: "Cannot join WiFi: wrong password", act: true },
     nf: { title: "Cannot join WiFi: network not found", act: true },
     noip: { title: "Cannot join WiFi: no address from the network", act: true },
@@ -81,7 +86,7 @@
     if (trouble) return { kind: "line", line: trouble };
     const address = typeof dl.address === "string" ? dl.address : "";
     if (address === "") return { kind: "line", line: "starting" };
-    return { kind: "dome", address };
+    return { kind: "dome", address, transport: dl.transport };
   };
   const keyOf = (s) => `${s.kind}|${s.line || ""}|${s.address || ""}`;
 
@@ -94,6 +99,8 @@
   // Every change of situation starts a new generation; anything still on its
   // way from an older one finds gen moved on and does nothing.
   let gen = 0;
+  // The transport is not in the key: the body moving between the slip ring
+  // and WiFi changes only the words of the off-network line, never a section.
   // The dome asked in this generation: reach is "asking", "off" (no answer)
   // or "answered", with identity (null when it is not a dome this page sets
   // up), api and words.
@@ -330,7 +337,7 @@
       return;
     }
     if (dome.reach === "off") {
-      show(m, "offNetwork");
+      show(m, current.transport === "wifi" ? "offNetworkWifi" : "offNetwork");
       return;
     }
     const fit = dome.identity !== null && (!m.needs || dome.identity.provides.includes(m.needs));
@@ -404,7 +411,13 @@
     try {
       const next = situationOf(status && status.dome_link);
       const key = keyOf(next);
-      if (key === currentKey) return;
+      if (key === currentKey) {
+        if (next.transport !== current.transport) {
+          current = next;
+          settleAll();
+        }
+        return;
+      }
       currentKey = key;
       enter(next);
     } catch (error) {

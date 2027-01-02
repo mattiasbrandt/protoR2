@@ -6,9 +6,12 @@
 //   a  With today's status (no dome_link), disabled, not_seen, a bare
 //      heartbeat, or a lost bare heartbeat, every mount is empty and the page
 //      asks no other host anything.
+//   z  Loaded and never mounted, the loader asks nothing, starts no timer,
+//      adds no listener and opens no stream: the page is as without it.
 //   b  Each line of the loader's table shows, and nothing is sent to the dome
-//      while a line shows (Starting and the not-on-this-network line ask only
-//      the identity).
+//      while a line shows (Starting and the not-on-this-network lines ask only
+//      the identity); heard over WiFi, the off-network line says so, and the
+//      body moving to the slip ring changes the words and asks nothing.
 //   c  A mount with needs "panels" shows the cannot-set-up line when the
 //      identity lacks it, or is not a protoR2astropixels dome; a mount without
 //      needs then shows nothing.
@@ -75,6 +78,25 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       dome.hosts.clear();
     };
 
+    // z
+    {
+      reset();
+      const counts = [];
+      for (const withLoader of [false, true]) {
+        const page = await openBodyPage(context, { withLoader });
+        await seedStatus(page, link());
+        await sleep(300);
+        counts.push(await page.evaluate(() => ({ ...window.__fx.started, streams: window.__fx.streams.length,
+          loaded: typeof window.PADome === 'object' })));
+        await page.close();
+      }
+      const [without, withIt] = counts;
+      add('z', 'loaded, never mounted: no request, no timer, no listener, no stream',
+        withIt.loaded && withIt.timers === without.timers && withIt.listeners === without.listeners &&
+          withIt.streams === 0 && dome.requests.length === 0,
+        `timers ${without.timers}/${withIt.timers}, listeners ${without.listeners}/${withIt.listeners} (without/with), ${withIt.streams} stream(s), ${dome.requests.length} request(s) off the body`);
+    }
+
     // a
     {
       reset();
@@ -139,8 +161,22 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       if (!off.startsWith('On the slip ring, not on this network') || !off.includes('Its setup needs the dome and this computer on the same network.')) bad.push(`off network: "${off}"`);
       if (asked.length) bad.push(`asked ${asked.join(', ')}`);
       await page.close();
+      // Heard over WiFi: the same line without the slip ring; moving to the
+      // slip ring changes the words and asks nothing more.
+      reset();
+      dome.identityHang = true;
+      const wifiPage = await openBodyPage(context);
+      await mount(wifiPage, 'm1', { section: 'probe' }).catch(() => {});
+      await seedStatus(wifiPage, link({ transport: 'wifi' }));
+      const overWifi = await waitText(wifiPage, 'm1', (t) => t.startsWith('Not on this network'), 3500);
+      const asks = dome.requests.length;
+      await seedStatus(wifiPage, link({ transport: 'uart' }));
+      const overUart = await waitText(wifiPage, 'm1', (t) => t.startsWith('On the slip ring'), 1000);
+      if (overWifi !== 'Not on this network. Its setup needs the dome and this computer on the same network.') bad.push(`wifi: "${overWifi}"`);
+      if (!overUart.startsWith('On the slip ring, not on this network') || dome.requests.length !== asks) bad.push(`back on uart: "${overUart}", ${dome.requests.length - asks} more request(s)`);
+      await wifiPage.close();
       add('b', 'each state of the table shows its line; nothing but the identity is sent to the dome',
-        bad.length === 0, bad.join('; ') || `${lines.length + 2} lines shown`);
+        bad.length === 0, bad.join('; ') || `${lines.length + 3} lines shown`);
     }
 
     // c

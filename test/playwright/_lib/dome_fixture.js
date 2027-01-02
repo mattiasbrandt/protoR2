@@ -5,7 +5,7 @@
 //   body  http://body.fixture   data/ as the fixture server would serve it,
 //                               plus /dome-fixture.html, a bare page with two
 //                               mount points that loads status_stream.js and
-//                               the loader. The body's status is handed in
+//                               the loader (?loader=0: without it). The body's status is handed in
 //                               with PAStatusStream.seed(): the page never
 //                               opens the body's own stream.
 //   dome  http://<DOME_IP>      GET /api/identity, /api/events and /body/...,
@@ -15,7 +15,8 @@
 //                               a fixture section when one is given, else
 //                               astropixels/web/body/<name>.js.
 //
-// In the page: window.__fx.streams lists every EventSource the page opened
+// In the page: window.__fx.started counts the timers and listeners the page's
+// scripts started, window.__fx.streams lists every EventSource the page opened
 // ({ url, closed }), and window.__fx.setHidden(bool) hides or shows the tab.
 // A fixture section records its mounts and unmounts in window.__fx.log.
 const fs = require('node:fs');
@@ -26,16 +27,26 @@ const BODY = 'http://body.fixture';
 const DOME_IP = '10.0.0.50';
 const DOME = `http://${DOME_IP}`;
 
-const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const page = (withLoader) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/style.css"></head>
 <body><main class="page"><section id="m1" class="card"></section><section id="m2" class="card"></section></main>
-<script src="/status_stream.js"></script><script src="/dome_loader.js"></script></body></html>`;
+<script src="/status_stream.js"></script>${withLoader ? '<script src="/dome_loader.js"></script>' : ''}</body></html>`;
 
 // What the page needs before any script: a visibility it can be told, and a
 // record of every EventSource opened and closed.
 const INIT = () => {
   let hidden = false;
   Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+  // What the page's scripts start while they load: timers and listeners.
+  const started = { timers: 0, listeners: 0 };
+  const nativeTimeout = window.setTimeout;
+  const nativeInterval = window.setInterval;
+  window.setTimeout = (...args) => { started.timers++; return nativeTimeout(...args); };
+  window.setInterval = (...args) => { started.timers++; return nativeInterval(...args); };
+  for (const target of [window, document]) {
+    const add = target.addEventListener.bind(target);
+    target.addEventListener = (...args) => { started.listeners++; return add(...args); };
+  }
   const streams = [];
   const Native = window.EventSource;
   window.EventSource = class extends Native {
@@ -50,6 +61,7 @@ const INIT = () => {
     }
   };
   window.__fx = {
+    started,
     streams,
     log: [],
     setHidden(value) {
@@ -119,7 +131,9 @@ const installDomeFixture = async (context) => {
   const cors = { 'Access-Control-Allow-Origin': BODY, Vary: 'Origin' };
   await context.route(`${BODY}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/dome-fixture.html') return route.fulfill({ status: 200, contentType: 'text/html', body: PAGE });
+    if (url.pathname === '/dome-fixture.html') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: page(url.searchParams.get('loader') !== '0') });
+    }
     if (url.pathname.startsWith('/api/')) {
       return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
     }
@@ -158,13 +172,14 @@ const installDomeFixture = async (context) => {
 };
 
 // A fresh page on the body's fixture page.
-const openBodyPage = async (context) => {
-  const page = await context.newPage();
-  page.__errors = [];
-  page.on('pageerror', (error) => page.__errors.push(String(error)));
-  await page.addInitScript(INIT);
-  await page.goto(`${BODY}/dome-fixture.html`);
-  return page;
+// withLoader false serves the same page without data/dome_loader.js.
+const openBodyPage = async (context, { withLoader = true } = {}) => {
+  const tab = await context.newPage();
+  tab.__errors = [];
+  tab.on('pageerror', (error) => tab.__errors.push(String(error)));
+  await tab.addInitScript(INIT);
+  await tab.goto(`${BODY}/dome-fixture.html${withLoader ? '' : '?loader=0'}`);
+  return tab;
 };
 
 // The body's status, handed to the page as the shell's one read would be.
