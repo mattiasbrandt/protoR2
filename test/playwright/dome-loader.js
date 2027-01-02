@@ -73,6 +73,14 @@
 //      build.
 //   f3 The body's own firmware upload still works beside the section.
 //   f4 No script on any of these pages posts to /api/cmd, on either host.
+//   f5 A finished upload's outcome stays in the page view that ran it, across
+//      a visit to another page; left from an earlier page view, it is shown
+//      once and gone at the next reload.
+//   f6 Back on another version than the uploaded one is a failure that says
+//      so; back on the uploaded one while the dome still proves it says
+//      "being proven", and "kept" only once it is.
+//   c4 The card's fallback poll asks nothing while the tab is hidden, and
+//      stops once the stream gives a status again.
 //
 // RUN:
 //   NODE_PATH=$HOME/.npm/_npx/e41f203b7505f1fb/node_modules HEADLESS=true \
@@ -1042,7 +1050,7 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
       await sleep(500);
       await seedStatus(page, link({ version: 'v1.13.0' }));
       const back = await waitSection(page, (t) => t.includes('is back'), 12000);
-      if (!back.includes('the dome controller is back, running v1.13.0.')) bad.push(`after the restart: "${back}"`);
+      if (!back.includes('the dome controller is back, running v1.13.0, kept.')) bad.push(`after the restart: "${back}"`);
       const upload = dome.uploads[0];
       if (dome.uploads.length !== 1 || upload.origin !== 'http://body.fixture') bad.push(`${dome.uploads.length} upload(s) to the dome, origin ${upload && upload.origin}`);
       const newModule = dome.requests.some((u) => u.includes('/body/firmware.js?v=v1.13.0'));
@@ -1095,6 +1103,123 @@ const streams = (page) => page.evaluate(() => window.__fx.streams.map((s) => ({ 
         posted === 1 && dome.uploads.length === 0 && page.__errors.length === 0,
         `${posted} body upload(s), ${dome.uploads.length} to the dome${page.__errors.length ? `; ${page.__errors[0]}` : ''}`);
       await page.close();
+    }
+    // c4
+    {
+      reset();
+      dome.eventsStatus = 503;
+      const page = await openSurface(context, 'maintenance');
+      await seedStatus(page, link());
+      await waitCard(page, (t) => t.includes('answering'));
+      const reads = () => dome.requests.filter((u) => u.endsWith('/api/status')).length;
+      await sleep(6000);
+      const polled = reads();
+      await page.evaluate(() => window.__fx.setHidden(true));
+      const hiddenFrom = reads();
+      await sleep(11000);
+      const whileHidden = reads() - hiddenFrom;
+      dome.eventsStatus = 200;
+      await page.evaluate(() => window.__fx.setHidden(false));
+      await sleep(1500);
+      const shownFrom = reads();
+      await sleep(11000);
+      const afterStream = reads() - shownFrom;
+      add('c4', 'the card\'s fallback poll asks nothing while hidden, and stops once the stream gives a status',
+        polled >= 2 && whileHidden === 0 && afterStream === 0,
+        `${polled} read(s) polling, ${whileHidden} while hidden, ${afterStream} after the stream came back`);
+      await page.close();
+    }
+    // f5
+    {
+      const bad = [];
+      const feedback = (page) => page.evaluate((id) => {
+        const line = document.querySelector(`#${id} .feedback`);
+        return line ? line.textContent.trim() : '';
+      }, SECTION);
+      // The page view that ran it: through a visit to another page.
+      reset();
+      let page = await openSurface(context, 'firmware');
+      await seedStatus(page, link());
+      await waitSection(page, (t) => t.includes('v1.12.0+feat'));
+      dome.identity = { ...IDENTITY, version: 'v1.13.0' };
+      dome.status.firmwareVersion = 'v1.13.0';
+      await page.setInputFiles(`#${SECTION} input[type=file]`, firmwareImage('protor2astropixels', 'v1.13.0'), { timeout: 2000 }).catch(() => {});
+      await page.click(`#${SECTION} button`, { timeout: 2000 }).catch(() => {});
+      await confirm(page).catch(() => {});
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      const done = await waitSection(page, (t) => t.includes('is back'), 12000);
+      await page.evaluate(() => window.__fx.showSurface(null));
+      await sleep(200);
+      await page.evaluate(() => window.__fx.showSurface('firmware'));
+      await sleep(500);
+      const backAgain = await feedback(page);
+      if (!done.includes('is back') || !backAgain.includes('is back')) bad.push(`same page view: "${done.slice(-60)}", after a visit "${backAgain}"`);
+      // A reload: shown once, then gone.
+      await page.reload();
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      await waitSection(page, (t) => t.includes('v1.13.0'));
+      await sleep(300);
+      const once = await feedback(page);
+      await page.reload();
+      await seedStatus(page, link({ version: 'v1.13.0' }));
+      await waitSection(page, (t) => t.includes('v1.13.0'));
+      await sleep(300);
+      const twice = await feedback(page);
+      if (!once.includes('is back')) bad.push(`first reload: "${once}"`);
+      if (twice.includes('is back')) bad.push(`second reload: still "${twice}"`);
+      await page.close();
+      add('f5', 'a finished outcome stays in its page view; after a reload it is shown once',
+        bad.length === 0, bad.join('; ') || 'kept across a visit, once after a reload');
+    }
+    // f6
+    {
+      const bad = [];
+      const upload = async (backOn, state) => {
+        reset();
+        const page = await openSurface(context, 'firmware');
+        await seedStatus(page, link());
+        await waitSection(page, (t) => t.includes('v1.12.0+feat'));
+        dome.identity = { ...IDENTITY, version: backOn };
+        dome.status.firmwareVersion = backOn;
+        dome.status.update.state = state;
+        await page.setInputFiles(`#${SECTION} input[type=file]`, firmwareImage('protor2astropixels', 'v1.13.0'), { timeout: 2000 }).catch(() => {});
+        await page.click(`#${SECTION} button`, { timeout: 2000 }).catch(() => {});
+        await confirm(page).catch(() => {});
+        await seedStatus(page, link({ version: backOn }));
+        return page;
+      };
+      const line = (page) => page.evaluate((id) => {
+        const el = document.querySelector(`#${id} .feedback`);
+        return el ? { text: el.textContent.trim(), className: el.className } : { text: '', className: '' };
+      }, SECTION);
+      const waitLine = async (page, want, timeoutMs) => {
+        const until = Date.now() + timeoutMs;
+        let got = await line(page);
+        while (!want(got.text) && Date.now() < until) {
+          await sleep(100);
+          got = await line(page);
+        }
+        return got;
+      };
+      let page = await upload('v1.12.0', 'proven');
+      const other = await waitLine(page, (t) => t.startsWith('The Dome Controller came back') || t.includes('is back'), 12000);
+      if (other.text !== 'The Dome Controller came back on v1.12.0, not v1.13.0.' || !other.className.includes('error')) {
+        bad.push(`back on the old version: "${other.text}" (${other.className})`);
+      }
+      await page.close();
+      page = await upload('v1.13.0', 'pending');
+      const proving = await waitLine(page, (t) => t.includes('is back'), 12000);
+      if (proving.text !== 'The Dome Controller is back, running v1.13.0, being proven.' || proving.className.includes('success')) {
+        bad.push(`being proven: "${proving.text}" (${proving.className})`);
+      }
+      dome.status.update.state = 'proven';
+      const kept = await waitLine(page, (t) => t.endsWith('kept.'), 8000);
+      if (kept.text !== 'The Dome Controller is back, running v1.13.0, kept.' || !kept.className.includes('success')) {
+        bad.push(`kept: "${kept.text}" (${kept.className})`);
+      }
+      await page.close();
+      add('f6', 'back on another version is a failure; being proven is not final; kept is',
+        bad.length === 0, bad.join('; ') || 'another version, being proven, kept');
     }
     // f4
     add('f4', 'no script posts to /api/cmd, on either host', cmdPosts.length === 0, cmdPosts.join(', ') || 'none in the whole run');
