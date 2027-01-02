@@ -16,6 +16,7 @@ passphrase `Astromech` until the builder changes it). See [WiFi](#wifi).
 - [Answers](#answers)
 - [The Origin rule](#the-origin-rule)
 - [Status](#status)
+- [Health](#health)
 - [Events](#events)
 - [Identity](#identity)
 - [Logs](#logs)
@@ -160,6 +161,78 @@ firmwares.
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
 | `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
 | `web.originRefused` | POSTs the [Origin rule](#the-origin-rule) refused. Above 0: another website tried to change the dome; nothing was changed. Close tabs you do not know. |
+| `acceptMinLargestBlockSeen` | The smallest largest free block a connection was accepted at, as on the body; `-1` before the first. |
+| `healthWorst` | The worst of the dome's [Health Signals](#health): `ok`, `warn`, `fail`, or `off` when none could be read. Left out until the first judging, just after start, rather than sent as `ok`. |
+| `healthCodes` | The codes of the amber and red signals, red first, at most four, each once: `[]` on a healthy dome. Left out with `healthWorst`. |
+
+## Health
+
+The dome judges its own readings once a second and names each Health Signal
+by a state and a code. Every body key keeps the body's name and meaning, so
+one page part and one set of tools read both firmwares. Later dome changes add
+their own signals and groups here, never a route of their own.
+
+| Signal | Reads | `warn` | `fail` |
+|---|---|---|---|
+| `memory` | The largest free block of the Internal Data Heap, and failed allocations | `heap_low`: 16,000 B or less | `heap_critical`: 12,000 B or less; `alloc_failed`: an allocation failed in the last 10 minutes |
+| `loop` | The owner loop's longest start-to-start gap over the last one to two minutes | `loop_slow`: over 50 ms | `loop_stalled`: over 1 s |
+| `stacks` | The least free stack of any dome task | `stack_low`: 512 B or less | `stack_critical`: 256 B or less |
+| `web` | Requests and connections the web server turned away, and answers it cut off | `web_refused`: any in the last 60 s | - |
+
+A healthy signal is `ok` with code `ok`. A signal with nothing to read yet is
+`off` with code `not_read`, never `ok`. The limits are starting values, to be
+set again from readings on the droid.
+
+A flash write pauses both of the ESP32's cores while it runs, so a long one,
+a firmware upload or push above all, can read `loop_slow` for up to two
+minutes after it.
+
+### `GET /api/health`
+
+The body's `GET /api/health` keys that apply to the dome, with the body's
+meanings: `wifiConnected`, `wifiClientConnected`, `wifiRssi`, `heapFree`,
+`heapMin`, `heapLargestBlock`, `heapLargest8bit`, `allocBlocks`,
+`httpSocketsOpen`, `sseClients`, `uptimeMs` and `resetReason`. Admitted like
+any ordinary request.
+
+### `GET /api/health/detail`
+
+Every health group, sent in chunks from one copy taken before the answer
+starts, so the numbers in one answer belong together. It is on the Diagnostic
+Floor: admitted while ordinary requests are refused for memory, which is when
+it is needed. Read it when needed, or every 10 s at most; never in a tight
+loop, since every request costs the dome the memory it is reporting on.
+
+```json
+{"firmware":"protor2astropixels","firmwareVersion":"v1.12.0","uptimeMs":812345,"resetReason":"POWERON",
+ "signals":[{"id":"memory","state":"ok","code":"ok"},{"id":"loop","state":"ok","code":"ok"},
+            {"id":"stacks","state":"ok","code":"ok"},{"id":"web","state":"warn","code":"web_refused"}],
+ "memory":{"heapFree":61234,"heapMin":40112,"heapLargestBlock":31744,"heapLargest8bit":31744,"allocBlocks":402,
+           "fragRatio":0.482,"failedAllocs":0,"failedAllocAgeMs":-1},
+ "web":{"inflightRequests":1,"refusedHeapFloor":2,"lastRefusalBy":"refusedHeapFloor","lastRefusalAgeMs":12345},
+ "loop":{"lastUs":900,"maxUs":12000,"maxAtMs":5012,"recentMaxUs":2100,"overBudget":3,"gapLastUs":10100,
+         "gapRecentMaxUs":21000,"gapMaxUs":40000,"gapMaxAtMs":6000,"gapsOverBudget":0,"busyPct":7},
+ "cpu":{"core0":18,"core1":7},
+ "stacks":[{"name":"loopTask","freeBytes":3120,"stackBytes":8704},{"name":"httpd","freeBytes":null,"stackBytes":8192}],
+ "queues":[{"id":"ownerRequests","depth":0,"capacity":4,"drops":0,"dropAgeMs":-1}],
+ "queueOverflowCount":0,
+ "sources":{}}
+```
+
+The `web` group is shortened above; the table says what it holds.
+
+| Group | Meaning |
+|---|---|
+| `signals` | Every Health Signal: `id`, `state` and `code`, as in the table above. |
+| `memory` | The body's heap keys, `allocBlocks` and `fragRatio` as `/api/profiler` has them, `failedAllocs` and the age of the last failure (`-1` for none). Once an allocation has failed, `lastFail` has its `size`, `caps` and backtrace `bt`, to decode with `xtensa-esp32-elf-addr2line` against the image's `firmware.elf`. |
+| `web` | Every admission, accept, connection, response and send-retry counter the body publishes in `GET /api/status`, under the same names, the event stream's, and `originRefused`. `lastRefusalBy` names the counter that rose last among the refusals the `web` signal reads, and `lastRefusalAgeMs` says when. |
+| `loop` | The owner loop's work per pass (`lastUs`, `maxUs` and when, `recentMaxUs` over the last one to two minutes, `overBudget`: passes longer than the 10 ms tick) and its start-to-start gap (`gap*`, `gapsOverBudget`: gaps over 50 ms). `busyPct` is work over wall time for the last whole minute. The pass that marks a new image kept writes flash and is left out. |
+| `cpu` | Each core's busy share over the last second, or `null` until there is one. Core 1 reads near 100% if the owner loop stops waiting for its tick, so it is a reading, never a signal. |
+| `stacks` | Each dome task's least free stack since it started, and the stack it was created with. `freeBytes` is `null` for a task not running yet (the web server and ArduinoOTA start with the network), never `0`. |
+| `queues`, `queueOverflowCount` | Each dome queue: messages waiting, its capacity, the messages dropped because it was full and the age of the last drop; and the drops on every queue, the body's `queueOverflowCount`. |
+| `sources` | One group per reporting part of the dome, added by the changes that report. |
+
+Ages are in milliseconds, `-1` for never.
 
 ## Events
 
@@ -170,7 +243,7 @@ pages. The dome's own pages do not open it.
 
 | Event | Data |
 |---|---|
-| `status` | The `GET /api/status` document. Sent when the dome's state, its update, its last upload, its network or its link to the body changes, at most twice a second, and at least every 5 s. |
+| `status` | The `GET /api/status` document. Sent when the dome's state, its update, its last upload, its network, its link to the body or `healthWorst` changes, at most twice a second, and at least every 5 s. A change of `healthWorst` sends one at once at most every 5 s, so a reading that hovers at a limit adds at most one in 5 s; the regular status carries the rest. |
 | `log` | One new log line. |
 
 At most two streams are open at once. A third answers `503` with `busy`; poll
@@ -531,4 +604,7 @@ section needs comes from the dome:
 The dome runs the body's web server and all its protections, from the same
 files and with the same values: request admission by free memory, the accept
 rate limit, the response deadline, the request body ceiling and the Busy
-Recovery Page. Their counters are the ones `GET /api/status` reports.
+Recovery Page. Their counters are the ones `GET /api/status` and
+[`GET /api/health/detail`](#get-apihealthdetail) report. `GET /api/status`,
+`GET /api/events` and `GET /api/health/detail` are on the Diagnostic Floor:
+they are admitted at a lower memory floor than every other request.

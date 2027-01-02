@@ -9,6 +9,8 @@
 // body's pages read it.
 //
 //   GET  /api/status        the snapshot, in the body's field names
+//   GET  /api/health        the body's health keys that apply (health/health_routes.h)
+//   GET  /api/health/detail every health group, chunked, on the Diagnostic Floor
 //   GET  /api/events        the status and log as an event stream (events.h)
 //   GET  /api/identity      what this firmware is and what it can drive
 //   GET  /api/logs          the Log Ring as plain text (src/web/api_logs.cpp)
@@ -32,6 +34,7 @@
 #include <stdio.h>
 
 #include "../health/health.h"
+#include "../health/health_routes.h"
 #include "../link/cmd_route.h"
 #include "../link/dome_link.h"
 #include "../net/dome_net.h"
@@ -309,6 +312,8 @@ void domeHandleNotFound(WebRequest& req) {
 
 void webRegisterSeamRoutes() {
     webRegisterRoute("/api/status", WebMethod::kGet, answered<domeHandleStatusGet>);
+    webRegisterRoute("/api/health", WebMethod::kGet, answered<domeHandleHealthGet>);
+    webRegisterRoute("/api/health/detail", WebMethod::kGet, answered<domeHandleHealthDetailGet>);
     webRegisterRoute("/api/identity", WebMethod::kGet, answered<domeHandleIdentityGet>);
     webRegisterRoute("/api/events", WebMethod::kGet, answered<domeHandleEventsGet>);
     webRegisterRoute("/api/logs", WebMethod::kGet, answered<handleLogsGet>);

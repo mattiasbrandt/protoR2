@@ -65,12 +65,13 @@ The request-admission middleware (`src/web/web_admission_psychic.cpp`) enforces 
 distinct classes:
 
 - **Diagnostic** (`/api/status`, `/api/profiler`, `/api/coredump`,
-  `/api/admission/trace` and `/api/events`; `webPathIsDiagnostic()` in
-  `src/web/web_admission.cpp`): gated by the looser
+  `/api/admission/trace`, `/api/health/detail` and `/api/events`;
+  `webPathIsDiagnostic()` in `src/web/web_admission.cpp`): gated by the looser
   `PA_ADMISSION_MIN_LARGEST_FREE_BLOCK_DIAG` floor (7500) so operators can still
   see what's happening during a rejection window. These routes should remain
   reachable even under heap pressure. `/api/admission/trace` is listed on every
-  build, though only a `PA_ADMISSION_TRACE` build serves it.
+  build, though only a `PA_ADMISSION_TRACE` build serves it, and
+  `/api/health/detail` is the Dome Controller's.
 - **Non-diagnostic** (everything else -- static assets, ordinary `/api/*` calls,
   uploads): gated by `PA_ADMISSION_MIN_LARGEST_FREE_BLOCK` (9000) and the inflight cap
   (`PA_ADMISSION_MAX_INFLIGHT_REQUESTS`, typically 6). Diagnostic requests are

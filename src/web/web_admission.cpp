@@ -244,9 +244,13 @@ bool webPathIsDiagnostic(const char* path) {
     // to be here at all because the run it reports on is a pressure window, and
     // a profile that sheds exactly when the controller is under load would
     // describe every regime except the one worth measuring.
+    //
+    // /api/health/detail is the Dome Controller's (#640), and only the dome
+    // serves it; it is read when the dome is short of memory, for the same
+    // reason /api/status is here.
     return strcmp(path, "/api/status") == 0 || strcmp(path, "/api/profiler") == 0 ||
            strcmp(path, "/api/coredump") == 0 || strcmp(path, "/api/admission/trace") == 0 ||
-           webPathIsLongLived(path);
+           strcmp(path, "/api/health/detail") == 0 || webPathIsLongLived(path);
 }
 
 bool webPathIsLongLived(const char* path) {

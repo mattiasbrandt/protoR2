@@ -386,6 +386,34 @@ void test_diagnostic_paths_are_recognised() {
     TEST_ASSERT_FALSE(webPathIsDiagnostic("/index.html"));
 }
 
+// The dome's GET /api/health/detail is read exactly when the dome is short of
+// memory, so it is on the Diagnostic Floor (#640). The dome's writes stay
+// ordinary: the crash dump's erase and the log level write flash.
+static WebRequestAdmission admitAtBlock(const char* path, uint32_t largestFreeBlock) {
+    WebRequestAdmissionInputs in = healthyInputs();
+    in.diagnostic = webPathIsDiagnostic(path);
+    in.longLived = webPathIsLongLived(path);
+    in.largestFreeBlock = largestFreeBlock;
+    return webRequestAdmissionDecide(in);
+}
+
+void test_the_dome_health_detail_is_on_the_diagnostic_floor() {
+    TEST_ASSERT_TRUE(webPathIsDiagnostic("/api/health/detail"));
+    TEST_ASSERT_EQUAL(WebRequestAdmission::kAdmit, admitAtBlock("/api/health/detail", kFloor - 1));
+    TEST_ASSERT_EQUAL(WebRequestAdmission::kAdmit, admitAtBlock("/api/health/detail", kFloorDiag));
+    TEST_ASSERT_EQUAL(WebRequestAdmission::kRejectHeapFloor,
+                      admitAtBlock("/api/health/detail", kFloorDiag - 1));
+}
+
+void test_the_dome_writes_stay_at_the_ordinary_floor() {
+    const char* writes[] = {"/api/coredump/erase", "/api/logs/level", "/api/health", "/api/health/detail/x"};
+    for (const char* path : writes) {
+        TEST_ASSERT_FALSE_MESSAGE(webPathIsDiagnostic(path), path);
+        TEST_ASSERT_EQUAL_MESSAGE(WebRequestAdmission::kRejectHeapFloor, admitAtBlock(path, kFloor - 1), path);
+        TEST_ASSERT_EQUAL_MESSAGE(WebRequestAdmission::kAdmit, admitAtBlock(path, kFloor), path);
+    }
+}
+
 void test_live_update_stream_is_the_only_long_lived_path() {
     TEST_ASSERT_TRUE(webPathIsLongLived("/api/events"));
     TEST_ASSERT_FALSE(webPathIsLongLived("/api/status"));
@@ -676,6 +704,8 @@ int main() {
     RUN_TEST(test_estop_paths_are_recognised);
     RUN_TEST(test_lookalike_paths_are_not_treated_as_estop);
     RUN_TEST(test_diagnostic_paths_are_recognised);
+    RUN_TEST(test_the_dome_health_detail_is_on_the_diagnostic_floor);
+    RUN_TEST(test_the_dome_writes_stay_at_the_ordinary_floor);
     RUN_TEST(test_live_update_stream_is_the_only_long_lived_path);
     RUN_TEST(test_upload_paths_are_ordinary_work_and_get_no_exemption);
     RUN_TEST(test_an_upload_is_refused_under_pressure_like_any_other_request);
