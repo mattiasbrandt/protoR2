@@ -136,7 +136,7 @@ firmwares.
 | `link.mdnsLookupFails` | mDNS lookups of the body that found nothing, or could not run. Rising: set the body's address on the WiFi page. |
 | `link.txDropped` | Lines the dome had for the body that did not go: the link was disconnected, or the UDP send failed. Rising: check the link. |
 | `cmd.badLine` | `POST /api/cmd` lines answered `too long` or `bad value`. |
-| `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored, and dropped. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
+| `wifiShare.received`, `wifiShare.dropped` | WiFi shares from the body stored (`#APWF,ok` sent), and `#APWF,bad` answers sent: a share dropped, one the dome could not store, and the end line of a share that was not in progress, so a share dropped mid-way can count twice. Dropped rising: noise on the slip ring, or a share cut off. Press again, then check the slip ring wires. |
 
 ## Events
 

@@ -12,7 +12,6 @@ namespace {
 
 DomeWifiShareStep drop(DomeWifiShareAssembly& share) {
     domeWifiShareAssemblyWipe(share);
-    share.dropped = true;
     return DomeWifiShareStep::kDropped;
 }
 
@@ -40,16 +39,10 @@ DomeWifiShareStep domeWifiShareTake(DomeWifiShareAssembly& share, const char* li
         share.next = 1;
     } else if (!share.active) {
         // The rest of a share dropped already, or of one whose first line
-        // never came. Its end line answers the second kind, once.
+        // never came: ignored, but its end line is answered, always.
         const bool end = read && part.part == DomeLinkSharePart::kEnd;
         domeWipe(&part, sizeof(part));
-        if (end && !share.dropped) {
-            return drop(share);
-        }
-        if (end) {
-            share.dropped = false;
-        }
-        return DomeWifiShareStep::kIgnored;
+        return end ? drop(share) : DomeWifiShareStep::kIgnored;
     } else if (!read || part.index != share.next || part.count != share.count ||
                (uint32_t)(nowMs - share.lastMs) > kDomeWifiShareGapMs) {
         domeWipe(&part, sizeof(part));

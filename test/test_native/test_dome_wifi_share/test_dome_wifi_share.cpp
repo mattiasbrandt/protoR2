@@ -138,8 +138,7 @@ size_t shareLines(const char* ssid, const char* password, char lines[][kDomeLink
 }
 
 // Nothing of a share's values is left in the assembly: its name, its
-// password and their lengths. (What it keeps after a drop is that it
-// dropped one, so the rest of that share is not answered again.)
+// password and their lengths.
 bool holdsNoValue(const DomeWifiShareAssembly& a) {
     const uint8_t* ssid = reinterpret_cast<const uint8_t*>(a.ssid);
     const uint8_t* password = reinterpret_cast<const uint8_t*>(a.password);
@@ -492,7 +491,7 @@ void test_no_reader_keeps_the_text_of_a_pawf_line(void) {
     TEST_ASSERT_TRUE(seen.pawf);
 }
 
-void test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_bad(void) {
+void test_one_bad_line_in_a_long_share_stops_the_body_at_bad(void) {
     // The longest share, its second line corrupted on the wire.
     char ssid[kDomeLinkShareSsidMax + 1];
     memset(ssid, 'S', kDomeLinkShareSsidMax);
@@ -514,11 +513,14 @@ void test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_ba
         complete = complete || fx.shareComplete;
         TEST_ASSERT_TRUE(fx.wipeLine);
     }
-    TEST_ASSERT_EQUAL_UINT(1, drops);
+    // Answered at the bad line, and again at the end line if the body sent
+    // it: the body stops at the first, and ignores a bad outside sending
+    // and sent.
+    TEST_ASSERT_EQUAL_UINT(2, drops);
     TEST_ASSERT_FALSE(complete);
     TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
 
-    // The body hears that one #APWF,bad while it is still sending, and stops.
+    // The body hears the first #APWF,bad while it is still sending, and stops.
     DomeWifiShare share = {};
     domeWifiShareStart(share, kNow);
     char line[kDomeLinkLineMax + 1];
@@ -543,32 +545,32 @@ void test_a_stray_share_line_with_no_share_started_is_not_answered(void) {
     TEST_ASSERT_TRUE(fx.wipeLine);
 }
 
-void test_a_share_whose_first_line_was_lost_is_answered_bad_once(void) {
+void test_every_share_ends_in_an_answer_whatever_came_before(void) {
     char lines[kDomeLinkShareLinesMax][kDomeLinkLineMax + 1];
     const size_t count = shareLines(kStaSsid, kStaPassword, lines);
     TEST_ASSERT_EQUAL_size_t(3, count);
-    unsigned drops = 0;
-    bool complete = false;
-    // Line 1 never arrived: the rest come, and the end line answers bad.
-    for (size_t i = 1; i < count; i++) {
-        DomeLineEffects fx = {};
-        domeTakes(lines[i], &fx, kNow + (uint32_t)i * 10);
-        drops += fx.shareDropped ? 1u : 0u;
-        complete = complete || fx.shareComplete;
-    }
-    TEST_ASSERT_EQUAL_UINT(1, drops);
-    TEST_ASSERT_FALSE(complete);
-    TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
-
-    // A share dropped mid-way is not answered a second time at its end line.
     DomeLineEffects fx = {};
-    domeTakes(lines[0], &fx);
-    domeTakes("#PAWF,2,3,p,zz", &fx);
-    TEST_ASSERT_TRUE(fx.shareDropped);
-    domeTakes(lines[2], &fx);
-    TEST_ASSERT_FALSE(fx.shareDropped);
 
-    // And a whole share after either still goes through.
+    // A share with a wrong CRC: bad.
+    domeTakes(lines[0], &fx);
+    domeTakes(lines[1], &fx);
+    domeTakes("#PAWF,3,3,end,00000000", &fx);
+    TEST_ASSERT_TRUE(fx.shareDropped);
+
+    // Then three shares in a row whose first line is lost: each answered bad
+    // at its end line.
+    for (int share = 0; share < 3; share++) {
+        unsigned drops = 0;
+        for (size_t i = 1; i < count; i++) {
+            domeTakes(lines[i], &fx, kNow + (uint32_t)i * 10);
+            drops += fx.shareDropped ? 1u : 0u;
+            TEST_ASSERT_FALSE(fx.shareComplete);
+        }
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(1, drops, "a share whose first line was lost");
+        TEST_ASSERT_TRUE(holdsNoValue(s_assembly));
+    }
+
+    // Then a good share completes.
     for (size_t i = 0; i < count; i++) {
         domeTakes(lines[i], &fx);
     }
@@ -591,8 +593,8 @@ int main(int, char**) {
     RUN_TEST(test_pawf_from_udp_usb_or_api_cmd_is_blocked_needing_the_slip_ring);
     RUN_TEST(test_the_buffer_is_wiped_after_either_outcome_and_no_log_line_holds_the_values);
     RUN_TEST(test_no_reader_keeps_the_text_of_a_pawf_line);
-    RUN_TEST(test_one_bad_line_in_a_long_share_is_answered_bad_once_and_the_body_ends_bad);
+    RUN_TEST(test_one_bad_line_in_a_long_share_stops_the_body_at_bad);
     RUN_TEST(test_a_stray_share_line_with_no_share_started_is_not_answered);
-    RUN_TEST(test_a_share_whose_first_line_was_lost_is_answered_bad_once);
+    RUN_TEST(test_every_share_ends_in_an_answer_whatever_came_before);
     return UNITY_END();
 }
