@@ -17,6 +17,11 @@
 // from any element, and keeps where it is in sessionStorage (RUN_KEY), which
 // the section on screen, this one or the next firmware's, draws from; the
 // page's one upload (PAUpdateFlow.claim()) is held until the dome is back.
+// Back means back on the uploaded version: the image's marker and the dome's
+// firmwareVersion are the same text (both PA_FIRMWARE_VERSION, which the
+// build refuses to cut: include/image_identity.h, include/version_stamp.h).
+// A record is its page view's (performance.timeOrigin, the same for every
+// module of one page view); one an earlier page view left is shown once.
 //
 // Writes:
 //   POST <dome>/upload/firmware   the image, field `firmware`
@@ -25,11 +30,19 @@
 // Everything from the dome is text from the network: nothing is set as HTML.
 // =============================================================================
 (() => {
-  // { phase: "uploading" | "restarting" | "done" | "failed", say }, and the
-  // page event that tells a mounted section it moved.
+  // { phase: "uploading" | "restarting" | "proving" | "done" | "failed", say,
+  // view }, and the page event that tells a mounted section it moved.
   const RUN_KEY = "dome_firmware_update";
   const RUN_EVENT = "pa-dome-firmware-update";
   const HOLDER = "dome firmware";
+  const VIEW = String(performance.timeOrigin);
+  const RUNNING = new Set(["uploading", "restarting"]);
+  // The proof of the running image in the dome's own Update page's words
+  // (astropixels/web/update.js), looked at again every 5 s while it is being
+  // proven, for two minutes at most.
+  const PROOF = { pending: "being proven", proven: "kept" };
+  const PROOF_POLL_MS = 5000;
+  const PROOF_POLLS = 24;
   // A release, with or without build metadata: "v1.12.0", "v1.12.0+branch".
   // A build between tags ("-15-gabc"), a dirty tree or "-dev" is no release.
   const RELEASE = /^v?(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?$/;
@@ -45,7 +58,7 @@
 
   const saveRun = (phase, say) => {
     try {
-      sessionStorage.setItem(RUN_KEY, JSON.stringify({ phase, say }));
+      sessionStorage.setItem(RUN_KEY, JSON.stringify({ phase, say, view: VIEW }));
     } catch (error) {
       console.warn("[dome firmware] the upload's state was not kept:", error);
     }
@@ -82,7 +95,38 @@
 
   // The upload, start to end, writing only its state: no element of any
   // section, since the one that pressed may be gone before it ends.
-  const run = async (flow, base, file) => {
+  // After the restart: the dome is on the uploaded version or it is not, and
+  // while it proves it, that is said and not yet final.
+  const settle = async (base, uploaded, polls) => {
+    const again = () => window.setTimeout(() => settle(base, uploaded, polls + 1), PROOF_POLL_MS);
+    let status = null;
+    try {
+      status = await (await fetch(`${base}/api/status`, { cache: "no-store" })).json();
+    } catch (error) {
+      console.warn("[dome firmware] the dome's status was not read after the restart:", error);
+    }
+    const running = status && typeof status.firmwareVersion === "string" ? status.firmwareVersion : "";
+    if (!running) {
+      if (polls < PROOF_POLLS) again();
+      else saveRun("failed", "The Dome Controller is back, but did not say which version it runs.");
+      return;
+    }
+    if (running !== uploaded) {
+      saveRun("failed", `The Dome Controller came back on ${running}, not ${uploaded}.`);
+      return;
+    }
+    const state = status.update && status.update.state;
+    const proof = PROOF[state];
+    const line = `The Dome Controller is back, running ${running}${proof ? `, ${proof}` : ""}.`;
+    if (state !== "pending") {
+      saveRun("done", line);
+      return;
+    }
+    saveRun("proving", line);
+    if (polls < PROOF_POLLS) again();
+  };
+
+  const run = async (flow, base, file, uploaded) => {
     saveRun("uploading", `Uploading ${file.name}...`);
     const answer = await flow.upload(base, "/upload/firmware", "firmware", file);
     if (!answer.ok) {
@@ -93,16 +137,9 @@
     saveRun("restarting", "Waiting for the Dome Controller to restart...");
     flow.waitForRestart(base, {
       attempt: (left) => saveRun("restarting", `Waiting for the Dome Controller... (${left} tries left)`),
-      back: async () => {
-        let version = "";
-        try {
-          const status = await (await fetch(`${base}/api/status`)).json();
-          if (status && typeof status.firmwareVersion === "string") version = status.firmwareVersion;
-        } catch (error) {
-          console.warn("[dome firmware] the dome's version was not read after the restart:", error);
-        }
+      back: () => {
         flow.release();
-        saveRun("done", version ? `The Dome Controller is back, running ${version}.` : "The Dome Controller is back.");
+        settle(base, uploaded, 0);
       },
       gaveUp: () => {
         flow.release();
@@ -158,7 +195,8 @@
       input.accept = ".bin";
       input.setAttribute("aria-label", "Select the Dome Controller's firmware file");
       const hint = node("span", "hint", "The dome's build writes it to ");
-      hint.append(node("code", "", ".pio/build/astropixels/firmware.bin"), ".");
+      hint.append(node("code", "", ".pio/build/astropixels/firmware.bin"), "; a release names it ",
+        node("code", "", "astropixels-firmware.bin"), ".");
       field.append(node("span", "", "Firmware file"), input, hint);
       const row = node("div", "button-row button-row-compact");
       const button = uploadButton("Upload to the Dome Controller");
@@ -173,7 +211,8 @@
       parts.push(feedback);
 
       if (!canUpload) {
-        el.replaceChildren(...parts.slice(0, notice ? 2 : 1));
+        el.replaceChildren(...parts.slice(0, notice ? 2 : 1),
+          node("p", "note note-info", "These body pages cannot upload to the Dome Controller. Update the body first."));
         return;
       }
       el.replaceChildren(...parts);
@@ -183,11 +222,16 @@
         feedback.className = kind ? `feedback ${kind}` : "feedback";
       };
 
-      // Where an upload of this page view has got to. One left over from a
-      // page view that reloaded mid-way is not running: dropped.
+      // Where an upload of this page view has got to, through the restart and
+      // a visit to another page. An earlier page view's outcome is shown once
+      // and let go, as the body's own ota_flash_success; its upload, cut off
+      // by the reload, is not running and is not shown.
       const drawRun = () => {
         let upload = readRun();
-        if (upload && (upload.phase === "uploading" || upload.phase === "restarting") && flow.holder() !== HOLDER) {
+        if (upload && upload.view !== VIEW) {
+          sessionStorage.removeItem(RUN_KEY);
+          if (RUNNING.has(upload.phase)) upload = null;
+        } else if (upload && RUNNING.has(upload.phase) && flow.holder() !== HOLDER) {
           sessionStorage.removeItem(RUN_KEY);
           upload = null;
         }
@@ -244,7 +288,7 @@
           say("Another upload is already in progress.");
           return;
         }
-        run(flow, ctx.base, file);
+        run(flow, ctx.base, file, verdict.version);
       });
     },
     unmount(el) {
